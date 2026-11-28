@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import PortfolioSummary from '../components/PortfolioSummary'
 import { useT } from '../lib/i18n'
 import EquityChart from '../components/EquityChart'
 import RiskPanel from '../components/RiskPanel'
@@ -33,11 +34,9 @@ export default function Overview() {
     .sort((a, b) => (a.status === b.status ? 0 : a.status === 'OPEN' ? -1 : 1))
   return (
     <>
-      <MetricCards />
-      <section className="grid main-grid">
-        <EquityChart />
-        <RiskPanel />
-      </section>
+      <PortfolioSummary />
+      <details className="deep-analysis"><summary>{t('Advanced trading tools')}</summary>
+      <section className="grid main-grid"><EquityChart /><RiskPanel /></section>
       <PositionsTable
         title={t('Open Positions')}
         subtitle={t('Open and planned trades · manual entry')}
@@ -48,6 +47,7 @@ export default function Overview() {
         <TradePlanner ref={planner} />
         <ActivityFeed />
       </section>
+      </details>
     </>
   )
 }
