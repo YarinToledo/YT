@@ -1,6 +1,6 @@
 # TradePilot
 
-Personal trading journal and risk planner. Trades are entered manually; there is no broker or market-data connection.
+Personal trading journal and risk planner. Trades are entered manually; stock research uses the configured server-side market-data and AI providers. No orders are sent to a broker.
 
 ```
 apps/web     Vite + React + TypeScript (deploy to Vercel)
@@ -122,3 +122,13 @@ snapshot timestamps and stale-data warnings remain visible. No broker actions or
 Browser-local demo mode offers an explicitly fictional GOOGL design fixture. It is never substituted
 for provider data in a connected account, persisted in the market cache, or sent to the AI service.
 The live market-data and authenticated AI paths require the existing account/provider configuration.
+
+## Company research without price coverage
+
+The analysis screen keeps company research available when quotes or history fail. An explicit authenticated request researches the business and news using the existing Anthropic account; demo mode never submits demo values to AI. The separate company report excludes portfolio balances and risk settings. Facts and news must cite HTTPS URLs returned by the model web search; assessments and missing information are shown separately. Source matching is a provenance check, not independent verification of every claim.
+
+`market-data` falls back to public SEC company facts for exact ticker matches when FMP company identity or annual income data is missing. It retains reporting periods, original currencies, filing dates and accession links. It does not create prices, technical indicators, ratios or trade levels from filings. Companies outside SEC coverage can still use business research when public sources exist; complete coverage is not guaranteed. Existing FMP coverage and subscription limits still apply to prices.
+
+Deploy the entire `supabase/functions/market-data` directory (runtime entrypoint plus `sec.ts`, `snapshot.ts`, `research.ts`) with JWT verification enabled. Existing `FMP_API_KEY` and `ANTHROPIC_API_KEY` secrets remain server-side. Optional `SEC_USER_AGENT` can supply a declared application/contact identity; the default identifies TradePilot and its public repository. SEC requests are queued per function isolate and cached in bounded memory; cold starts and parallel isolates do not share a global rate limit. No schema migration is needed.
+
+Validation: 90 unit tests and the production build pass, including annual restatements, currency conflicts, provider failures, exact share classes, blank numeric data and unverified citations. The no-price UI path was inspected in the browser. Authenticated live AI research has not been exercised in this review.
