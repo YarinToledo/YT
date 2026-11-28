@@ -132,3 +132,13 @@ The analysis screen keeps company research available when quotes or history fail
 Deploy the entire `supabase/functions/market-data` directory (runtime entrypoint plus `sec.ts`, `snapshot.ts`, `research.ts`) with JWT verification enabled. Existing `FMP_API_KEY` and `ANTHROPIC_API_KEY` secrets remain server-side. Optional `SEC_USER_AGENT` can supply a declared application/contact identity; the default identifies TradePilot and its public repository. SEC requests are queued per function isolate and cached in bounded memory; cold starts and parallel isolates do not share a global rate limit. No schema migration is needed.
 
 Validation: 90 unit tests and the production build pass, including annual restatements, currency conflicts, provider failures, exact share classes, blank numeric data and unverified citations. The no-price UI path was inspected in the browser. Authenticated live AI research has not been exercised in this review.
+
+## Portfolio allocation overview
+
+The home screen lists open long holdings and lets the owner classify each as long term, short term or unclassified. Apply the portfolio_horizon migration before using classification; existing records remain unclassified and the existing owner-scoped RLS policies still apply. The 75/25 targets are comparison labels, not automatic allocations or trade instructions.
+
+All allocation weights use recent quote values only when every open long holding has a positive finite quote retrieved within 15 minutes. Otherwise all weights use entry costs, clearly labelled. Cash is separate from invested-holding percentages. Quotes can be delayed; retrieval timestamps are not exchange timestamps. Missing quotes suppress aggregate unrealized gains and estimated total value. Open short sales suppress estimated cash and total value and remain under advanced trading tools.
+
+Estimated cash equals recorded starting capital plus net closed-trade gains minus open long entry costs and recorded open fees. Estimated value adds open long quoted values. This assumes no further deposits, withdrawals or missing trades. Recorded starting capital is not described as a deposit ledger. There is no return calculation adjusted for external cash flows.
+
+Validation: 97 tests and production build pass, including fee reconciliation, partial prices, quote expiry, unclassified allocations, planned/closed trade exclusion and open-short handling.
