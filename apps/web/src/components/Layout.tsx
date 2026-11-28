@@ -6,7 +6,7 @@ import { LangToggle, useT } from '../lib/i18n'
 import Icon from './Icon'
 
 export const PAGES = [
-  { path: '/', label: 'Overview', title: 'Portfolio Overview', ico: 'overview', group: 'WORKSPACE' },
+  { path: '/', label: 'My portfolio', title: 'My portfolio', ico: 'overview', group: 'WORKSPACE' },
   { path: '/positions', label: 'Open Positions', title: 'Open Positions', ico: 'positions', group: 'WORKSPACE' },
   { path: '/journal', label: 'Trade Journal', title: 'Trade Journal', ico: 'journal', group: 'WORKSPACE' },
   { path: '/watch', label: 'Market Watch', title: 'Market Watch', ico: 'watch', group: 'WORKSPACE' },
@@ -41,18 +41,21 @@ export default function Layout({ email }: { email: string | null }) {
     <div className="app">
       <aside className={`sidebar${open ? ' open' : ''}`}>
         <Brand />
-        {(['WORKSPACE', 'MANAGEMENT'] as const).map(group => (
-          <div key={group}>
-            <div className="nav-label">{t(group)}</div>
-            <nav className="nav">
-              {PAGES.filter(p => p.group === group).map(p => (
-                <NavLink key={p.path} to={p.path} end onClick={() => setOpen(false)}>
-                  <span className="ico"><Icon name={p.ico} /></span> {t(p.label)}
-                </NavLink>
-              ))}
-            </nav>
-          </div>
-        ))}
+        <nav className="nav primary-nav" aria-label={t('Main navigation')}>
+          {PAGES.filter(p => ['/', '/watch', '/analyze'].includes(p.path)).map(p => (
+            <NavLink key={p.path} to={p.path} end onClick={() => setOpen(false)}>
+              <span className="ico"><Icon name={p.ico} /></span>{t(p.label)}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="side-tools">
+          <NavLink className="settings-link" to="/settings" onClick={() => setOpen(false)}><Icon name="settings" />{t('Settings')}</NavLink>
+          <details className="advanced-nav"><summary>{t('More tools')}</summary><nav className="nav">
+            {PAGES.filter(p => !['/', '/watch', '/analyze', '/settings'].includes(p.path)).map(p => (
+              <NavLink key={p.path} to={p.path} onClick={() => setOpen(false)}>{t(p.label)}</NavLink>
+            ))}
+          </nav></details>
+        </div>
         <div className="side-bottom">
           {t('PERSONAL TRADING TERMINAL')}<br />
           <span className="ver">VERSION 0.2 · {isDemo ? t('DEMO MODE') : 'SUPABASE'}</span>

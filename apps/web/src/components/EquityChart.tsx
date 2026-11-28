@@ -46,8 +46,8 @@ export default function EquityChart({ days = 30 }: { days?: number }) {
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={t('Equity over the last {n} days, from {a} to {b}', { n: days, a: money(first), b: money(last) })}>
           <defs>
             <linearGradient id="area" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="#c9aa70" stopOpacity=".24" />
-              <stop offset="100%" stopColor="#c9aa70" stopOpacity="0" />
+              <stop offset="0%" stopColor="#b87aef" stopOpacity=".24" />
+              <stop offset="100%" stopColor="#b87aef" stopOpacity="0" />
             </linearGradient>
           </defs>
           <path className="chart-grid" d={`M0 ${PAD_T}H${W} M0 ${(H - PAD_B + PAD_T) / 2}H${W} M0 ${H - PAD_B}H${W}`} />
