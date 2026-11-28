@@ -107,3 +107,18 @@ Portfolio and journal tools operate on whatever account is currently loaded, inc
 
 Validation: `cd apps/web && npm test && npm run build`. Domain tests cover signal timing, future-data
 independence, ambiguous candles, gap losses, cost/cash limits, weekly boundaries, stress netting and journal selection.
+
+## Violet portfolio shell and analysis map
+
+The primary navigation now contains My portfolio, Market Watch and Stock Analysis. Existing
+advanced tools remain reachable through More tools and their original routes. The shared dark
+violet theme supports RTL, visible keyboard focus and reduced motion.
+
+Stock Analysis presents a company-centered navigation map. Growth, valuation and financial health
+open separate views of the provider's financial records; technical, business and on-demand AI research
+reuse the existing tools. Missing metrics remain unavailable rather than becoming scores. Provider
+snapshot timestamps and stale-data warnings remain visible. No broker actions or schema changes.
+
+Browser-local demo mode offers an explicitly fictional GOOGL design fixture. It is never substituted
+for provider data in a connected account, persisted in the market cache, or sent to the AI service.
+The live market-data and authenticated AI paths require the existing account/provider configuration.
