@@ -8,7 +8,6 @@ import { longScenario, sma, technicals, type Bar, type Bias, type Technicals } f
 import { compact, qty, money, num2, pct, signedPct, ratio, shortDate, tone } from '../lib/format'
 import { normalizeSymbol } from '../lib/validate'
 import CompanyResearchCard from '../components/CompanyResearchCard'
-import AiAnalystCard from '../components/AiAnalystCard'
 import { isDemo } from '../lib/data'
 import { ANALYSIS_DEMO } from '../lib/analysis-demo'
 import AnalysisMap, { type AnalysisLens } from '../components/AnalysisMap'
@@ -208,33 +207,6 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
   const sized = scenario ? planPosition({ direction: 'LONG', entry: scenario.entry, stop: scenario.stop, target: scenario.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
   const p = data?.profile
   const price = p?.price ?? tech?.price ?? null
-  // Compact, rounded snapshot of everything above, sent to the AI analyst.
-  const aiContext = useMemo(() => {
-    if (!data) return null
-    const r = (n: number | null | undefined, d = 2) => (n == null || !isFinite(n) ? null : Math.round(n * 10 ** d) / 10 ** d)
-    const lastBars = data.bars.slice(-30).map(b => ({ d: b.date, c: r(b.close), v: Math.round(b.volume) }))
-    return {
-      dataQuality: { sources: data.dataSources ?? {}, filings: data.filings?.url ?? null, fetchedAt: data.fetchedAt, latestDailyBar: data.bars[data.bars.length - 1]?.date ?? null,
-        staleCache: data.cache?.stale ?? false, unavailable: Object.keys(data.errors) },
-      profile: data.profile && { ...data.profile, description: data.profile.description?.slice(0, 1500) ?? null, image: undefined },
-      technicals: tech && {
-        price: r(tech.price), sma20: r(tech.sma20), sma50: r(tech.sma50), sma200: r(tech.sma200), rsi14: r(tech.rsi, 1),
-        macd: tech.macd && { macd: r(tech.macd.macd, 3), signal: r(tech.macd.signal, 3), crossedUp: tech.macd.crossedUp, crossedDown: tech.macd.crossedDown },
-        atr14: r(tech.atr), high52: r(tech.high52), low52: r(tech.low52), support: r(tech.support), resistance: r(tech.resistance),
-        perf: { m1: r(tech.perf.m1, 4), m3: r(tech.perf.m3, 4), m6: r(tech.perf.m6, 4), y1: r(tech.perf.y1, 4) },
-        trend: tech.trend, volumeVs50dAvg: r(tech.volRatio), signals: tech.signals.map(s => ({ signal: s.key, vars: s.vars, bias: s.bias })), bias: tech.bias,
-      },
-      last30Days: lastBars,
-      fundamentals: data.fundamentals,
-      annual: data.years,
-      peers: data.peers,
-      appScenario: scenario,
-      trader: {
-        equityUsd: r(usage.equity), riskPerTradePct: settings.risk_per_trade_pct, rewardRiskRatio: settings.min_reward_risk,
-        riskBudgetUsd: r(usage.riskPerTrade), fractionalShares: settings.fractional_shares, longOnly: true,
-      },
-    }
-  }, [data, tech, scenario, settings, usage])
   const inWatchlist = data ? watchlist.some(w => w.symbol === data.symbol) : false
 
   return (
@@ -291,7 +263,6 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
           </article>}
 
           {focus !== 'technical' && (['overview', 'business', 'news'].includes(lens) || focus === 'news') && <CompanyResearchCard key={data.symbol} symbol={data.symbol} data={data} />}
-          {(lens === 'technical' || focus === 'technical') && tech && !isDemo && <AiAnalystCard key={data.symbol} symbol={data.symbol} context={aiContext} onAnalyze={selectSymbol} />}
 
           {(lens === 'technical' || focus === 'technical') && focus !== 'news' && <section className="grid">
             {tech ? <TechnicalCard tech={tech} t={t} /> : <article className="card"><div className="card-title">{t('Technical analysis')}</div><div className="empty">{t('Not enough price history for technical analysis.')}</div></article>}
