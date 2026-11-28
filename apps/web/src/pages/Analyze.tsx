@@ -2,11 +2,12 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useT, type T } from '../lib/i18n'
 import { useStore } from '../lib/store'
-import { explainDataErrors, fetchMarketData, type CacheInfo, type Fundamentals, type MarketData } from '../lib/market'
+import { annualRevenueGrowth, explainDataErrors, fetchMarketData, researchOnlyData, type CacheInfo, type Fundamentals, type MarketData } from '../lib/market'
 import { planPosition } from '../lib/calc'
 import { longScenario, sma, technicals, type Bar, type Bias, type Technicals } from '../lib/indicators'
 import { compact, qty, money, num2, pct, signedPct, ratio, shortDate, tone } from '../lib/format'
 import { normalizeSymbol } from '../lib/validate'
+import CompanyResearchCard from '../components/CompanyResearchCard'
 import AiAnalystCard from '../components/AiAnalystCard'
 import { isDemo } from '../lib/data'
 import { ANALYSIS_DEMO } from '../lib/analysis-demo'
@@ -122,7 +123,7 @@ function fundamentalNotes(f: Fundamentals, growth: number | null): { key: string
 function FundamentalCard({ data, t, lens = 'valuation' }: { data: MarketData; t: T; lens?: AnalysisLens }) {
   const f = data.fundamentals
   const ys = data.years
-  const growth = ys.length >= 2 && ys[ys.length - 2].revenue ? ys[ys.length - 1].revenue! / ys[ys.length - 2].revenue! - 1 : null
+  const growth = annualRevenueGrowth(ys)
   if (!f && ys.length === 0) return <article className="card"><div className="card-title">{t('Fundamental analysis')}</div><div className="empty">{t('No fundamental data available for this symbol.')}</div></article>
   const notes = f ? fundamentalNotes(f, growth) : []
   const rows: [string, string][] = f ? [
@@ -143,11 +144,17 @@ function FundamentalCard({ data, t, lens = 'valuation' }: { data: MarketData; t:
       {ys.length > 0 && lens === 'growth' && (
         <div className="table-scroll" style={{ marginTop: 14 }}>
           <table>
-            <thead><tr><th>{t('Year')}</th><th className="num">{t('Revenue')}</th><th className="num">{t('Net income')}</th><th className="num">EPS</th></tr></thead>
-            <tbody>{ys.map(y => <tr key={y.year}><td>{y.year}</td><td className="num">{compact(y.revenue)}</td><td className={`num ${tone(y.netIncome ?? 0)}`}>{compact(y.netIncome)}</td><td className="num">{num2(y.eps)}</td></tr>)}</tbody>
+            <thead><tr><th>{t('Period end')}</th><th>{t('Currency')}</th><th className="num">{t('Revenue')}</th><th className="num">{t('Net income')}</th><th className="num">EPS</th></tr></thead>
+            <tbody>{ys.map(y => <tr key={y.periodEnd ?? y.year}><td>{y.periodEnd ?? y.year}</td><td>{y.currency ?? data.profile?.currency ?? '—'}</td><td className="num">{compact(y.revenue)}</td><td className={`num ${tone(y.netIncome ?? 0)}`}>{compact(y.netIncome)}</td><td className="num">{num2(y.eps)}</td></tr>)}</tbody>
           </table>
         </div>
       )}
+      {data.filings && <details className="filing-sources"><summary>{t('Official filing sources')}</summary>
+        <p className="subtle">SEC EDGAR · {t('Retrieved')}: {new Date(data.filings.fetchedAt).toLocaleString()}</p>
+        <ul>{data.years.flatMap(y => (y.sources ?? []).map((source, i) => <li key={`${y.periodEnd}-${source.metric}-${i}`}>
+          {y.periodEnd ?? y.year} · {source.metric} · {t('Filed')}: {source.filed} · <a href={source.url} target="_blank" rel="noopener noreferrer">{t('Source')}</a>
+        </li>))}</ul>
+      </details>}
     </article>
   )
 }
@@ -189,7 +196,8 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
     if (SYMBOL_RE.test(s)) setParams(p => { p.set('s', s); return p })
   }
 
-  const data = state.data
+  const fallbackData = useMemo(() => current && SYMBOL_RE.test(current) ? researchOnlyData(current) : null, [current])
+  const data = state.data ?? (!state.loading ? fallbackData : null)
   const tech = useMemo(() => (data ? technicals(data.bars) : null), [data])
   const weekly = useMemo(() => {
     try { return data ? weeklyBars(data.bars) : [] } catch { return [] }
@@ -206,7 +214,7 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
     const r = (n: number | null | undefined, d = 2) => (n == null || !isFinite(n) ? null : Math.round(n * 10 ** d) / 10 ** d)
     const lastBars = data.bars.slice(-30).map(b => ({ d: b.date, c: r(b.close), v: Math.round(b.volume) }))
     return {
-      dataQuality: { source: 'Financial Modeling Prep', fetchedAt: data.fetchedAt, latestDailyBar: data.bars[data.bars.length - 1]?.date ?? null,
+      dataQuality: { sources: data.dataSources ?? {}, filings: data.filings?.url ?? null, fetchedAt: data.fetchedAt, latestDailyBar: data.bars[data.bars.length - 1]?.date ?? null,
         staleCache: data.cache?.stale ?? false, unavailable: Object.keys(data.errors) },
       profile: data.profile && { ...data.profile, description: data.profile.description?.slice(0, 1500) ?? null, image: undefined },
       technicals: tech && {
@@ -243,15 +251,13 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
 
       {!current && <div className="analysis-empty"><h2>{t('Choose a stock to begin')}</h2><p>{t('Search by ticker to connect price history, financials and company research.')}</p></div>}
       {focus === 'all' && !data && <AnalysisMap data={null} tech={null} selected={lens} onSelect={selectLens} />}
-      {state.error && <div className="risk-note danger">{t('Could not analyze {s}: {msg}', { s: current ?? '', msg: t(state.error) })}</div>}
+      {state.error && <div className="risk-note">{t('Market data could not be loaded. Company research is still available.')} <details><summary>{t('Details')}</summary>{t(state.error)}</details></div>}
       {state.loading && <div className="subtle">{t('Loading market data…')}</div>}
 
       {data?.cache?.stale && (
         <div className="risk-note">{t('FMP is not answering right now (usually the daily limit), so this is the saved analysis from {d}.', { d: new Date(data.cache.at).toLocaleString() })}</div>
       )}
-      {data && data.bars.length === 0 && Object.keys(data.errors).length > 0 && (
-        <div className="risk-note danger">{t('No market data for {s}: {msg}', { s: data.symbol, msg: t(explainDataErrors(data.errors) ?? '') })}</div>
-      )}
+      {data && data.bars.length === 0 && <div className="risk-note">{t('No price history is available. You can still research the business and view available financial reports.')}</div>}
       {data && (
         <>
           <article className="card stock-summary">
@@ -266,7 +272,7 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
                 {p?.changePct != null && <div className={tone(p.changePct)}>{signedPct(p.changePct / 100)}</div>}
               </div>
             </div>
-            <div className="subtle summary-market-cap">{t('Market cap')}: {compact(p?.marketCap)}</div>
+            <div className="subtle summary-market-cap">{t('Market cap')}: {compact(p?.marketCap)} {data.dataSources?.income && <span> · {t('Annual financials')}: {data.dataSources.income}</span>}</div>
             <div className="btn-row" style={{ marginTop: 14 }}>
               {!inWatchlist && <button className="btn secondary" onClick={() => addWatch({ symbol: data.symbol, company: p?.name ?? null, note: null }).catch(() => {})}>{t('Add to watchlist')}</button>}
             </div>
@@ -274,7 +280,7 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
           </article>
 
           {focus === 'all' && <>
-            <AnalysisMap data={data} tech={tech} selected={lens} onSelect={selectLens} />
+            <details className="deep-analysis"><summary>{t('Explore the analysis map')}</summary><AnalysisMap data={data} tech={tech} selected={lens} onSelect={selectLens} /></details>
             <div className="analysis-lenses" aria-label={t('Analysis map')}>
               {([['overview', 'Overview lens'], ['technical', 'Technical'], ['growth', 'Growth'], ['valuation', 'Valuation'], ['health', 'Financial health'], ['business', 'Company lens'], ['news', 'Research and news']] as const).map(([id, label]) => <button type="button" key={id} className={`btn secondary${lens === id ? ' selected' : ''}`} aria-pressed={lens === id} onClick={() => selectLens(id)}>{t(label)}</button>)}
             </div>
@@ -284,8 +290,8 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
             {data.bars.length > 1 ? <div style={{ marginTop: 16 }}><PriceChart bars={data.bars} /></div> : <div className="empty">{t('No price history available.')}</div>}
           </article>}
 
-          {(lens === 'news' || focus === 'news') && focus !== 'technical' && isDemo && <div className="card">{t('AI research needs a connected account and market data. This example does not run AI.')}</div>}
-          {(lens === 'news' || focus === 'news') && focus !== 'technical' && !isDemo && <AiAnalystCard key={data.symbol} symbol={data.symbol} context={aiContext} onAnalyze={selectSymbol} />}
+          {focus !== 'technical' && (['overview', 'business', 'news'].includes(lens) || focus === 'news') && <CompanyResearchCard key={data.symbol} symbol={data.symbol} data={data} />}
+          {(lens === 'technical' || focus === 'technical') && tech && !isDemo && <AiAnalystCard key={data.symbol} symbol={data.symbol} context={aiContext} onAnalyze={selectSymbol} />}
 
           {(lens === 'technical' || focus === 'technical') && focus !== 'news' && <section className="grid">
             {tech ? <TechnicalCard tech={tech} t={t} /> : <article className="card"><div className="card-title">{t('Technical analysis')}</div><div className="empty">{t('Not enough price history for technical analysis.')}</div></article>}
