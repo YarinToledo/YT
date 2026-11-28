@@ -5,6 +5,8 @@
 // Only signed-in users of this project can call it (the anon key alone is rejected).
 
 import Anthropic from 'npm:@anthropic-ai/sdk@1.11.0'
+import { loadSnapshot } from './snapshot.ts'
+import { COMPANY_RESEARCH_SYSTEM, COMPANY_RESEARCH_TOOL, safeSourceUrl, verifyCompanyReport } from './research.ts'
 
 const FMP = 'https://financialmodelingprep.com/stable'
 
@@ -45,6 +47,9 @@ Your job:
    breakout above resistance or a pullback to support) and still fill entry/stop/target for that trigger.
    If the right call is to avoid, set entry, stop and target to null.
 4. List the key risks and upcoming catalysts.
+If technical price history is absent, insufficient or stale, do not infer price levels from memory or web snippets.
+Set entry, stop and target to null, use wait or avoid, and say which current data is needed. Financial filings do
+not substitute for a current quote. Separate factual company reporting from your assessments.
 
 Write every text field in Hebrew, plainly, for a trader who knows the basics. Keep tickers, numbers and indicator names
 (RSI, MACD, P/E) as they are. Prices are in USD. This is decision support for the trader's own decision; do not hedge
@@ -99,6 +104,7 @@ async function callClaude(system: string, tool: any, userContent: string): Promi
   if (!apiKey) return json({ error: 'ANTHROPIC_API_KEY secret is not set in Supabase' }, 500)
   const client = new Anthropic({ apiKey })
   // deno-lint-ignore no-explicit-any
+  const sourceMap = new Map<string, { title: string; url: string }>()
   const messages: any[] = [{ role: 'user', content: userContent }]
   // deno-lint-ignore no-explicit-any
   let response: any = null
@@ -114,6 +120,13 @@ async function callClaude(system: string, tool: any, userContent: string): Promi
       tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 5 }, tool],
       messages,
     })
+    for (const block of response.content ?? []) {
+      if (block.type !== 'web_search_tool_result' || !Array.isArray(block.content)) continue
+      for (const item of block.content) {
+        const url = safeSourceUrl(item.url)
+        if (url && item.type === 'web_search_result') sourceMap.set(url, { title: String(item.title ?? url), url })
+      }
+    }
     // Server-side search loop paused: resend with the partial turn and the API resumes.
     if (response.stop_reason === 'pause_turn') {
       messages.push({ role: 'assistant', content: response.content })
@@ -125,12 +138,7 @@ async function callClaude(system: string, tool: any, userContent: string): Promi
   // deno-lint-ignore no-explicit-any
   const call = response?.content?.find((b: any) => b.type === 'tool_use' && b.name === tool.name)
   if (!call) return json({ error: `The AI did not return an analysis (stop: ${response?.stop_reason ?? 'unknown'})` }, 502)
-  // deno-lint-ignore no-explicit-any
-  const sources = (response.content as any[])
-    .filter(b => b.type === 'web_search_tool_result' && Array.isArray(b.content))
-    // deno-lint-ignore no-explicit-any
-    .flatMap(b => b.content.map((r: any) => ({ title: r.title, url: r.url })))
-    .slice(0, 10)
+  const sources = [...sourceMap.values()].slice(0, 30)
   return { input: call.input, model: response.model, sources }
 }
 
@@ -139,7 +147,13 @@ async function runAnalyst(symbol: string, context: unknown) {
   if (ctx.length > 40_000) return json({ error: 'Context too large' }, 400)
   const r = await callClaude(AI_SYSTEM, SUBMIT_TOOL, `Analyze ${symbol}. Today is ${new Date().toISOString().slice(0, 10)}.\n\nData from the app (JSON):\n${ctx}`)
   if (r instanceof Response) return r
-  return json({ symbol, model: r.model, generatedAt: new Date().toISOString(), analysis: r.input, sources: r.sources })
+  const quality = context as { technicals?: { price?: unknown }; dataQuality?: { staleCache?: boolean } } | null
+  const analysis = r.input as { verdict: string; trade: { entry: number | null; stop: number | null; target: number | null; trigger: string; rationale: string } }
+  if (typeof quality?.technicals?.price !== 'number' || !Number.isFinite(quality.technicals.price) || quality.technicals.price <= 0 || quality.dataQuality?.staleCache) {
+    if (analysis.verdict === 'enter') analysis.verdict = 'wait'
+    analysis.trade = { entry: null, stop: null, target: null, trigger: '', rationale: 'אין נתוני מחיר טכניים עדכניים שמאפשרים לבנות תוכנית מסחר.' }
+  }
+  return json({ symbol, model: r.model, generatedAt: new Date().toISOString(), analysis, sources: r.sources })
 }
 
 // ---------------------------------------------------------------------------
@@ -252,6 +266,26 @@ Deno.serve(async (req: Request) => {
 
   const body = await req.json().catch(() => ({}))
 
+  // Company research is independent of FMP, price history and trade sizing.
+  if (body?.research) {
+    const symbol = String(body.research.symbol ?? '').trim().toUpperCase()
+    const companyHint = String(body.research.companyHint ?? '').trim().slice(0, 160)
+    if (!/^[A-Z0-9.\-]{1,12}$/.test(symbol)) return json({ error: 'Invalid symbol' }, 400)
+    const context = JSON.stringify(body.research.context ?? {})
+    if (context.length > 30000) return json({ error: 'Context too large' }, 400)
+    try {
+      const r = await callClaude(COMPANY_RESEARCH_SYSTEM, COMPANY_RESEARCH_TOOL,
+        `Company: ${symbol}. Optional identity hint: ${companyHint || 'not provided'}. Today: ${new Date().toISOString().slice(0, 10)}.\nPartial company context:\n${context}`)
+      if (r instanceof Response) return r
+      // Retrieved web sources only. Client-supplied URLs are context, not verified citations.
+      const report = verifyCompanyReport(r.input, r.sources.map(s => s.url))
+      return json({ symbol, generatedAt: new Date().toISOString(), model: r.model, report, sources: r.sources })
+    } catch (e) {
+      const status = (e as { status?: number }).status
+      return json({ error: `Company research failed${status ? ` (${status})` : ''}` }, 502)
+    }
+  }
+
   // AI mode: { ai: { symbol, context } } → Claude's recommendation (does not use FMP).
   if (body?.ai) {
     const sym = String(body.ai.symbol ?? '').trim().toUpperCase()
@@ -275,10 +309,10 @@ Deno.serve(async (req: Request) => {
   }
 
   const key = Deno.env.get('FMP_API_KEY')
-  if (!key) return json({ error: 'FMP_API_KEY secret is not set in Supabase' }, 500)
+  if (!key && (body?.scan || Array.isArray(body?.symbols))) return json({ error: 'FMP_API_KEY secret is not set in Supabase' }, 500)
 
   // Scan mode: { scan: { extra: [...] } } → hot-stock candidates with daily bars.
-  if (body?.scan) return await runScan(key, Array.isArray(body.scan.extra) ? body.scan.extra.slice(0, 20) : [])
+  if (body?.scan) return await runScan(key!, Array.isArray(body.scan.extra) ? body.scan.extra.slice(0, 20) : [])
 
   // Quotes mode: { symbols: [...] } → latest price and daily change for each (used by the watchlist).
   if (Array.isArray(body?.symbols)) {
@@ -308,35 +342,9 @@ Deno.serve(async (req: Request) => {
   const symbol = String(body?.symbol ?? '').trim().toUpperCase()
   if (!/^[A-Z0-9.\-]{1,12}$/.test(symbol)) return json({ error: 'Invalid symbol' }, 400)
 
-  const from = new Date(Date.now() - 420 * 86_400_000).toISOString().slice(0, 10)
-  const s = encodeURIComponent(symbol)
-  const endpoints: Record<string, string> = {
-    profile: `profile?symbol=${s}`,
-    history: `historical-price-eod/full?symbol=${s}&from=${from}`,
-    ratios: `ratios-ttm?symbol=${s}`,
-    metrics: `key-metrics-ttm?symbol=${s}`,
-    income: `income-statement?symbol=${s}&limit=5`,
-    peers: `stock-peers?symbol=${s}`,
-  }
-
-  const entries = await Promise.all(
-    Object.entries(endpoints).map(async ([name, path]) => {
-      try {
-        const r = await fetch(`${FMP}/${path}&apikey=${key}`)
-        const text = await r.text()
-        let data: unknown = null
-        try { data = JSON.parse(text) } catch { /* not JSON */ }
-        const fmpError = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>)['Error Message'] : null
-        if (!r.ok || fmpError || data == null) {
-          const msg = String(fmpError ?? text).slice(0, 200).replaceAll(key, '***')
-          return [name, { error: `${r.status}: ${msg}` }]
-        }
-        return [name, { data }]
-      } catch (e) {
-        return [name, { error: String((e as Error).message ?? e) }]
-      }
-    }),
-  )
-
-  return json({ symbol, fetchedAt: new Date().toISOString(), ...Object.fromEntries(entries) })
+  const snapshot = await loadSnapshot(symbol, key, {
+    refresh: body?.refresh === true,
+    userAgent: Deno.env.get('SEC_USER_AGENT') ?? undefined,
+  })
+  return json(snapshot)
 })
