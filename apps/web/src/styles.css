@@ -416,3 +416,13 @@ main{padding:36px 40px 64px}.topbar{margin-bottom:32px}.eyebrow{font-size:12px;l
 @media(max-width:600px){.stock-summary .stock-head{align-items:start;flex-wrap:wrap}.stock-summary .stock-head>div:first-of-type{flex-basis:100%!important}.stock-summary .stock-price{display:flex;gap:16px;align-items:center}.stock-summary .stock-price .metric-value{font-size:30px}.stock-analysis .stock-summary .stock-name{font-size:22px}}
 .chart-labels,.legend{direction:ltr}
 .company-research-form{display:flex;align-items:end;gap:16px;flex-wrap:wrap}.company-research-form .field{flex:1;min-width:180px}.company-research-form .field span{font-size:14px;color:var(--muted)}.company-research-form input{width:100%;margin-top:8px}.company-report{display:grid;gap:16px;line-height:1.75}.company-report h3{font-size:18px;margin:8px 0}.company-report p{margin:0}.company-report .signals{font-size:15px}.company-report a{color:var(--gold);overflow-wrap:anywhere}.filing-sources{margin-top:20px;font-size:14px;line-height:1.8}.filing-sources a{color:var(--gold)}.deep-analysis>summary{padding:14px 18px;border:1px solid var(--line);border-radius:12px;color:var(--gold);cursor:pointer}.deep-analysis[open]>.analysis-map{margin-top:16px}.company-report details summary,.filing-sources summary{cursor:pointer}
+
+/* Portfolio allocation: actual invested holdings, with cash shown separately. */
+.portfolio-allocation { margin-bottom: 20px; }
+.allocation-track { display:flex; height:12px; overflow:hidden; background:#292233; border-radius:20px; margin:22px 0; }
+.allocation-segment { min-width:0; }
+.segment-0 { background:#a755ef; } .segment-1 { background:#49b7da; } .segment-2 { background:#6c647a; }
+.allocation-buckets { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; margin-bottom:20px; }
+.allocation-buckets > div { display:flex; flex-direction:column; gap:8px; }
+.allocation-buckets strong { font-size:1.6rem; font-weight:650; }
+@media(max-width:600px) { .allocation-buckets { grid-template-columns:1fr; gap:18px; } .allocation-buckets > div { border-bottom:1px solid var(--border); padding-bottom:14px; } .portfolio-allocation .card-head { align-items:flex-start; flex-wrap:wrap; } }
