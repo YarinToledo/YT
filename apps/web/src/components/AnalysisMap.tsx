@@ -25,7 +25,7 @@ export default function AnalysisMap({ data, tech, selected, onSelect }: {
     { id: 'health', label: t('Financial health'), value: data?.fundamentals?.currentRatio == null ? missing : num2(data.fundamentals.currentRatio), note: t('Current ratio'), icon: 'risk' },
     { id: 'technical', label: t('Technical'), value: tech ? t(tech.trend === 'up' ? 'Uptrend' : tech.trend === 'down' ? 'Downtrend' : 'Sideways') : missing, note: t('Price and trend'), icon: 'analyze' },
     { id: 'business', label: t('Business'), value: data?.profile?.sector ?? missing, note: t('Explore the company'), icon: 'research' },
-    { id: 'news', label: t('Research and news'), value: t('AI on demand'), note: t('Request a sourced review'), icon: 'journal' },
+    { id: 'news', label: t('Research and news'), value: t('Without AI'), note: t('Sources and reports'), icon: 'journal' },
   ]
   return <section className="card analysis-map" aria-labelledby={headingId}>
     <div className="card-head"><div><div className="eyebrow">{t('Analysis map')}</div><h2 id={headingId}>{t('One company. The full picture.')}</h2></div><p className="subtle">{t('Choose a lens to explore the data behind it.')}</p></div>
