@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { useT } from '../lib/i18n'
 import { money, num2, pct } from '../lib/format'
-import type { MarketData } from '../lib/market'
+import { annualRevenueGrowth, type MarketData } from '../lib/market'
 import type { Technicals } from '../lib/indicators'
 import Icon from './Icon'
 
@@ -17,9 +17,7 @@ export default function AnalysisMap({ data, tech, selected, onSelect }: {
   const t = useT()
   const headingId = useId()
   const years = data?.years ?? []
-  const previous = years[years.length - 2]?.revenue
-  const latest = years[years.length - 1]?.revenue
-  const growth = previous != null && previous > 0 && latest != null ? latest / previous - 1 : null
+  const growth = annualRevenueGrowth(years)
   const missing = t(data ? 'Data unavailable' : 'Available after loading data')
   const nodes: { id: AnalysisLens; label: string; value: string; note: string; icon: string }[] = [
     { id: 'growth', label: t('Growth'), value: growth == null ? missing : pct(growth, 1), note: t('Annual revenue growth'), icon: 'positions' },
