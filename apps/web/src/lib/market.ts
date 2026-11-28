@@ -3,11 +3,13 @@ import { isDemo, supabase } from './data'
 import type { Bar } from './indicators'
 
 /** Raw response of the market-data Edge Function: each FMP endpoint is either {data} or {error}. */
-type Part = { data?: unknown; error?: string }
+type Part = { data?: unknown; error?: string; source?: string }
 export interface MarketRaw {
   symbol: string
   fetchedAt: string
   profile: Part; history: Part; ratios: Part; metrics: Part; income: Part; peers: Part
+  filings?: FilingData
+  providerErrors?: Record<string, string>
 }
 
 export interface Profile {
@@ -20,10 +22,13 @@ export interface Fundamentals {
   grossMargin: number | null; operatingMargin: number | null; netMargin: number | null
   roe: number | null; debtToEquity: number | null; currentRatio: number | null; dividendYield: number | null; fcfYield: number | null
 }
-export interface YearRow { year: string; revenue: number | null; netIncome: number | null; eps: number | null }
+export interface FilingSource { metric: string; url: string; filed: string }
+export interface YearRow { year: string; revenue: number | null; netIncome: number | null; eps: number | null; periodEnd?: string; periodStart?: string; currency?: string; sources?: FilingSource[] }
+export interface FilingData { cik: string; name: string; symbol: string; fetchedAt: string; url: string; years: YearRow[] }
 export interface Peer { symbol: string; name: string | null; price: number | null; marketCap: number | null }
 
 export interface MarketData {
+  cache?: CacheInfo
   symbol: string
   fetchedAt: string
   profile: Profile | null
@@ -32,6 +37,9 @@ export interface MarketData {
   years: YearRow[]
   peers: Peer[]
   errors: Record<string, string>
+  filings?: FilingData
+  providerErrors?: Record<string, string>
+  dataSources?: Record<string, string>
 }
 
 type Obj = Record<string, unknown>
@@ -41,6 +49,7 @@ const num = (o: Obj | null, ...keys: string[]): number | null => {
   if (!o) return null
   for (const k of keys) {
     const v = o[k]
+    if (typeof v === 'string' && !v.trim()) continue
     const n = typeof v === 'string' ? Number(v) : v
     if (typeof n === 'number' && Number.isFinite(n)) return n
   }
@@ -102,7 +111,7 @@ export function normalize(raw: MarketRaw): MarketData {
 
   const inc = (Array.isArray(raw.income?.data) ? raw.income!.data : []) as Obj[]
   const years: YearRow[] = inc
-    .map(o => ({ year: String(o.fiscalYear ?? o.calendarYear ?? String(o.date ?? '').slice(0, 4)), revenue: num(o, 'revenue'), netIncome: num(o, 'netIncome'), eps: num(o, 'epsDiluted', 'epsdiluted', 'eps') }))
+    .map(o => ({ periodEnd: str(o, 'periodEnd') ?? undefined, periodStart: str(o, 'periodStart') ?? undefined, currency: str(o, 'currency', 'reportedCurrency') ?? undefined, sources: Array.isArray(o.sources) ? o.sources as unknown as FilingSource[] : undefined, year: String(o.fiscalYear ?? o.calendarYear ?? String(o.date ?? '').slice(0, 4)), revenue: num(o, 'revenue'), netIncome: num(o, 'netIncome'), eps: num(o, 'epsDiluted', 'epsdiluted', 'eps') }))
     .sort((a, b) => a.year.localeCompare(b.year))
 
   const pd = raw.peers?.data
@@ -116,12 +125,12 @@ export function normalize(raw: MarketRaw): MarketData {
     peers = peers.filter(x => x.symbol && x.symbol !== raw.symbol).slice(0, 10)
   }
 
-  return { symbol: raw.symbol, fetchedAt: raw.fetchedAt, profile, bars, fundamentals, years, peers, errors }
+  return { symbol: raw.symbol, fetchedAt: raw.fetchedAt, profile, bars, fundamentals, years, peers, errors, filings: raw.filings, providerErrors: raw.providerErrors, dataSources: Object.fromEntries(['profile', 'history', 'ratios', 'metrics', 'income', 'peers'].flatMap(k => { const p = raw[k as keyof MarketRaw] as Part | undefined; return p?.source ? [[k, p.source]] : [] })) }
 }
 
 // ---------------------------------------------------------------- local cache
 // The free FMP plan allows 250 requests a day: one analysis costs 6, so results are kept in the browser.
-const MD_PREFIX = 'tradepilot-md-'
+const MD_PREFIX = 'tradepilot-md-v2-'
 const MD_TTL = 6 * 3600_000 // daily bars and fundamentals barely change within a session
 const MD_KEEP = 20
 const Q_KEY = 'tradepilot-quotes'
@@ -147,6 +156,25 @@ function pruneMarketCache(keep = MD_KEEP) {
 
 export interface CacheInfo { cached: boolean; stale: boolean; at: number }
 
+export function annualRevenueGrowth(years: YearRow[]): number | null {
+  if (years.length < 2) return null
+  const prior = years[years.length - 2], last = years[years.length - 1]
+  if (prior.currency !== last.currency || prior.revenue == null || prior.revenue <= 0 || last.revenue == null) return null
+  if (prior.periodEnd && last.periodEnd) {
+    const days = (Date.parse(last.periodEnd) - Date.parse(prior.periodEnd)) / 86400000
+    if (!(days >= 300 && days <= 430)) return null
+  } else if (Number(last.year) - Number(prior.year) !== 1) return null
+  return last.revenue / prior.revenue - 1
+}
+
+export function hasMarketFacts(data: MarketData): boolean {
+  return data.bars.length > 0 || data.years.length > 0 || data.profile != null || data.fundamentals != null
+}
+
+export function researchOnlyData(symbol: string): MarketData {
+  return { symbol, fetchedAt: new Date().toISOString(), profile: null, bars: [], fundamentals: null, years: [], peers: [], errors: {} }
+}
+
 /**
  * Market data for one symbol. Served from the browser cache for 6 hours unless `force`.
  * When FMP fails (e.g. the daily limit), an older cached copy is returned and marked stale.
@@ -156,7 +184,7 @@ export async function fetchMarketData(symbol: string, force = false): Promise<Ma
   const hit = readCache<MarketRaw>(key)
   if (hit && !force && Date.now() - hit.at < MD_TTL) return { ...normalize(hit.value), cache: { cached: true, stale: false, at: hit.at } }
   if (isDemo || !supabase) throw new Error('Stock analysis needs the Supabase connection (it is not available in demo mode).')
-  const { data, error } = await supabase.functions.invoke<MarketRaw & { error?: string }>('market-data', { body: { symbol } })
+  const { data, error } = await supabase.functions.invoke<MarketRaw & { error?: string }>('market-data', { body: { symbol, refresh: force } })
   if (error) {
     // Try to surface the function's own error message
     let msg = error.message
@@ -169,8 +197,8 @@ export async function fetchMarketData(symbol: string, force = false): Promise<Ma
     throw new Error(data?.error ?? 'Empty response')
   }
   const fresh = normalize(data)
-  if (fresh.bars.length === 0 && hit) return { ...normalize(hit.value), cache: { cached: true, stale: true, at: hit.at } }
-  if (fresh.bars.length > 0) { writeCache(key, data); pruneMarketCache() }
+  if (!hasMarketFacts(fresh) && hit) return { ...normalize(hit.value), cache: { cached: true, stale: true, at: hit.at } }
+  if (hasMarketFacts(fresh)) { writeCache(key, data); pruneMarketCache() }
   return { ...fresh, cache: { cached: false, stale: false, at: Date.now() } }
 }
 
@@ -265,3 +293,13 @@ export function explainDataErrors(errors: Record<string, string>): string | null
   return msgs[0]
 }
 
+
+
+export interface CompanyResearchPoint { text: string; sourceUrl: string; asOf: string | null }
+export interface CompanyResearchResult {
+  symbol: string; model: string; generatedAt: string
+  report: { companyName: string; business: string; facts: CompanyResearchPoint[]; news: CompanyResearchPoint[]; assessments: string[]; risks: string[]; missingData: string[] }
+  sources: { title: string; url: string }[]
+}
+/** Company research never requires a quote, a chart or personal portfolio data. */
+export const fetchCompanyResearch = (symbol: string, companyHint: string, context: unknown) => invoke<CompanyResearchResult>({ research: { symbol, companyHint, context } })
