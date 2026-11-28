@@ -8,6 +8,9 @@ import { longScenario, sma, technicals, type Bar, type Bias, type Technicals } f
 import { compact, qty, money, num2, pct, signedPct, ratio, shortDate, tone } from '../lib/format'
 import { normalizeSymbol } from '../lib/validate'
 import AiAnalystCard from '../components/AiAnalystCard'
+import { isDemo } from '../lib/data'
+import { ANALYSIS_DEMO } from '../lib/analysis-demo'
+import AnalysisMap, { type AnalysisLens } from '../components/AnalysisMap'
 import { weeklyBars } from '../lib/desk'
 
 const SYMBOL_RE = /^[A-Z0-9.\-]{1,12}$/
@@ -116,29 +119,28 @@ function fundamentalNotes(f: Fundamentals, growth: number | null): { key: string
   return out
 }
 
-function FundamentalCard({ data, t }: { data: MarketData; t: T }) {
+function FundamentalCard({ data, t, lens = 'valuation' }: { data: MarketData; t: T; lens?: AnalysisLens }) {
   const f = data.fundamentals
   const ys = data.years
   const growth = ys.length >= 2 && ys[ys.length - 2].revenue ? ys[ys.length - 1].revenue! / ys[ys.length - 2].revenue! - 1 : null
   if (!f && ys.length === 0) return <article className="card"><div className="card-title">{t('Fundamental analysis')}</div><div className="empty">{t('No fundamental data available for this symbol.')}</div></article>
   const notes = f ? fundamentalNotes(f, growth) : []
-  const score = notes.reduce((a, n) => a + (n.bias === 'bullish' ? 1 : n.bias === 'bearish' ? -1 : 0), 0)
-  const bias: Bias = score >= 2 ? 'bullish' : score <= -2 ? 'bearish' : 'neutral'
   const rows: [string, string][] = f ? [
     ['P/E', num2(f.pe, 1)], ['P/S', num2(f.ps, 1)], ['P/B', num2(f.pb, 1)], ['EV/EBITDA', num2(f.evEbitda, 1)],
     [t('Gross margin'), pct(f.grossMargin, 1)], [t('Operating margin'), pct(f.operatingMargin, 1)], [t('Net margin'), pct(f.netMargin, 1)],
     [t('Return on equity'), pct(f.roe, 1)], [t('Debt / equity'), num2(f.debtToEquity)], [t('Current ratio'), num2(f.currentRatio)],
     [t('Dividend yield'), pct(f.dividendYield, 2)], [t('Free cash flow yield'), pct(f.fcfYield, 2)],
   ] : []
+  const visibleRows = lens === 'growth' ? [] : lens === 'valuation' ? rows.slice(0, 4).concat(rows.slice(10)) : rows.slice(4, 10)
+  const visibleNotes = lens === 'growth' ? notes.filter(n => n.key.startsWith('Revenue')) : lens === 'health' ? notes.filter(n => !n.key.startsWith('P/E') && !n.key.startsWith('Revenue')) : []
   return (
     <article className="card">
       <div className="card-head">
-        <div><div className="card-title">{t('Fundamental analysis')}</div><div className="subtle">{t('Trailing twelve months · annual reports')}</div></div>
-        {notes.length > 0 && <BiasPill bias={bias} t={t} />}
+        <div><div className="card-title">{t(lens === 'growth' ? 'Growth' : lens === 'health' ? 'Financial health' : 'Valuation')}</div><div className="subtle">{t('Trailing twelve months · annual reports')}</div></div>
       </div>
-      {rows.length > 0 && <dl className="kv">{rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>}
-      {notes.length > 0 && <ul className="signals">{notes.map((n, i) => <li key={i} className={n.bias}>{t(n.key, n.vars)}</li>)}</ul>}
-      {ys.length > 0 && (
+      {visibleRows.length > 0 && <dl className="kv focused-kv">{visibleRows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>}
+      {visibleNotes.length > 0 && <ul className="signals">{visibleNotes.map((n, i) => <li key={i} className={n.bias}>{t(n.key, n.vars)}</li>)}</ul>}
+      {ys.length > 0 && lens === 'growth' && (
         <div className="table-scroll" style={{ marginTop: 14 }}>
           <table>
             <thead><tr><th>{t('Year')}</th><th className="num">{t('Revenue')}</th><th className="num">{t('Net income')}</th><th className="num">EPS</th></tr></thead>
@@ -154,6 +156,12 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
   const t = useT()
   const { watchlist, addWatch, settings, usage } = useStore()
   const [params, setParams] = useSearchParams()
+  const [lens, setLens] = useState<AnalysisLens>('overview')
+  const evidenceRef = useRef<HTMLDivElement>(null)
+  function selectLens(next: AnalysisLens) {
+    setLens(next)
+    requestAnimationFrame(() => evidenceRef.current?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }))
+  }
   const current = params.get('s')
   const [input, setInput] = useState(current ?? '')
   const [state, setState] = useState<{ loading: boolean; error: string | null; data: (MarketData & { cache?: CacheInfo }) | null }>({ loading: false, error: null, data: null })
@@ -164,9 +172,11 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
   useEffect(() => {
     if (!current) return
     setInput(current)
+    setLens('overview')
     let alive = true
     setState(s => ({ loading: true, error: null, data: force ? s.data : null }))
-    fetchMarketData(current, force)
+    const request = isDemo && current === ANALYSIS_DEMO.symbol ? Promise.resolve(ANALYSIS_DEMO) : fetchMarketData(current, force)
+    request
       .then(data => alive && setState({ loading: false, error: null, data }))
       .catch(e => alive && setState({ loading: false, error: (e as Error).message, data: null }))
     return () => { alive = false }
@@ -220,19 +230,19 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
   const inWatchlist = data ? watchlist.some(w => w.symbol === data.symbol) : false
 
   return (
-    <div className="stack">
+    <div className="stack stock-analysis">
       <article className="card">
         <form className="analyze-form" onSubmit={submit}>
           <input className="search" value={input} onChange={e => setInput(e.target.value.toUpperCase())} placeholder={t('Symbol, e.g. NVDA')} maxLength={12} autoCapitalize="characters" list="watch-symbols-a" aria-label={t('Symbol')} />
           <datalist id="watch-symbols-a">{watchlist.map(w => <option key={w.symbol} value={w.symbol}>{w.company}</option>)}</datalist>
           <button className="btn" disabled={state.loading || !SYMBOL_RE.test(normalizeSymbol(input))}>{state.loading ? t('Analyzing…') : t('Analyze')}</button>
         </form>
-        {watchlist.length > 0 && (
-          <div className="chips">{watchlist.map(w => <button key={w.symbol} type="button" className="chip" onClick={() => selectSymbol(w.symbol)}>{w.symbol}</button>)}</div>
-        )}
-        <div className="subtle" style={{ marginTop: 12 }}>{t('Technical and fundamental data from Financial Modeling Prep. This is automated analysis for learning and planning, not investment advice.')}</div>
+        {isDemo && <div className="demo-analysis-note"><span>{t('Fictional example data · not market prices')}</span><button className="btn secondary sm" type="button" onClick={() => selectSymbol('GOOGL')}>{t('Explore GOOGL example')}</button></div>}
+
       </article>
 
+      {!current && <div className="analysis-empty"><h2>{t('Choose a stock to begin')}</h2><p>{t('Search by ticker to connect price history, financials and company research.')}</p></div>}
+      {focus === 'all' && !data && <AnalysisMap data={null} tech={null} selected={lens} onSelect={selectLens} />}
       {state.error && <div className="risk-note danger">{t('Could not analyze {s}: {msg}', { s: current ?? '', msg: t(state.error) })}</div>}
       {state.loading && <div className="subtle">{t('Loading market data…')}</div>}
 
@@ -244,7 +254,7 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
       )}
       {data && (
         <>
-          <article className="card">
+          <article className="card stock-summary">
             <div className="stock-head">
               {p?.image && <img src={p.image} alt="" className="stock-logo" onError={e => (e.currentTarget.style.display = 'none')} />}
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -256,25 +266,33 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
                 {p?.changePct != null && <div className={tone(p.changePct)}>{signedPct(p.changePct / 100)}</div>}
               </div>
             </div>
-            <div className="perf-row" style={{ marginTop: 14 }}>
-              <div><span>{t('Market cap')}</span><b>{compact(p?.marketCap)}</b></div>
-              <div><span>{t('Beta')}</span><b>{num2(p?.beta)}</b></div>
-              <div><span>{t('52-week range')}</span><b>{tech ? `\u2066${money(tech.low52)} – ${money(tech.high52)}\u2069` : '—'}</b></div>
-            </div>
+            <div className="subtle summary-market-cap">{t('Market cap')}: {compact(p?.marketCap)}</div>
             <div className="btn-row" style={{ marginTop: 14 }}>
               {!inWatchlist && <button className="btn secondary" onClick={() => addWatch({ symbol: data.symbol, company: p?.name ?? null, note: null }).catch(() => {})}>{t('Add to watchlist')}</button>}
             </div>
-            {data.bars.length > 1 ? <div style={{ marginTop: 16 }}><PriceChart bars={data.bars} /></div> : <div className="empty">{t('No price history available.')}</div>}
+            <div className="subtle snapshot-time">{t(isDemo ? 'Fictional example data · not market prices' : 'Provider snapshot · not a live feed')} · {t('Data as of {d}', { d: new Date(data.fetchedAt).toLocaleString() })}</div>
           </article>
 
-          {focus !== 'technical' && <AiAnalystCard key={data.symbol} symbol={data.symbol} context={aiContext} onAnalyze={selectSymbol} />}
+          {focus === 'all' && <>
+            <AnalysisMap data={data} tech={tech} selected={lens} onSelect={selectLens} />
+            <div className="analysis-lenses" aria-label={t('Analysis map')}>
+              {([['overview', 'Overview lens'], ['technical', 'Technical'], ['growth', 'Growth'], ['valuation', 'Valuation'], ['health', 'Financial health'], ['business', 'Company lens'], ['news', 'Research and news']] as const).map(([id, label]) => <button type="button" key={id} className={`btn secondary${lens === id ? ' selected' : ''}`} aria-pressed={lens === id} onClick={() => selectLens(id)}>{t(label)}</button>)}
+            </div>
+          </>}
+          <div className="analysis-evidence" ref={evidenceRef} aria-live="polite">
+          {(lens === 'overview' || lens === 'technical' || focus === 'technical') && <article className="card analysis-price-chart"><div className="card-head"><h2 className="card-title">{t('Price chart')}</h2><span className="subtle">{data.bars[data.bars.length - 1]?.date}</span></div>
+            {data.bars.length > 1 ? <div style={{ marginTop: 16 }}><PriceChart bars={data.bars} /></div> : <div className="empty">{t('No price history available.')}</div>}
+          </article>}
 
-          {focus !== 'news' && <section className="grid two-col">
+          {(lens === 'news' || focus === 'news') && focus !== 'technical' && isDemo && <div className="card">{t('AI research needs a connected account and market data. This example does not run AI.')}</div>}
+          {(lens === 'news' || focus === 'news') && focus !== 'technical' && !isDemo && <AiAnalystCard key={data.symbol} symbol={data.symbol} context={aiContext} onAnalyze={selectSymbol} />}
+
+          {(lens === 'technical' || focus === 'technical') && focus !== 'news' && <section className="grid">
             {tech ? <TechnicalCard tech={tech} t={t} /> : <article className="card"><div className="card-title">{t('Technical analysis')}</div><div className="empty">{t('Not enough price history for technical analysis.')}</div></article>}
-            <FundamentalCard data={data} t={t} />
           </section>}
+          {focus === 'all' && ['growth', 'valuation', 'health'].includes(lens) && <FundamentalCard data={data} t={t} lens={lens} />}
 
-          {focus !== 'news' && <article className="card">
+          {(lens === 'technical' || focus === 'technical') && focus !== 'news' && <article className="card">
             <div className="card-head"><div><div className="card-title">{t('Weekly technical analysis')}</div><p className="subtle">{t('Completed prior weeks only; the current week is excluded.')} {weekly.length > 0 && t('Last included session: {d}', { d: weekly[weekly.length - 1].date })}</p></div></div>
             {weekTech ? <dl className="kv">
               <dt>{t('20-week average')}</dt><dd>{money(weekTech.sma20)}</dd>
@@ -286,7 +304,7 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
             </dl> : <p className="empty">{t('At least 30 completed weekly bars are needed; unavailable indicators are left blank.')}</p>}
           </article>}
 
-          {focus !== 'news' && scenario && tech && (
+          {(lens === 'technical' || focus === 'technical') && focus !== 'news' && scenario && tech && (
             <article className="card">
               <div className="card-head">
                 <div><div className="card-title">{t('Trade scenario (long)')}</div><div className="subtle">{t('Stop under nearest support (or 2×ATR) · target at your {rr} ratio · risk {p}% of equity', { rr: ratio(scenario.rr), p: settings.risk_per_trade_pct })}</div></div>
@@ -307,7 +325,7 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
             </article>
           )}
 
-          <section className="grid two-col">
+          {lens === 'business' && <section className="grid two-col">
             <article className="card">
               <div className="card-head"><div className="card-title">{t('About the business')}</div></div>
               <dl className="kv">
@@ -341,7 +359,8 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
                 </div>
               )}
             </article>
-          </section>
+          </section>}
+          </div>
 
           {Object.keys(data.errors).length > 0 && (
             <div className="subtle">{t('Some data was unavailable: {list}', { list: Object.keys(data.errors).join(', ') })} · {t(explainDataErrors(data.errors) ?? '')}</div>
