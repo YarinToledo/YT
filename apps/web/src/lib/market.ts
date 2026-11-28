@@ -202,7 +202,7 @@ export async function fetchMarketData(symbol: string, force = false): Promise<Ma
   return { ...fresh, cache: { cached: false, stale: false, at: Date.now() } }
 }
 
-export interface Quote { symbol: string; price: number | null; change: number | null; changePct: number | null; error?: string }
+export interface Quote { at?: number; symbol: string; price: number | null; change: number | null; changePct: number | null; error?: string }
 
 /** Latest price and daily % change for a list of symbols. */
 export async function fetchQuotes(symbols: string[], force = false): Promise<Record<string, Quote>> {

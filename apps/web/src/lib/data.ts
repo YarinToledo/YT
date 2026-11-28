@@ -47,6 +47,7 @@ function toTrade(r: Record<string, unknown>): Trade {
     id: r.id as string,
     symbol: r.symbol as string,
     company: (r.company as string) ?? null,
+    investment_horizon: r.investment_horizon === 'LONG_TERM' || r.investment_horizon === 'SHORT_TERM' ? r.investment_horizon : null,
     direction: r.direction as Trade['direction'],
     status: r.status as Trade['status'],
     entry_price: Number(r.entry_price),

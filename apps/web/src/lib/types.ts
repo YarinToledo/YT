@@ -15,6 +15,7 @@ export interface Trade {
   id: string
   symbol: string
   company: string | null
+  investment_horizon?: 'LONG_TERM' | 'SHORT_TERM' | null
   direction: Direction
   status: TradeStatus
   entry_price: number
