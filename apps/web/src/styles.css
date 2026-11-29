@@ -426,3 +426,15 @@ main{padding:36px 40px 64px}.topbar{margin-bottom:32px}.eyebrow{font-size:12px;l
 .allocation-buckets > div { display:flex; flex-direction:column; gap:8px; }
 .allocation-buckets strong { font-size:1.6rem; font-weight:650; }
 @media(max-width:600px) { .allocation-buckets { grid-template-columns:1fr; gap:18px; } .allocation-buckets > div { border-bottom:1px solid var(--border); padding-bottom:14px; } .portfolio-allocation .card-head { align-items:flex-start; flex-wrap:wrap; } }
+.top10-card{margin-bottom:20px}
+.top10-form{display:grid;gap:14px;margin-top:16px}
+.top10-form textarea{width:100%;min-height:76px;font-size:16px;text-align:left}
+.top10-form input[type=date]{font-size:16px}
+.top10-actions{display:flex;gap:10px;flex-wrap:wrap}
+.top10-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 24px}
+.top10-chips{display:flex;flex-wrap:wrap;gap:6px}
+.top10-chip{font-size:13px;font-weight:650;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel2)}
+.top10-chip.ok{border-color:#55c69a66;color:var(--green)}
+.top10-chip.warn{border-color:#e0b25a66;color:var(--amber)}
+.top10-chip.muted{color:var(--muted)}
+.top10-note{margin-top:16px}

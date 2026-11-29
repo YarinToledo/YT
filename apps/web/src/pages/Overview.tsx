@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import PortfolioSummary from '../components/PortfolioSummary'
+import Top10Card from '../components/Top10Card'
 import { useT } from '../lib/i18n'
 import EquityChart from '../components/EquityChart'
 import RiskPanel from '../components/RiskPanel'
@@ -35,6 +36,7 @@ export default function Overview() {
   return (
     <>
       <PortfolioSummary />
+      <Top10Card />
       <details className="deep-analysis"><summary>{t('Advanced trading tools')}</summary>
       <section className="grid main-grid"><EquityChart /><RiskPanel /></section>
       <PositionsTable
