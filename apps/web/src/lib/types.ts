@@ -37,6 +37,14 @@ export interface Trade {
 
 export type TradeInput = Omit<Trade, 'id' | 'created_at'>
 
+/** A deposit (amount > 0) or withdrawal (amount < 0) after the starting capital. */
+export interface CashFlow {
+  id: string
+  flow_date: string   // YYYY-MM-DD
+  amount: number
+  note: string | null
+}
+
 export interface WatchItem {
   symbol: string
   company: string | null

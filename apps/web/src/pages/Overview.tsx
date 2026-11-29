@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import PortfolioSummary from '../components/PortfolioSummary'
 import Top10Card from '../components/Top10Card'
+import CashFlowsCard from '../components/CashFlowsCard'
 import { useT } from '../lib/i18n'
 import EquityChart from '../components/EquityChart'
 import RiskPanel from '../components/RiskPanel'
@@ -12,10 +13,10 @@ import { money, pct, signedMoney, tone } from '../lib/format'
 import { useStore } from '../lib/store'
 
 export function MetricCards() {
-  const { settings, trades, usage } = useStore()
+  const { settings, trades, usage, capital } = useStore()
   const t = useT()
   const s = tradeStats(trades)
-  const ret = s.net / settings.starting_capital
+  const ret = s.net / capital
   return (
     <section className="grid metrics">
       <article className="card"><div className="metric-label">{t('Portfolio equity')}</div><div className="metric-value">{money(usage.equity)}</div><div className="metric-foot">{t('Started at {v}', { v: money(settings.starting_capital) })}</div></article>
@@ -36,6 +37,7 @@ export default function Overview() {
   return (
     <>
       <PortfolioSummary />
+      <CashFlowsCard />
       <Top10Card />
       <details className="deep-analysis"><summary>{t('Advanced trading tools')}</summary>
       <section className="grid main-grid"><EquityChart /><RiskPanel /></section>

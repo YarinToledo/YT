@@ -1,4 +1,4 @@
-import type { AccountSettings, Direction, Trade } from './types'
+import type { AccountSettings, CashFlow, Direction, Trade } from './types'
 
 const sign = (d: Direction) => (d === 'LONG' ? 1 : -1)
 
@@ -53,8 +53,18 @@ export function realizedPnl(trades: Trade[], since?: Date): number {
     .reduce((s, t) => s + tradePnl(t), 0)
 }
 
-export function currentEquity(settings: AccountSettings, trades: Trade[]): number {
-  return settings.starting_capital + realizedPnl(trades)
+/** Net deposits minus withdrawals, optionally only those dated before `before` (local midnight of flow_date). */
+export function netCashFlows(flows: CashFlow[] = [], before?: Date): number {
+  return flows.filter(f => !before || new Date(`${f.flow_date}T00:00:00`) < before).reduce((s, f) => s + f.amount, 0)
+}
+
+/** Starting capital plus recorded deposits and withdrawals: the money put into the account. */
+export function contributedCapital(settings: AccountSettings, flows: CashFlow[] = []): number {
+  return settings.starting_capital + netCashFlows(flows)
+}
+
+export function currentEquity(settings: AccountSettings, trades: Trade[], flows: CashFlow[] = []): number {
+  return contributedCapital(settings, flows) + realizedPnl(trades)
 }
 
 export function startOfDay(d = new Date()): Date {
@@ -166,7 +176,7 @@ export function tradeStats(trades: Trade[]): TradeStats {
 }
 
 /** End-of-day equity for each of the last `days` days, ending today. */
-export function equityCurve(settings: AccountSettings, trades: Trade[], days = 30, today = new Date()) {
+export function equityCurve(settings: AccountSettings, trades: Trade[], days = 30, today = new Date(), flows: CashFlow[] = []) {
   const closed = trades
     .filter(t => t.status === 'CLOSED' && t.closed_at)
     .map(t => ({ at: new Date(t.closed_at!).getTime(), pnl: tradePnl(t) }))
@@ -177,7 +187,7 @@ export function equityCurve(settings: AccountSettings, trades: Trade[], days = 3
     day.setDate(end.getDate() - i)
     const cutoff = new Date(day)
     cutoff.setDate(day.getDate() + 1)
-    const equity = settings.starting_capital + closed.filter(c => c.at < cutoff.getTime()).reduce((s, c) => s + c.pnl, 0)
+    const equity = settings.starting_capital + netCashFlows(flows, cutoff) + closed.filter(c => c.at < cutoff.getTime()).reduce((s, c) => s + c.pnl, 0)
     points.push({ date: day, equity })
   }
   return points
@@ -197,8 +207,8 @@ export interface RiskUsage {
   positionsFull: boolean
 }
 
-export function riskUsage(settings: AccountSettings, trades: Trade[], now = new Date()): RiskUsage {
-  const equity = currentEquity(settings, trades)
+export function riskUsage(settings: AccountSettings, trades: Trade[], now = new Date(), flows: CashFlow[] = []): RiskUsage {
+  const equity = currentEquity(settings, trades, flows)
   const open = trades.filter(t => t.status === 'OPEN')
   // Limits are measured against the starting capital of the period, i.e. current equity minus the period's P&L.
   const dayPnl = realizedPnl(trades, startOfDay(now))

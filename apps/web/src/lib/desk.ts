@@ -1,6 +1,6 @@
 import { sma, type Bar } from './indicators'
 import { currentEquity, plannedRR, rMultiple, tradePnl, tradeRisk, tradeStats } from './calc'
-import type { AccountSettings, Trade } from './types'
+import type { AccountSettings, CashFlow, Trade } from './types'
 
 /** Reject malformed/duplicate candles rather than silently constructing a backtest from them. */
 export function checkedBars(input: Bar[]): Bar[] {
@@ -131,9 +131,9 @@ export function backtest(input: Bar[], c: BacktestConfig): BacktestResult {
 }
 
 /** Entry-cost stress, explicitly not a live valuation or an estimated correlation matrix. */
-export function portfolioStress(trades: Trade[], settings: AccountSettings, shockPct = 20) {
+export function portfolioStress(trades: Trade[], settings: AccountSettings, shockPct = 20, flows: CashFlow[] = []) {
   const open = trades.filter(t => t.status === 'OPEN')
-  const equity = currentEquity(settings, trades)
+  const equity = currentEquity(settings, trades, flows)
   const gross = open.reduce((s, t) => s + Math.abs(t.entry_price * t.quantity), 0)
   const shock = open.reduce((s, t) => s + t.entry_price * t.quantity * shockPct / 100 * (t.direction === 'LONG' ? -1 : 1), 0)
   const concentration = new Map<string, number>()

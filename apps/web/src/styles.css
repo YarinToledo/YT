@@ -438,3 +438,10 @@ main{padding:36px 40px 64px}.topbar{margin-bottom:32px}.eyebrow{font-size:12px;l
 .top10-chip.warn{border-color:#e0b25a66;color:var(--amber)}
 .top10-chip.muted{color:var(--muted)}
 .top10-note{margin-top:16px}
+.cash-flows{margin-bottom:20px}
+.cash-flows>summary{cursor:pointer;list-style:none}
+.cash-flows>summary::-webkit-details-marker{display:none}
+.cash-flows>summary .card-title::after{content:" ▾";color:var(--muted);font-size:.8em}
+.cash-flows[open]>summary .card-title::after{content:" ▴"}
+.cash-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end;margin:16px 0}
+.cash-form input,.cash-form select{font-size:16px;width:100%}

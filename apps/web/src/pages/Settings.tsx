@@ -30,7 +30,7 @@ export default function Settings({ email }: { email: string | null }) {
       <div className="stack">
         <article className="card">
           <div className="card-head"><div><div className="card-title">{t('Account')}</div><div className="subtle">{t('Equity = starting capital + realized P&L')}</div></div></div>
-          <SettingsFields fields={[{ key: 'starting_capital', label: 'Starting capital ($)', min: 0, hint: 'Change this if you deposit or withdraw.' }]} />
+          <SettingsFields fields={[{ key: 'starting_capital', label: 'Starting capital ($)', min: 0, hint: 'The amount you started with. Record later deposits and withdrawals on My portfolio.' }]} />
           <label className="check" style={{ marginTop: 16 }}>
             <input type="checkbox" checked={settings.fractional_shares} onChange={e => saveSettings({ ...settings, fractional_shares: e.target.checked }).catch(() => {})} />
             {t('Allow fractional shares in position sizing')}

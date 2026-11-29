@@ -129,8 +129,8 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 function PortfolioRisk() {
-  const t = useT(), { settings, trades } = useStore()
-  const s = useMemo(() => portfolioStress(trades, settings), [trades, settings])
+  const t = useT(), { settings, trades, cashFlows } = useStore()
+  const s = useMemo(() => portfolioStress(trades, settings, 20, cashFlows), [trades, settings, cashFlows])
   return <section className="grid two-col">
     <article className="card">
       <h2 className="card-title">{t('Portfolio risk manager')}</h2>

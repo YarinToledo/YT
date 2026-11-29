@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { RESEARCH_HE } from './research/he'
 import { DESK_HE } from './desk-he'
 import { TOP10_HE } from './top10-he'
+import { CASHFLOWS_HE } from './cashflows-he'
 
 export type Lang = 'en' | 'he'
 const KEY = 'tradepilot-lang'
@@ -14,6 +15,7 @@ const HE: Record<string, string> = {
   ...RESEARCH_HE,
   ...DESK_HE,
   ...TOP10_HE,
+  ...CASHFLOWS_HE,
   "Unrealized P&L": "רווח והפסד לא ממומש",
   "Estimated portfolio value": "שווי תיק משוער",
   "Based on recorded capital and trades \u00b7 USD": "לפי ההון והעסקאות שנרשמו · דולר",

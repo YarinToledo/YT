@@ -8,7 +8,7 @@ import { money, pct, px, qty, signedMoney, signedPct, tone, dateTime } from '../
 import { isDemo } from '../lib/data'
 
 export default function PortfolioSummary() {
-  const { trades, settings, updateTrade } = useStore()
+  const { trades, settings, updateTrade, capital, cashFlows } = useStore()
   const t = useT()
   const [quotes, setQuotes] = useState<Record<string, Quote>>({})
   const [busy, setBusy] = useState(false)
@@ -23,7 +23,7 @@ export default function PortfolioSummary() {
     return () => { alive = false }
   }, [symbols, t])
   useEffect(() => { const id = window.setInterval(() => setTick(Date.now()), 60000); return () => clearInterval(id) }, [])
-  const s = useMemo(() => portfolioSnapshot(trades, settings.starting_capital, quotes, tick), [trades, settings.starting_capital, quotes, tick])
+  const s = useMemo(() => portfolioSnapshot(trades, capital, quotes, tick), [trades, capital, quotes, tick])
   async function refresh() {
     setBusy(true); setError(null)
     try { setQuotes(await fetchQuotes(symbols ? symbols.split(',') : [], true)); setTick(Date.now()) }
@@ -39,16 +39,16 @@ export default function PortfolioSummary() {
   return <>
     <section className="grid metrics portfolio-metrics">
       <article className="card"><div className="metric-label">{t('Estimated portfolio value')}</div><div className="metric-value">{money(s.equity)}</div><p className="metric-foot">{t('Based on recorded capital and trades · USD')}</p></article>
-      <article className="card"><div className="metric-label">{t('Recorded starting capital')}</div><div className="metric-value">{money(settings.starting_capital)}</div><p className="metric-foot">{t('Deposits and withdrawals are not tracked yet.')}</p></article>
+      <article className="card"><div className="metric-label">{t('Capital contributed')}</div><div className="metric-value">{money(capital)}</div><p className="metric-foot">{cashFlows.length ? t('Start {s} · net deposits {d}', { s: money(settings.starting_capital), d: signedMoney(capital - settings.starting_capital) }) : t('Starting capital · no deposits recorded')}</p></article>
       <article className="card"><div className="metric-label">{t('Realized P&L')}</div><div className={`metric-value ${tone(s.realized)}`}>{signedMoney(s.realized)}</div><p className="metric-foot">{t('Closed trades, after recorded fees')}</p></article>
-      <article className="card"><div className="metric-label">{t('Unrealized P&L')}</div><div className={`metric-value ${tone(s.unrealized ?? 0)}`}>{s.unrealized == null ? '—' : signedMoney(s.unrealized)}</div><p className="metric-foot">{s.equity == null ? t('Complete recent quotes are required.') : t('P&L on recorded capital') + ': ' + signedPct((s.realized + (s.unrealized ?? 0)) / settings.starting_capital)}</p></article>
+      <article className="card"><div className="metric-label">{t('Unrealized P&L')}</div><div className={`metric-value ${tone(s.unrealized ?? 0)}`}>{s.unrealized == null ? '—' : signedMoney(s.unrealized)}</div><p className="metric-foot">{s.equity == null ? t('Complete recent quotes are required.') : t('P&L on recorded capital') + ': ' + signedPct((s.realized + (s.unrealized ?? 0)) / capital)}</p></article>
     </section>
     <section className="card portfolio-allocation">
       <div className="card-head"><div><h2 className="card-title">{t('Long term / short term')}</h2><p className="subtle">{t('Target: 75% long term · 25% short term')}</p></div><button className="btn secondary sm" onClick={refresh} disabled={busy || isDemo}>{busy ? t('Loading…') : t('Refresh prices')}</button></div>
       <div className="allocation-track" aria-label={t('Allocation of invested holdings')}>{s.buckets.map((b, i) => <span key={i} className={`allocation-segment segment-${i}`} style={{ width: `${(b.share ?? 0) * 100}%` }} />)}</div>
       <div className="allocation-buckets">{s.buckets.map((b, i) => <div key={i}><span className="subtle">{names[i]}</span><strong>{money(b.amount)}</strong><span>{pct(b.share, 1)} {i < 2 && <small className="subtle">· {t('Target')} {i === 0 ? '75%' : '25%'}</small>}</span></div>)}</div>
       <p className="subtle">{s.basis === 'value' ? t('Allocation uses available recent quoted values.') : t('Allocation uses entry costs for every holding because some recent prices are missing.')} {t('Percentages cover open long holdings, including unclassified holdings; cash is separate.')}</p>
-      <p className="subtle">{t('Estimated cash')}: {money(s.cash)} · {t('No additional deposits or withdrawals are assumed.')}</p>
+      <p className="subtle">{t('Estimated cash')}: {money(s.cash)} · {t('Includes recorded deposits and withdrawals.')}</p>
       {s.hasShorts && <p className="risk-note">{t('Open short sales are managed in advanced tools; total value and cash are unavailable here.')}</p>}
       {error && <p className="risk-note">{error}</p>}
     </section>

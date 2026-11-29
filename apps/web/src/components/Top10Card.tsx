@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useStore } from '../lib/store'
 import { useLang, useT } from '../lib/i18n'
-import { compareTop10, loadTop10, parseTop10, reviewDue, saveTop10, type Top10List } from '../lib/top10'
+import { compareTop10, isTop10List, parseTop10, reviewDue, type Top10List } from '../lib/top10'
+import { usePref } from '../lib/prefs'
 
 const today = () => new Date().toLocaleDateString('en-CA')
 
@@ -10,7 +11,7 @@ export default function Top10Card() {
   const t = useT()
   const { lang } = useLang()
   const { trades } = useStore()
-  const [list, setList] = useState<Top10List | null>(loadTop10)
+  const [list, setList] = usePref<Top10List | null>('top10', null, (v): v is Top10List | null => isTop10List(v))
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
   const [asOf, setAsOf] = useState(today)
@@ -25,9 +26,9 @@ export default function Top10Card() {
     if (p.error) { setError(t(p.error, p.vars)); return }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || asOf > today()) { setError(t('Choose the date the list was taken (not in the future).')); return }
     const v = { symbols: p.symbols, asOf }
-    saveTop10(v); setList(v); setEditing(false)
+    setList(v); setEditing(false)
   }
-  function clear() { saveTop10(null); setList(null); setEditing(false) }
+  function clear() { setList(null); setEditing(false) }
 
   const chips = (xs: string[], cls: string) => xs.length ? <div className="top10-chips">{xs.map(s => <span key={s} className={`top10-chip ${cls}`} dir="ltr">{s}</span>)}</div> : <p className="subtle">—</p>
 

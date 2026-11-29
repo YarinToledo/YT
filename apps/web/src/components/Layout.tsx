@@ -19,6 +19,9 @@ export const PAGES = [
   { path: '/settings', label: 'Settings', title: 'Settings', ico: 'settings', group: 'MANAGEMENT' },
 ] as const
 
+/** Always-visible links; the rest sit under "More tools". */
+const PRIMARY: string[] = ['/', '/journal', '/watch', '/analyze']
+
 export function Brand() {
   const t = useT()
   return (
@@ -42,7 +45,7 @@ export default function Layout({ email }: { email: string | null }) {
       <aside className={`sidebar${open ? ' open' : ''}`}>
         <Brand />
         <nav className="nav primary-nav" aria-label={t('Main navigation')}>
-          {PAGES.filter(p => ['/', '/watch', '/analyze'].includes(p.path)).map(p => (
+          {PAGES.filter(p => PRIMARY.includes(p.path)).map(p => (
             <NavLink key={p.path} to={p.path} end onClick={() => setOpen(false)}>
               <span className="ico"><Icon name={p.ico} /></span>{t(p.label)}
             </NavLink>
@@ -51,7 +54,7 @@ export default function Layout({ email }: { email: string | null }) {
         <div className="side-tools">
           <NavLink className="settings-link" to="/settings" onClick={() => setOpen(false)}><Icon name="settings" />{t('Settings')}</NavLink>
           <details className="advanced-nav"><summary>{t('More tools')}</summary><nav className="nav">
-            {PAGES.filter(p => !['/', '/watch', '/analyze', '/settings'].includes(p.path)).map(p => (
+            {PAGES.filter(p => !PRIMARY.includes(p.path) && p.path !== '/settings').map(p => (
               <NavLink key={p.path} to={p.path} onClick={() => setOpen(false)}>{t(p.label)}</NavLink>
             ))}
           </nav></details>

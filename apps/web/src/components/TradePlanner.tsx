@@ -7,6 +7,7 @@ import { useStore } from '../lib/store'
 import type { Direction } from '../lib/types'
 import { normalizeSymbol, parseNum } from '../lib/validate'
 import { openBlockReason } from './PositionsTable'
+import { usePref } from '../lib/prefs'
 
 const TradePlanner = forwardRef<HTMLElement>(function TradePlanner(_, ref) {
   const { settings, usage, watchlist, createTrade } = useStore()
@@ -22,15 +23,14 @@ const TradePlanner = forwardRef<HTMLElement>(function TradePlanner(_, ref) {
   const [rr, setRr] = useState(String(settings.min_reward_risk))
   useEffect(() => setRiskPct(String(settings.risk_per_trade_pct)), [settings.risk_per_trade_pct])
   // Risk as a percent of the account, or as a fixed dollar amount per trade (a "risk unit").
-  const [riskUnit, setRiskUnitState] = useState<'pct' | 'usd'>(() => { try { return localStorage.getItem('tradepilot-risk-unit') === 'usd' ? 'usd' : 'pct' } catch { return 'pct' } })
-  const [riskUsd, setRiskUsd] = useState(() => { try { return localStorage.getItem('tradepilot-risk-usd') ?? '' } catch { return '' } })
+  const [riskUnit, setRiskUnitPref] = usePref<'pct' | 'usd'>('riskUnit', 'pct', (v): v is 'pct' | 'usd' => v === 'pct' || v === 'usd')
+  const [riskUsd, setRiskUsdPref] = usePref<string>('riskUsd', '', (v): v is string => typeof v === 'string')
+  const setRiskUsd = (v: string) => setRiskUsdPref(v || null)
   const setRiskUnit = (u: 'pct' | 'usd') => {
-    setRiskUnitState(u)
+    setRiskUnitPref(u)
     // First switch to dollars: start from what the current percent means in dollars.
     if (u === 'usd' && !riskUsd) { const pct = parseNum(riskPct); if (pct != null && usage.equity > 0) setRiskUsd(String(Math.round((usage.equity * pct) / 100))) }
-    try { localStorage.setItem('tradepilot-risk-unit', u) } catch { /* private mode */ }
   }
-  useEffect(() => { try { localStorage.setItem('tradepilot-risk-usd', riskUsd) } catch { /* private mode */ } }, [riskUsd])
   const [setup, setSetup] = useState('')
   const [busy, setBusy] = useState(false)
 

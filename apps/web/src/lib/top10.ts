@@ -44,15 +44,9 @@ export function reviewDue(asOf: string, now = new Date()): boolean {
   return !Number.isFinite(y) || y < now.getFullYear()
 }
 
-const KEY = 'tradepilot-top10'
-export function loadTop10(): Top10List | null {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    if (v && Array.isArray(v.symbols) && v.symbols.every((s: unknown) => typeof s === 'string' && SYMBOL_RE.test(s)) &&
-      typeof v.asOf === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.asOf)) return { symbols: v.symbols.slice(0, 10), asOf: v.asOf }
-  } catch { /* private mode or bad data */ }
-  return null
-}
-export function saveTop10(v: Top10List | null) {
-  try { if (v) localStorage.setItem(KEY, JSON.stringify(v)); else localStorage.removeItem(KEY) } catch { /* private mode */ }
+/** Validate a stored list (account preferences can hold anything). */
+export function isTop10List(v: unknown): v is Top10List {
+  const o = v as Top10List | null
+  return !!o && Array.isArray(o.symbols) && o.symbols.length <= 10 && o.symbols.every(s => typeof s === 'string' && SYMBOL_RE.test(s)) &&
+    typeof o.asOf === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.asOf)
 }

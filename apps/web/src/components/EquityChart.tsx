@@ -7,9 +7,9 @@ import { useStore } from '../lib/store'
 const W = 700, H = 230, PAD_T = 20, PAD_B = 20
 
 export default function EquityChart({ days = 30 }: { days?: number }) {
-  const { settings, trades } = useStore()
+  const { settings, trades, cashFlows } = useStore()
   const t = useT()
-  const pts = useMemo(() => equityCurve(settings, trades, days), [settings, trades, days])
+  const pts = useMemo(() => equityCurve(settings, trades, days, new Date(), cashFlows), [settings, trades, days, cashFlows])
   const [hover, setHover] = useState<number | null>(null)
   const ref = useRef<HTMLDivElement>(null)
 

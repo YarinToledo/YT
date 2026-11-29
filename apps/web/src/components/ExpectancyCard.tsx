@@ -11,13 +11,13 @@ const load = () => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') 
 /** Expected R per trade by win rate × target (from the risk-management lesson), with your journal's cell marked. */
 export default function ExpectancyCard() {
   const t = useT()
-  const { trades, usage, settings } = useStore()
+  const { trades, usage, settings, prefs } = useStore()
   const j = useMemo(() => journalR(trades), [trades])
   const saved = useMemo(load, [])
 
   // Size of 1R in dollars: what the trade planner uses (fixed $ if chosen there, else % of equity).
   const plannerR = (() => {
-    try { if (localStorage.getItem('tradepilot-risk-unit') === 'usd') { const v = parseNum(localStorage.getItem('tradepilot-risk-usd') ?? ''); if (v && v > 0) return v } } catch { /* ignore */ }
+    if (prefs.riskUnit === 'usd' && typeof prefs.riskUsd === 'string') { const v = parseNum(prefs.riskUsd); if (v && v > 0) return v }
     return Math.round((usage.equity * settings.risk_per_trade_pct) / 100)
   })()
   const [afterCosts, setAfterCosts] = useState(saved.afterCosts !== '0')

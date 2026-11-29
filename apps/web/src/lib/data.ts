@@ -1,5 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { DEFAULT_SETTINGS, type AccountSettings, type Trade, type TradeInput, type WatchItem } from './types'
+import { DEFAULT_SETTINGS, type AccountSettings, type CashFlow, type Trade, type TradeInput, type WatchItem } from './types'
+
+/** Per-user preferences that follow the user across devices (account_settings.prefs). */
+export type Prefs = Record<string, unknown>
 
 export interface DataApi {
   getSettings(): Promise<AccountSettings>
@@ -11,7 +14,20 @@ export interface DataApi {
   listWatchlist(): Promise<WatchItem[]>
   addWatch(item: Omit<WatchItem, 'created_at'>): Promise<WatchItem>
   removeWatch(symbol: string): Promise<void>
+  /** null until migration 20261130000000_cash_flows_prefs.sql is applied. */
+  listCashFlows(): Promise<CashFlow[] | null>
+  addCashFlow(f: Omit<CashFlow, 'id'>): Promise<void>
+  deleteCashFlow(id: string): Promise<void>
+  /** null until the same migration is applied (preferences then stay in this browser). */
+  getPrefs(): Promise<Prefs | null>
+  savePrefs(p: Prefs): Promise<void>
 }
+
+/** True for "relation/column does not exist" errors, i.e. the migration has not been applied yet. */
+const missing = (e: { code?: string; message: string }, name: string) =>
+  e.code === '42P01' || e.code === '42703' || e.code === 'PGRST205' || e.code === 'PGRST204' || (e.message.includes(name) && /does not exist|could not find|schema cache/i.test(e.message))
+const MIGRATE_FLOWS = 'Run the cash_flows_prefs migration in Supabase to record deposits and withdrawals.'
+const toFlow = (r: Record<string, unknown>): CashFlow => ({ id: r.id as string, flow_date: r.flow_date as string, amount: Number(r.amount), note: (r.note as string) ?? null })
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
@@ -120,13 +136,37 @@ function supabaseApi(sb: SupabaseClient): DataApi {
       const { error } = await sb.from('watchlist').delete().eq('symbol', symbol)
       if (error) throw new Error(error.message)
     },
+    async listCashFlows() {
+      const res = await sb.from('cash_flows').select('id,flow_date,amount,note').order('flow_date').order('created_at')
+      if (res.error) { if (missing(res.error, 'cash_flows')) return null; throw new Error(res.error.message) }
+      return (res.data ?? []).map(toFlow)
+    },
+    async addCashFlow(f) {
+      const { error } = await sb.from('cash_flows').insert(f)
+      if (error) throw new Error(missing(error, 'cash_flows') ? MIGRATE_FLOWS : error.message)
+    },
+    async deleteCashFlow(id) {
+      const { error } = await sb.from('cash_flows').delete().eq('id', id)
+      if (error) throw new Error(error.message)
+    },
+    async getPrefs() {
+      const res = await sb.from('account_settings').select('prefs').maybeSingle()
+      if (res.error) { if (missing(res.error, 'prefs')) return null; throw new Error(res.error.message) }
+      const p = res.data?.prefs
+      return p && typeof p === 'object' && !Array.isArray(p) ? (p as Prefs) : {}
+    },
+    async savePrefs(p) {
+      const { data: auth } = await sb.auth.getUser()
+      const { error } = await sb.from('account_settings').update({ prefs: p }).eq('user_id', auth.user?.id ?? '')
+      if (error) throw new Error(error.message)
+    },
   }
 }
 
 // ---------------------------------------------------------------------------
 // Demo mode: same API, stored in localStorage, seeded with sample trades.
 // ---------------------------------------------------------------------------
-interface DemoState { settings: AccountSettings; trades: Trade[]; watchlist: WatchItem[] }
+interface DemoState { settings: AccountSettings; trades: Trade[]; watchlist: WatchItem[]; cashFlows?: CashFlow[]; prefs?: Prefs }
 const KEY = 'tradepilot-demo-v1'
 
 function daysAgo(n: number, hour = 15) {
@@ -196,6 +236,11 @@ function demoApi(): DataApi {
       state.watchlist = [...state.watchlist.filter(x => x.symbol !== item.symbol), w]; save(); return clone(w)
     },
     async removeWatch(symbol) { state.watchlist = state.watchlist.filter(w => w.symbol !== symbol); save() },
+    async listCashFlows() { return clone([...(state.cashFlows ?? [])].sort((a, b) => a.flow_date.localeCompare(b.flow_date))) },
+    async addCashFlow(f) { state.cashFlows = [...(state.cashFlows ?? []), { ...f, id: crypto.randomUUID() }]; save() },
+    async deleteCashFlow(id) { state.cashFlows = (state.cashFlows ?? []).filter(f => f.id !== id); save() },
+    async getPrefs() { return clone(state.prefs ?? {}) },
+    async savePrefs(p) { state.prefs = clone(p); save() },
   }
 }
 
