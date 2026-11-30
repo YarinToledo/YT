@@ -53,6 +53,12 @@ export default function Scanner() {
         )}
       </article>
       {error && <div className="risk-note danger">{t(error)}</div>}
+      {scan && (() => {
+        const failed = scan.candidates.filter(c => !c.bars?.length)
+        if (!failed.length) return null
+        const codes = [...new Set(failed.map(c => c.error ?? '—'))].join(', ')
+        return <div className="warning">{t('{n} of {m} symbols in the scan came back without price history (FMP: {e}). They were not checked.', { n: failed.length, m: scan.candidates.length, e: codes })} <span dir="ltr">{failed.slice(0, 20).map(c => c.symbol).join(' ')}</span></div>
+      })()}
       {scan && Object.keys(scan.errors).length > 0 && <div className="subtle">{t('Some data was unavailable: {list}', { list: Object.entries(scan.errors).map(([k, v]) => `${k} (${v})`).join(', ') })}</div>}
       <StrategyScanCard scan={scan} bars={bars} onScan={run} busy={busy} tws={twsSet} />
     </div>

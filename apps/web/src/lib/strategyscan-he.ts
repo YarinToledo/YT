@@ -1,4 +1,5 @@
 export const STRATEGYSCAN_HE: Record<string, string> = {
+  '{n} of {m} symbols in the scan came back without price history (FMP: {e}). They were not checked.': 'ל-{n} מתוך {m} המניות בסריקה לא הגיעה היסטוריית מחירים (FMP: {e}), ולכן הן לא נבדקו.',
   'TWS scanner (IBKR)': 'סורק TWS (IBKR)',
   'The IBKR worker runs the TWS market scanners (top % gainers, hot by volume, opening gainers) every 10 minutes during the session. Their symbols go first into the strategy scan; daily bars come from FMP.': 'הוורקר של IBKR מריץ את סורקי השוק של TWS (העולות באחוזים, חמות לפי מחזור, העולות בפתיחה) כל 10 דקות בזמן המסחר. המניות שלהם נכנסות ראשונות לסריקת האסטרטגיות, והנרות היומיים מגיעים מ-FMP.',
   'Include the TWS scanner': 'לכלול את סורק TWS',
