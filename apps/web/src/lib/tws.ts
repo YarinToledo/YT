@@ -2,6 +2,8 @@
  * hot_snapshot rows come every 10 minutes in the session (TOP_PERC_GAIN, HOT_BY_VOLUME); orb rows hold the
  * opening-range candidates (TOP_OPEN_PERC_GAIN, HOT_BY_VOLUME, TOP_PERC_GAIN, MOST_ACTIVE). */
 import { isDemo, supabase } from './data'
+import type { ScanRaw } from './market'
+import type { RawBar } from './hotstocks'
 
 export interface TwsPick { symbol: string; sources: string[]; changePct: number | null; day: string }
 export interface TwsScan { picks: TwsPick[]; at: string | null; lastBeat: string | null }
@@ -35,4 +37,33 @@ export function parseTws(rows: Row[]): TwsScan {
   }
   const beat = rows.find(r => r.kind === 'heartbeat')
   return { picks: [...picks.values()], at, lastBeat: beat?.created_at ?? null }
+}
+
+export interface DailyScan { day: string; at: string | null; scan: ScanRaw }
+
+/** The worker's latest after-close scan ('daily_scan' rows: TWS scanner symbols with a year of daily bars),
+ * shaped like the FMP scan so the same strategy screens run on it. Null when there is none. */
+export async function loadDailyScan(): Promise<DailyScan | null> {
+  if (isDemo || !supabase) return null
+  const latest = await supabase.from('market_signals').select('trading_day').eq('kind', 'daily_scan').order('trading_day', { ascending: false }).limit(1)
+  const day = (latest.data?.[0] as { trading_day?: string } | undefined)?.trading_day
+  if (latest.error || !day) return null
+  const { data, error } = await supabase.from('market_signals').select('symbol, payload, created_at').eq('kind', 'daily_scan').eq('trading_day', day).limit(200)
+  if (error || !data) return null
+  return toDailyScan(day, data as { symbol: string | null; payload: Record<string, unknown>; created_at: string }[])
+}
+
+export function toDailyScan(day: string, rows: { symbol: string | null; payload: Record<string, unknown>; created_at: string }[]): DailyScan {
+  const candidates: ScanRaw['candidates'] = []
+  let at: string | null = null
+  for (const r of rows) {
+    const bars = r.payload?.bars
+    if (!r.symbol || !Array.isArray(bars)) continue
+    const at2 = typeof r.payload.at === 'string' ? r.payload.at : r.created_at
+    if (!at || at2 > at) at = at2
+    const ok = (bars as unknown[]).filter((b): b is RawBar => Array.isArray(b) && b.length >= 6 && typeof b[0] === 'string' && (b as unknown[]).slice(1, 6).every(x => typeof x === 'number' && Number.isFinite(x)))
+    candidates.push({ symbol: r.symbol, name: null, source: Array.isArray(r.payload.sources) ? (r.payload.sources as unknown[]).map(String) : ['tws'], bars: ok })
+  }
+  candidates.sort((a, b) => a.symbol.localeCompare(b.symbol))
+  return { day, at, scan: { fetchedAt: at ?? new Date().toISOString(), candidates, errors: {}, requests: 0 } }
 }

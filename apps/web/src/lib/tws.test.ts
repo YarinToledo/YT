@@ -18,3 +18,15 @@ describe('TWS scanner symbols', () => {
     expect(s.lastBeat).toBe('2026-11-30T20:00:00Z')
   })
 })
+
+describe('IBKR daily scan', () => {
+  it('turns daily_scan rows into a scan, dropping malformed bars', async () => {
+    const { toDailyScan } = await import('./tws')
+    const d = toDailyScan('2026-11-27', [
+      { symbol: 'QQQ', payload: { sources: ['INDEX'], at: '2026-11-27T16:20:00-05:00', bars: [['2026-11-26', 1, 2, 0.5, 1.5, 100], ['bad'], ['2026-11-27', 1.5, 2, 1, 1.8, 200]] }, created_at: 'x' },
+      { symbol: null, payload: {}, created_at: 'x' },
+    ])
+    expect(d.scan.candidates).toEqual([{ symbol: 'QQQ', name: null, source: ['INDEX'], bars: [['2026-11-26', 1, 2, 0.5, 1.5, 100], ['2026-11-27', 1.5, 2, 1, 1.8, 200]] }])
+    expect(d.at).toBe('2026-11-27T16:20:00-05:00')
+  })
+})

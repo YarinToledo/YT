@@ -3,62 +3,77 @@ import StrategyScanCard from '../components/StrategyScanCard'
 import { useT } from '../lib/i18n'
 import { useStore } from '../lib/store'
 import { barsOf, loadScan, runScan } from '../lib/scan'
-import { loadTwsScan, type TwsScan } from '../lib/tws'
+import { loadDailyScan, loadTwsScan, type DailyScan, type TwsScan } from '../lib/tws'
 import { dateTime } from '../lib/format'
 import { isDemo } from '../lib/data'
 import type { ScanRaw } from '../lib/market'
 
-/** Strategy scanner page: the course lessons' screens over the end-of-day scan, seeded with the TWS scanner. */
+type Source = 'ibkr' | 'fmp'
+
+/** Strategy scanner page: the course lessons' screens over daily bars. The main source is the IBKR worker's
+ * after-close scan (TWS scanners + a year of daily bars from TWS); the FMP scan is a fallback. */
 export default function Scanner() {
   const t = useT()
   const { watchlist } = useStore()
-  const [scan, setScan] = useState<ScanRaw | null>(() => loadScan())
+  const [daily, setDaily] = useState<DailyScan | null>(null)
+  const [fmp, setFmp] = useState<ScanRaw | null>(() => loadScan())
+  const [source, setSource] = useState<Source>('ibkr')
   const [tws, setTws] = useState<TwsScan | null>(null)
-  const [useTws, setUseTws] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const bars = useMemo(() => barsOf(scan), [scan])
-  const twsSet = useMemo(() => new Set((tws?.picks ?? []).map(p => p.symbol)), [tws])
 
-  useEffect(() => { let alive = true; loadTwsScan().then(x => { if (alive) setTws(x) }); return () => { alive = false } }, [])
+  async function loadIbkr() {
+    const [d, s] = await Promise.all([loadDailyScan(), loadTwsScan()])
+    setDaily(d); setTws(s); setLoaded(true)
+    return d
+  }
+  useEffect(() => { loadIbkr().catch(() => setLoaded(true)) }, [])
+
+  const scan = source === 'ibkr' ? daily?.scan ?? null : fmp
+  const bars = useMemo(() => barsOf(scan), [scan])
+  const twsSet = useMemo(() => new Set(source === 'ibkr' ? (daily?.scan.candidates ?? []).filter(c => c.source.some(s => !['INDEX', 'WATCH', 'RECENT_MOVER'].includes(s))).map(c => c.symbol) : (tws?.picks ?? []).map(p => p.symbol)), [source, daily, tws])
 
   async function run() {
     setBusy(true); setError(null)
     try {
-      const fresh = useTws ? await loadTwsScan() : null
-      if (fresh) setTws(fresh)
-      setScan(await runScan(watchlist.map(w => w.symbol), useTws ? (fresh ?? tws)?.picks.map(p => p.symbol) ?? [] : []))
+      if (source === 'ibkr') {
+        const d = await loadIbkr()
+        if (!d) setError(t('No IBKR daily scan yet. The worker sends it after the US close (16:15 New York, 23:15 Israel), or run it now with: python worker.py --daily-scan'))
+      } else {
+        setFmp(await runScan(watchlist.map(w => w.symbol), (tws?.picks ?? []).map(p => p.symbol)))
+      }
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
+
+  const failed = scan ? scan.candidates.filter(c => !c.bars?.length) : []
 
   return (
     <div className="stack">
       <article className="card">
         <div className="card-head">
           <div>
-            <div className="card-title">{t('TWS scanner (IBKR)')}</div>
-            <div className="subtle">{t('The IBKR worker runs the TWS market scanners (top % gainers, hot by volume, opening gainers) every 10 minutes during the session. Their symbols go first into the strategy scan; daily bars come from FMP.')}</div>
+            <div className="card-title">{t('Data source')}</div>
+            <div className="subtle">{t('IBKR: after the US close the worker runs the TWS scanners (top % gainers, hot by volume, most active, opening gainers, from $1) and sends a year of daily bars from TWS for each stock, plus QQQ, SPY and recent big movers.')}</div>
           </div>
-          <label className="check"><input type="checkbox" checked={useTws} onChange={e => setUseTws(e.target.checked)} /> {t('Include the TWS scanner')}</label>
+          <div className="tabs" role="tablist">
+            <button role="tab" aria-selected={source === 'ibkr'} className={source === 'ibkr' ? 'active' : ''} onClick={() => setSource('ibkr')}>IBKR (TWS)</button>
+            <button role="tab" aria-selected={source === 'fmp'} className={source === 'fmp' ? 'active' : ''} onClick={() => setSource('fmp')}>FMP</button>
+          </div>
         </div>
-        {isDemo ? <p className="subtle">{t('Not available in demo mode.')}</p> : !tws || tws.picks.length === 0 ? (
-          <p className="warning">{t('No TWS scanner results in the last 5 days. The IBKR worker must be running with IB Gateway or TWS logged in during US market hours.')}{tws?.lastBeat && <> {t('Last worker heartbeat: {d}', { d: dateTime(tws.lastBeat) })}</>}</p>
+        {isDemo ? <p className="subtle">{t('Not available in demo mode.')}</p> : source === 'ibkr' ? (
+          !loaded ? <p className="subtle">{t('Loading…')}</p> : daily ? (
+            <p className="subtle">{t('Session {d} · {n} stocks · sent {at}', { d: daily.day, n: daily.scan.candidates.length, at: daily.at ? dateTime(daily.at) : '—' })}</p>
+          ) : (
+            <p className="warning">{t('No IBKR daily scan yet. The worker sends it after the US close (16:15 New York, 23:15 Israel), or run it now with: python worker.py --daily-scan')}</p>
+          )
         ) : (
-          <>
-            <p className="subtle">{t('{n} symbols · latest snapshot {d}', { n: tws.picks.length, d: tws.at ? dateTime(tws.at) : '—' })}{tws.lastBeat && <> · {t('Last worker heartbeat: {d}', { d: dateTime(tws.lastBeat) })}</>}</p>
-            <div className="top10-chips">{tws.picks.slice(0, 24).map(p => <span key={p.symbol} className={`top10-chip ${p.changePct != null && p.changePct > 0 ? 'ok' : 'muted'}`} dir="ltr" title={p.sources.join(', ')}>{p.symbol}{p.changePct != null && <small> {p.changePct > 0 ? '+' : ''}{p.changePct.toFixed(1)}%</small>}</span>)}</div>
-            {tws.picks.length > 12 && <p className="hint">{t('The first 12 (newest) go into the scan; the scan takes up to 20 symbols of your own.')}</p>}
-            <p className="hint">{t('The worker’s scanners skip stocks under $5, so small caps under $5 come only from the FMP lists.')}</p>
-          </>
+          <p className="hint">{t('FMP’s free plan returns price history for only a few large stocks (402 for the rest), so this source checks few symbols.')}</p>
         )}
+        {!isDemo && tws?.lastBeat && <p className="hint">{t('Last worker heartbeat: {d}', { d: dateTime(tws.lastBeat) })}</p>}
       </article>
-      {error && <div className="risk-note danger">{t(error)}</div>}
-      {scan && (() => {
-        const failed = scan.candidates.filter(c => !c.bars?.length)
-        if (!failed.length) return null
-        const codes = [...new Set(failed.map(c => c.error ?? '—'))].join(', ')
-        return <div className="warning">{t('{n} of {m} symbols in the scan came back without price history (FMP: {e}). They were not checked.', { n: failed.length, m: scan.candidates.length, e: codes })} <span dir="ltr">{failed.slice(0, 20).map(c => c.symbol).join(' ')}</span></div>
-      })()}
+      {error && <div className="risk-note danger">{error}</div>}
+      {failed.length > 0 && <div className="warning">{t('{n} of {m} symbols in the scan came back without price history (FMP: {e}). They were not checked.', { n: failed.length, m: scan!.candidates.length, e: [...new Set(failed.map(c => c.error ?? '—'))].join(', ') })} <span dir="ltr">{failed.slice(0, 20).map(c => c.symbol).join(' ')}</span></div>}
       {scan && Object.keys(scan.errors).length > 0 && <div className="subtle">{t('Some data was unavailable: {list}', { list: Object.entries(scan.errors).map(([k, v]) => `${k} (${v})`).join(', ') })}</div>}
       <StrategyScanCard scan={scan} bars={bars} onScan={run} busy={busy} tws={twsSet} />
     </div>

@@ -1,4 +1,10 @@
 export const STRATEGYSCAN_HE: Record<string, string> = {
+  'Data source': 'מקור הנתונים',
+  'IBKR: after the US close the worker runs the TWS scanners (top % gainers, hot by volume, most active, opening gainers, from $1) and sends a year of daily bars from TWS for each stock, plus QQQ, SPY and recent big movers.': 'IBKR: אחרי סגירת המסחר בארה"ב הוורקר מריץ את סורקי TWS (העולות באחוזים, החמות לפי מחזור, הפעילות ביותר והעולות בפתיחה, מ-1$ ומעלה). לכל מניה, וגם ל-QQQ, ל-SPY ולמניות שזזו חזק לאחרונה, הוא שולח נרות יומיים משנה אחרונה מ-TWS.',
+  'Session {d} · {n} stocks · sent {at}': 'יום מסחר {d} · {n} מניות · נשלח {at}',
+  'No IBKR daily scan yet. The worker sends it after the US close (16:15 New York, 23:15 Israel), or run it now with: python worker.py --daily-scan': 'עדיין אין סריקה יומית מ-IBKR. הוורקר שולח אותה אחרי סגירת המסחר בארה"ב (16:15 בניו יורק, 23:15 בישראל). אפשר גם להריץ אותה עכשיו: python worker.py --daily-scan',
+  'FMP’s free plan returns price history for only a few large stocks (402 for the rest), so this source checks few symbols.': 'בתוכנית החינמית של FMP יש היסטוריית מחירים רק לכמה מניות גדולות (לשאר מתקבלת שגיאה 402), ולכן המקור הזה בודק מעט מניות.',
+  'Which stocks are checked depends on the data source: the TWS scanners only list stocks that moved or traded heavily, so a quiet stock is not covered.': 'אילו מניות נבדקות תלוי במקור הנתונים. סורקי TWS מציגים רק מניות שזזו או נסחרו בהיקף גבוה, ולכן מניה שקטה לא תיכלל.',
   '{n} of {m} symbols in the scan came back without price history (FMP: {e}). They were not checked.': 'ל-{n} מתוך {m} המניות בסריקה לא הגיעה היסטוריית מחירים (FMP: {e}), ולכן הן לא נבדקו.',
   'TWS scanner (IBKR)': 'סורק TWS (IBKR)',
   'The IBKR worker runs the TWS market scanners (top % gainers, hot by volume, opening gainers) every 10 minutes during the session. Their symbols go first into the strategy scan; daily bars come from FMP.': 'הוורקר של IBKR מריץ את סורקי השוק של TWS (העולות באחוזים, חמות לפי מחזור, העולות בפתיחה) כל 10 דקות בזמן המסחר. המניות שלהם נכנסות ראשונות לסריקת האסטרטגיות, והנרות היומיים מגיעים מ-FMP.',

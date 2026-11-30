@@ -94,7 +94,7 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
             <div className="strat-grid">{g.items.map(card)}</div>
           </section>
         ))}
-        <p className="hint">{t('The scan covers the TWS scanner symbols, the day’s top gainers and most active stocks from FMP priced $3 and up, QQQ and SPY, stocks that made a big move in recent sessions and your watchlist. Small caps under $3 are not covered.')}</p>
+        <p className="hint">{t('Which stocks are checked depends on the data source: the TWS scanners only list stocks that moved or traded heavily, so a quiet stock is not covered.')}</p>
         <p className="subtle top10-note">{t('A stock that meets a lesson’s conditions is not a recommendation or a probability of profit. Check the news, the chart and the intraday trigger yourself; the app sends no orders.')}</p>
       </>}
     </article>

@@ -15,7 +15,9 @@ function safeEqual(a: string, b: string) {
   return diff === 0
 }
 
-const KINDS = new Set(['orb', 'hot_snapshot', 'heartbeat'])
+const KINDS = new Set(['orb', 'hot_snapshot', 'heartbeat', 'daily_scan'])
+/** One row per (kind, day, symbol): re-sends update it instead of appending. */
+const UPSERT = new Set(['orb', 'daily_scan'])
 
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405)
@@ -43,9 +45,9 @@ Deno.serve(async (req: Request) => {
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
   const headers = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }
 
-  // ORB rows upsert on (kind, trading_day, symbol); everything else is appended.
-  const orb = clean.filter(r => r.kind === 'orb')
-  const rest = clean.filter(r => r.kind !== 'orb')
+  // ORB and daily-scan rows upsert on (kind, trading_day, symbol); everything else is appended.
+  const orb = clean.filter(r => UPSERT.has(r.kind))
+  const rest = clean.filter(r => !UPSERT.has(r.kind))
   for (const [list, prefer, qs] of [
     [orb, 'resolution=merge-duplicates,return=minimal', '?on_conflict=kind,trading_day,symbol'],
     [rest, 'return=minimal', ''],
@@ -58,6 +60,9 @@ Deno.serve(async (req: Request) => {
   // Keep the table small: drop snapshots and heartbeats older than 3 days.
   const cutoff = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10)
   await fetch(`${url}/rest/v1/market_signals?kind=in.(hot_snapshot,heartbeat)&trading_day=lt.${cutoff}`, { method: 'DELETE', headers }).catch(() => {})
+  // Daily-scan rows carry a year of bars each: keep the last 10 days.
+  const dailyCutoff = new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10)
+  await fetch(`${url}/rest/v1/market_signals?kind=eq.daily_scan&trading_day=lt.${dailyCutoff}`, { method: 'DELETE', headers }).catch(() => {})
 
   return json({ ok: true, inserted: clean.length })
 })
