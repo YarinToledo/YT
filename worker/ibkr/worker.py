@@ -3,7 +3,10 @@
 Read-only: it never places orders. During US market hours it
   1. at 9:36 ET evaluates the Opening Range Breakout on "stocks in play" (see orb.py) and pushes the signals,
   2. every 10 minutes pushes a "hot stocks" snapshot from IBKR's scanners and tracks today's ORB signals,
-  3. every 15 minutes (any time) pushes a heartbeat so the app can show whether the worker is alive.
+  3. every 15 minutes (any time) pushes a heartbeat so the app can show whether the worker is alive,
+  4. after the close (16:15 ET) runs the TWS scanners once more and pushes a year of daily bars for each
+     candidate ("daily_scan"), which the app's strategy scanner evaluates. `python worker.py --daily-scan`
+     runs that step once and exits.
 Signals go to the Supabase `ingest` Edge Function.
 """
 from __future__ import annotations
@@ -13,6 +16,7 @@ import json
 import logging
 import os
 import ssl
+import sys
 import urllib.request
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -51,6 +55,12 @@ INGEST_SECRET = os.environ["INGEST_SECRET"]
 ORB_CANDIDATES = int(os.environ.get("ORB_CANDIDATES", "40"))
 HOT_ROWS = int(os.environ.get("HOT_ROWS", "15"))
 HIST_CONCURRENCY = 3  # stay well inside IBKR's historical-data pacing (60 requests / 10 min)
+DAILY_CANDIDATES = int(os.environ.get("DAILY_CANDIDATES", "40"))
+# Always included in the daily scan: the index ETFs (Bollinger lesson) plus any symbols you list.
+DAILY_EXTRA = [s.strip().upper() for s in os.environ.get("DAILY_EXTRA", "").split(",") if s.strip()]
+DAILY_ALWAYS = ["QQQ", "SPY"]
+MOVERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".daily_movers.json")
+MOVER_DAYS = 5
 
 
 # --------------------------------------------------------------------------- Supabase
@@ -74,22 +84,27 @@ def _post(rows: list[dict]) -> None:
         r.read()
 
 
-async def push(rows: list[dict]) -> None:
+async def push(rows: list[dict], chunk: int = 200) -> bool:
     if not rows:
-        return
-    try:
-        await asyncio.to_thread(_post, rows)
-        log.info("pushed %d rows (%s)", len(rows), rows[0]["kind"])
-    except Exception as e:  # keep running; the next cycle retries
-        log.warning("push failed: %s", e)
+        return True
+    ok = True
+    for i in range(0, len(rows), chunk):
+        part = rows[i:i + chunk]
+        try:
+            await asyncio.to_thread(_post, part)
+            log.info("pushed %d rows (%s)", len(part), part[0]["kind"])
+        except Exception as e:  # keep running; the next cycle retries
+            log.warning("push failed: %s", e)
+            ok = False
+    return ok
 
 
 # --------------------------------------------------------------------------- IBKR helpers
 
 
-async def scan(ib: IB, code: str, rows: int) -> list[Stock]:
+async def scan(ib: IB, code: str, rows: int, min_price: float = 5) -> list[Stock]:
     sub = ScannerSubscription(instrument="STK", locationCode="STK.US.MAJOR", scanCode=code, numberOfRows=rows)
-    tags = [TagValue("priceAbove", "5"), TagValue("volumeAbove", "200000")]
+    tags = [TagValue("priceAbove", str(min_price)), TagValue("volumeAbove", "200000")]
     data = await ib.reqScannerDataAsync(sub, [], tags)
     out = []
     for d in data:
@@ -99,11 +114,11 @@ async def scan(ib: IB, code: str, rows: int) -> list[Stock]:
     return out
 
 
-async def scan_many(ib: IB, codes: list[str], rows: int, limit: int) -> list[tuple[Stock, list[str]]]:
+async def scan_many(ib: IB, codes: list[str], rows: int, limit: int, min_price: float = 5) -> list[tuple[Stock, list[str]]]:
     seen: dict[str, tuple[Stock, list[str]]] = {}
     for code in codes:
         try:
-            for s in await scan(ib, code, rows):
+            for s in await scan(ib, code, rows, min_price):
                 seen.setdefault(s.symbol, (s, []))[1].append(code)
         except Exception as e:
             log.warning("scanner %s failed: %s", code, e)
@@ -129,6 +144,53 @@ async def bars_5m(ib: IB, contract: Stock, duration: str, sem: asyncio.Semaphore
         )
         await asyncio.sleep(0.5)
         return to_bars(raw or [])
+
+
+async def bars_daily(ib: IB, contract: Stock, sem: asyncio.Semaphore) -> list[list]:
+    """About a year of regular-hours daily bars as [date, open, high, low, close, volume] rows."""
+    async with sem:
+        raw = await ib.reqHistoricalDataAsync(
+            contract, endDateTime="", durationStr="1 Y", barSizeSetting="1 day",
+            whatToShow="TRADES", useRTH=True, formatDate=1,
+        )
+        await asyncio.sleep(0.5)
+    out = []
+    for b in raw or []:
+        d = b.date.date() if isinstance(b.date, datetime) else b.date
+        out.append([d.isoformat(), round(float(b.open), 4), round(float(b.high), 4), round(float(b.low), 4),
+                    round(float(b.close), 4), int(float(b.volume))])
+    return out
+
+
+def big_move(bars: list[list], sessions: int = 3) -> bool:
+    """A +25% close or a +70% high versus the previous close in the last `sessions` bars."""
+    for k in range(len(bars) - 1, max(0, len(bars) - 1 - sessions), -1):
+        prev = bars[k - 1][4] if k > 0 else 0
+        if prev > 0 and (bars[k][4] / prev - 1 >= 0.25 or bars[k][2] / prev - 1 >= 0.7):
+            return True
+    return False
+
+
+def load_movers(today: date) -> list[str]:
+    try:
+        with open(MOVERS_FILE) as fh:
+            data = json.load(fh)
+        return [m["symbol"] for m in data if date.fromisoformat(m["day"]) >= today - timedelta(days=MOVER_DAYS)]
+    except Exception:
+        return []
+
+
+def save_movers(today: date, symbols: list[str]) -> None:
+    try:
+        old = []
+        if os.path.exists(MOVERS_FILE):
+            with open(MOVERS_FILE) as fh:
+                old = [m for m in json.load(fh) if m["symbol"] not in symbols
+                       and date.fromisoformat(m["day"]) >= today - timedelta(days=MOVER_DAYS)]
+        with open(MOVERS_FILE, "w") as fh:
+            json.dump([{"symbol": s, "day": today.isoformat()} for s in symbols] + old, fh)
+    except Exception as e:
+        log.warning("movers file: %s", e)
 
 
 # --------------------------------------------------------------------------- jobs
@@ -189,6 +251,7 @@ async def run_hot(ib: IB, today: date, orb_rows: list[dict]) -> list[dict]:
 
     items = [x for x in await asyncio.gather(*(snap(c, s) for c, s in hot)) if x]
     items.sort(key=lambda x: x["change_pct"] or 0, reverse=True)
+    log.info("hot snapshot: %d scanner candidates, %d with intraday data", len(hot), len(items))
     out.append({"kind": "hot_snapshot", "trading_day": today.isoformat(), "symbol": None,
                 "payload": {"items": items, "at": datetime.now(ET).isoformat()}})
 
@@ -207,6 +270,34 @@ async def run_hot(ib: IB, today: date, orb_rows: list[dict]) -> list[dict]:
 
     out += [x for x in await asyncio.gather(*(follow(r) for r in orb_rows)) if x]
     return out
+
+
+async def run_daily_scan(ib: IB, today: date) -> list[dict]:
+    """After the close: TWS scanners (stocks from $1) plus the index ETFs, your extra symbols and recent big
+    movers, each with a year of daily bars. One row per symbol; the app's strategy scanner evaluates them."""
+    found = await scan_many(ib, ["TOP_PERC_GAIN", "HOT_BY_VOLUME", "MOST_ACTIVE", "TOP_OPEN_PERC_GAIN"], 50,
+                            DAILY_CANDIDATES, min_price=1)
+    pool: dict[str, tuple[Stock, list[str]]] = {c.symbol: (c, src) for c, src in found}
+    for sym, tag in [(s, "INDEX") for s in DAILY_ALWAYS] + [(s, "WATCH") for s in DAILY_EXTRA] + [(s, "RECENT_MOVER") for s in load_movers(today)]:
+        pool.setdefault(sym, (Stock(sym, "SMART", "USD"), []))[1].append(tag)
+    log.info("daily scan: %d symbols (%d from TWS scanners)", len(pool), len(found))
+    sem = asyncio.Semaphore(HIST_CONCURRENCY)
+
+    async def one(c: Stock, sources: list[str]):
+        try:
+            bars = await bars_daily(ib, c, sem)
+            return (c.symbol, sources, bars) if len(bars) >= 25 else None
+        except Exception as e:
+            log.warning("daily %s: %s", c.symbol, e)
+            return None
+
+    results = [x for x in await asyncio.gather(*(one(c, s) for c, s in pool.values())) if x]
+    save_movers(today, [sym for sym, _, bars in results if big_move(bars)])
+    at = datetime.now(ET).isoformat()
+    rows = [{"kind": "daily_scan", "trading_day": bars[-1][0], "symbol": sym,
+             "payload": {"sources": src, "bars": bars, "at": at}} for sym, src, bars in results]
+    log.info("daily scan: %d symbols with daily bars", len(rows))
+    return rows
 
 
 # --------------------------------------------------------------------------- main loop
@@ -232,6 +323,8 @@ async def main() -> None:
     orb_rows: list[dict] = []
     last_hot = datetime.min
     last_beat = datetime.min
+    daily_day: date | None = None
+    last_daily_try = datetime.min
 
     while True:
         now = datetime.now(ET).replace(tzinfo=None)
@@ -265,9 +358,31 @@ async def main() -> None:
                 except Exception as e:
                     log.warning("hot run failed: %s", e)
                 last_hot = now
+            if daily_day != today and time(16, 15) <= t < time(20, 0) and now - last_daily_try >= timedelta(minutes=10):
+                last_daily_try = now
+                try:
+                    rows = await run_daily_scan(ib, today)
+                    if rows and await push(rows, chunk=20):
+                        daily_day = today
+                except Exception as e:
+                    log.warning("daily scan failed: %s", e)
 
         await asyncio.sleep(30)
 
 
+async def daily_once() -> None:
+    """`python worker.py --daily-scan`: run the after-close scan now (uses the last completed session) and exit."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    ib = IB()
+    if not await ensure_connected(ib):
+        sys.exit("Could not connect to IB Gateway / TWS")
+    try:
+        rows = await run_daily_scan(ib, datetime.now(ET).date())
+        ok = await push(rows, chunk=20)
+        print(f"daily scan: {len(rows)} symbols pushed" if ok else "daily scan: push failed (see the log)")
+    finally:
+        ib.disconnect()
+
+
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(daily_once() if "--daily-scan" in sys.argv else main())
