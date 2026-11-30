@@ -7,7 +7,7 @@ Read-only: it never places orders. During US market hours it
   4. after the close (16:15 ET) runs the TWS scanners once more and pushes a year of daily bars for each
      candidate ("daily_scan"), which the app's strategy scanner evaluates. `python worker.py --daily-scan`
      runs that step once and exits.
-  5. at 10:01 ET fetches the first 30 minutes (six 5-minute bars) of the last after-close scan's symbols
+  5. from 10:01 ET (retrying until 11:30) fetches the first 30 minutes (six 5-minute bars) of the last after-close scan's symbols
      ("opening_bars"), for the day-after entry levels.
 After steps 4 and 5 it asks the `scan-alert` function to send a Telegram summary (ALERTS=0 turns this off;
 `python worker.py --alert-test` sends a test message).
@@ -388,7 +388,12 @@ async def ensure_connected(ib: IB) -> bool:
 
 
 async def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    # Also log to worker.log (rotating, gitignored) so a missed run can be traced after the fact.
+    from logging.handlers import RotatingFileHandler
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=[
+        logging.StreamHandler(),
+        RotatingFileHandler(os.path.join(os.path.dirname(os.path.abspath(__file__)), "worker.log"), maxBytes=2_000_000, backupCount=2),
+    ])
     ib = IB()
     orb_day: date | None = None
     last_orb_try = datetime.min
@@ -441,17 +446,24 @@ async def main() -> None:
                         await alert("close")
                 except Exception as e:
                     log.warning("daily scan failed: %s", e)
-            if open_day != today and time(10, 1) <= t < time(10, 45) and now - last_open_try >= timedelta(minutes=5):
+            if open_day != today and time(10, 1) <= t < time(11, 30) and now - last_open_try >= timedelta(minutes=5):
                 last_open_try = now
                 try:
                     rows = await run_opening(ib, today)
                     if not load_daily_symbols(today):
                         open_day = today  # nothing to fetch today
-                    elif rows and await push(rows, chunk=20):
+                    elif not rows:
+                        log.warning("opening bars: no bars yet; retrying in 5 minutes until 11:30")
+                    elif await push(rows, chunk=20):
                         open_day = today
                         await alert("open")
+                    else:
+                        log.warning("opening bars: push failed; retrying in 5 minutes until 11:30")
                 except Exception as e:
                     log.warning("opening bars failed: %s", e)
+            elif open_day != today and t >= time(11, 30) and last_open_try.date() == today:
+                log.warning("opening bars: gave up for today (see the warnings above)")
+                open_day = today
 
         await asyncio.sleep(30)
 
