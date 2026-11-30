@@ -10,6 +10,7 @@ import { money, pct, qty, ratio } from '../lib/format'
 import { normalizeSymbol } from '../lib/validate'
 import Analyze from './Analyze'
 import HotStocks from './HotStocks'
+import PortfolioBuilder from '../components/PortfolioBuilder'
 
 const SPECIALISTS = [
   { id: 'scout', title: 'Opportunity scout', detail: 'Scan and filter', icon: 'hot', method: 'Market screen' },
@@ -18,6 +19,7 @@ const SPECIALISTS = [
   { id: 'backtest', title: 'Strategy tester', detail: 'Test explicit trading rules', icon: 'analytics', method: 'Historical simulation' },
   { id: 'risk', title: 'Portfolio risk manager', detail: 'Exposure and a 20% stress test', icon: 'risk', method: 'Your saved portfolio' },
   { id: 'journal', title: 'Journal reviewer', detail: 'Learn from your last 20 trades', icon: 'journal', method: 'Your recorded trades' },
+  { id: 'portfolio', title: 'Long-term portfolio builder', detail: 'Lesson model vs your holdings', icon: 'risk', method: 'Course rules' },
 ] as const
 
 function useDeskData() {
@@ -174,7 +176,7 @@ export default function Agents() {
   return <div className="stack desk">
     <article className="card desk-intro">
       <div className="eyebrow">TRADEPILOT / RESEARCH DESK</div>
-      <h2>{t('Six specialists. One trading process.')}</h2>
+      <h2>{t('Seven specialists. One trading process.')}</h2>
       <p>{t('Find candidates, examine the evidence, test your rules and learn from your trades.')}</p>
       <p className="subtle">{t('AI research runs only when requested. Market screens and calculations are identified separately; no brokerage orders are sent.')}</p>
       <div className="desk-specialists" aria-label={t('Choose a specialist')}>
@@ -190,6 +192,7 @@ export default function Agents() {
       {selected.id === 'backtest' && <StrategyTester />}
       {selected.id === 'risk' && <PortfolioRisk />}
       {selected.id === 'journal' && <JournalReview />}
+      {selected.id === 'portfolio' && <PortfolioBuilder />}
     </section>
   </div>
 }

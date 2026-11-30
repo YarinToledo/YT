@@ -1,6 +1,6 @@
 export const DESK_HE: Record<string, string> = {
   'Research Desk': 'צוות ניתוח',
-  'Six-specialist Research Desk': 'צוות ניתוח בשישה תחומים',
+  'Seven-specialist Research Desk': 'צוות ניתוח בשבעה תחומים',
   'Six specialists. One trading process.': 'שישה תחומי התמחות. תהליך מסחר אחד.',
   'Find candidates, examine the evidence, test your rules and learn from your trades.': 'מאתרים מועמדות, בוחנים את הנתונים, בודקים אסטרטגיות ולומדים מהעסקאות שלך.',
   'AI research runs only when requested. Market screens and calculations are identified separately; no brokerage orders are sent.': 'מחקר AI מופעל לפי בקשתך. בכל תחום מצוין סוג הניתוח; המערכת אינה שולחת פקודות מסחר לברוקר.',
