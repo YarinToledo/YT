@@ -14,6 +14,7 @@ import Settings from './pages/Settings'
 import Login from './pages/Login'
 import Analyze from './pages/Analyze'
 import HotStocks from './pages/HotStocks'
+import Scanner from './pages/Scanner'
 import Research from './pages/Research'
 import Agents from './pages/Agents'
 import { useT } from './lib/i18n'
@@ -29,6 +30,7 @@ function Shell({ email }: { email: string | null }) {
           <Route path="watch" element={<MarketWatch />} />
           <Route path="analyze" element={<Analyze />} />
           <Route path="hot" element={<HotStocks />} />
+          <Route path="scanner" element={<Scanner />} />
           <Route path="research" element={<Research />} />
           <Route path="agents" element={<Agents />} />
           <Route path="risk" element={<Risk />} />

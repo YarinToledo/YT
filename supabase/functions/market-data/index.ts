@@ -243,7 +243,9 @@ async function runScan(key: string, extra: string[]) {
     pool.set(sym, cur)
   }
   // Cap history requests to protect the free plan's daily quota.
-  const picked = [...pool.values()].sort((a, b) => b.source.length - a.source.length).slice(0, 30)
+  // Symbols the app asked for (watchlist, TWS scanner, index ETFs, recent movers; at most 20) always make the cut.
+  const asked = (c: { source: string[] }) => Number(c.source.includes('watchlist'))
+  const picked = [...pool.values()].sort((a, b) => asked(b) - asked(a) || b.source.length - a.source.length).slice(0, 30)
   const from = new Date(Date.now() - 420 * 86_400_000).toISOString().slice(0, 10)
   const results = await Promise.all(picked.map(async c => {
     try {

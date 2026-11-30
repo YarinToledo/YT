@@ -11,6 +11,7 @@ export const PAGES = [
   { path: '/journal', label: 'Trade Journal', title: 'Trade Journal', ico: 'journal', group: 'WORKSPACE' },
   { path: '/watch', label: 'Market Watch', title: 'Market Watch', ico: 'watch', group: 'WORKSPACE' },
   { path: '/agents', label: 'Research Desk', title: 'Seven-specialist Research Desk', ico: 'research', group: 'WORKSPACE' },
+  { path: '/scanner', label: 'Strategy Scanner', title: 'Strategy Scanner', ico: 'hot', group: 'WORKSPACE' },
   { path: '/hot', label: 'Hot Stocks', title: 'Hot Stocks', ico: 'hot', group: 'WORKSPACE' },
   { path: '/analyze', label: 'Stock Analysis', title: 'Stock Analysis', ico: 'analyze', group: 'WORKSPACE' },
   { path: '/research', label: 'Research', title: 'Company Research', ico: 'research', group: 'WORKSPACE' },
@@ -20,7 +21,7 @@ export const PAGES = [
 ] as const
 
 /** Always-visible links; the rest sit under "More tools". */
-const PRIMARY: string[] = ['/', '/journal', '/watch', '/analyze']
+const PRIMARY: string[] = ['/', '/journal', '/scanner', '/watch', '/analyze']
 
 export function Brand() {
   const t = useT()

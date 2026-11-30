@@ -2,23 +2,16 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { planPosition } from '../lib/calc'
 import { compact, money, qty, ratio, signedPct, times } from '../lib/format'
-import { DEFAULT_FILTERS, evaluate, toBars, type Candidate, type ScanFilters } from '../lib/hotstocks'
+import { DEFAULT_FILTERS, evaluate, type Candidate, type ScanFilters } from '../lib/hotstocks'
 import { useT } from '../lib/i18n'
-import { fetchRanking, fetchScan, type RankResult, type ScanRaw } from '../lib/market'
+import { fetchRanking, type RankResult, type ScanRaw } from '../lib/market'
 import { useStore } from '../lib/store'
 import MiniChart from '../components/MiniChart'
-import StrategyScanCard from '../components/StrategyScanCard'
-import { recentMovers } from '../lib/strategyScan'
+import { barsOf, loadScan, runScan as fetchAndSaveScan } from '../lib/scan'
 import { detectLeverage, leverageLabel } from '../lib/leveraged'
-import type { Bar } from '../lib/indicators'
 
 const FILTERS_KEY = 'tradepilot-hot-filters'
-const SCAN_KEY = 'tradepilot-hot-scan'
 const RANK_KEY = 'tradepilot-hot-rank'
-const MOVERS_KEY = 'tradepilot-recent-movers'
-/** Always scanned for the lesson strategies (Bollinger on the indexes). */
-const INDEX_SYMBOLS = ['QQQ', 'SPY']
-const MOVER_DAYS = 5
 
 function load<T>(key: string, fallback: T): T {
   try { const raw = localStorage.getItem(key); return raw ? { ...fallback, ...JSON.parse(raw) } : fallback } catch { return fallback }
@@ -36,18 +29,14 @@ export default function HotStocks() {
   const t = useT()
   const { settings, usage, watchlist, addWatch } = useStore()
   const [filters, setFilters] = useState<ScanFilters>(() => load(FILTERS_KEY, DEFAULT_FILTERS))
-  const [scan, setScan] = useState<ScanRaw | null>(() => loadRaw(SCAN_KEY))
+  const [scan, setScan] = useState<ScanRaw | null>(() => loadScan())
   const [rank, setRank] = useState<RankResult | null>(() => loadRaw(RANK_KEY))
   const [busy, setBusy] = useState<'scan' | 'rank' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [showRejected, setShowRejected] = useState(false)
   const rr = settings.min_reward_risk > 0 ? settings.min_reward_risk : 2
 
-  const barsBySymbol = useMemo(() => {
-    const m = new Map<string, Bar[]>()
-    for (const c of scan?.candidates ?? []) if (c.bars && c.bars.length > 0) m.set(c.symbol, toBars(c.bars))
-    return m
-  }, [scan])
+  const barsBySymbol = useMemo(() => barsOf(scan), [scan])
   const names = useMemo(() => new Map((scan?.candidates ?? []).map(c => [c.symbol, c.name])), [scan])
   const evaluated = useMemo(() => {
     if (!scan) return [] as Candidate[]
@@ -73,15 +62,8 @@ export default function HotStocks() {
   async function runScan() {
     setBusy('scan'); setError(null)
     try {
-      // Big movers from recent scans stay in the pool for a few days (day-after and SC Swing setups come later).
-      const now = Date.now()
-      const movers = (loadRaw<{ symbol: string; at: number }[]>(MOVERS_KEY) ?? []).filter(m => now - m.at < MOVER_DAYS * 86_400_000)
-      const extra = [...new Set([...watchlist.map(w => w.symbol), ...INDEX_SYMBOLS, ...movers.map(m => m.symbol)])].slice(0, 20)
-      const s = await fetchScan(extra)
-      setScan(s); save(SCAN_KEY, s)
-      const fresh = recentMovers(s.candidates.filter(c => c.bars?.length).map(c => ({ symbol: c.symbol, bars: toBars(c.bars!) })))
-      const kept = movers.filter(m => !fresh.includes(m.symbol))
-      save(MOVERS_KEY, [...fresh.map(symbol => ({ symbol, at: now })), ...kept].slice(0, 15))
+      const s = await fetchAndSaveScan(watchlist.map(w => w.symbol))
+      setScan(s)
       setRank(null); try { localStorage.removeItem(RANK_KEY) } catch { /* ignore */ }
     } catch (e) { setError((e as Error).message) } finally { setBusy(null) }
   }
@@ -153,7 +135,7 @@ export default function HotStocks() {
 
       {error && <div className="risk-note danger">{t(error)}</div>}
 
-      <StrategyScanCard scan={scan} bars={barsBySymbol} />
+      <div className="risk-note"><Link to="/scanner">{t('The course strategy screens (SC Swing, day after, Bollinger, gap, SCM, SCR) are on the Strategy Scanner page →')}</Link></div>
 
       {scan && (
         <section className="card table-card">

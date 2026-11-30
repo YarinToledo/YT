@@ -20,7 +20,7 @@ const RULES: Record<StrategyId, string> = {
 }
 
 /** Lesson strategy screens over the same scan data as the hot-stocks list. */
-export default function StrategyScanCard({ scan, bars }: { scan: ScanRaw | null; bars: Map<string, Bar[]> }) {
+export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws }: { scan: ScanRaw | null; bars: Map<string, Bar[]>; onScan?(): void; busy?: boolean; tws?: Set<string> }) {
   const t = useT()
   const { settings, usage } = useStore()
   const [targetR, setTargetR] = useState(3)
@@ -38,7 +38,7 @@ export default function StrategyScanCard({ scan, bars }: { scan: ScanRaw | null;
     return (
       <article key={h.strategy + h.symbol} className={`card strat-hit${h.pass ? '' : ' near'}`}>
         <div className="card-head">
-          <div><Link className="ticker" to={`/analyze?s=${h.symbol}`}>{h.symbol}</Link>{h.name && <span className="company">{h.name}</span>}</div>
+          <div><Link className="ticker" to={`/analyze?s=${h.symbol}`}>{h.symbol}</Link>{tws?.has(h.symbol) && <span className="sweep-best">TWS</span>}{h.name && <span className="company">{h.name}</span>}</div>
           <span className={`top10-chip ${h.pass ? 'ok' : 'muted'}`}>{h.pass ? t('Meets all conditions') : t('Near miss')}</span>
         </div>
         <div className="subtle">{h.date} · {t('Close')} {money(h.price)}{ago && <> · {ago}</>}</div>
@@ -71,11 +71,15 @@ export default function StrategyScanCard({ scan, bars }: { scan: ScanRaw | null;
           <div className="card-title">{t('Strategy scanner (course lessons)')}</div>
           <div className="subtle">{t('Checks every stock from the last scan against each lesson’s daily-chart conditions. Run the scan after the US close.')}</div>
         </div>
-        <label className="target-select">{t('SC Swing target')}
-          <select value={targetR} onChange={e => setTargetR(Number(e.target.value))}>{[2, 3, 4, 5].map(x => <option key={x} value={x}>{x}R</option>)}</select>
-        </label>
+        <div className="btn-row">
+          <label className="target-select">{t('SC Swing target')}
+            <select value={targetR} onChange={e => setTargetR(Number(e.target.value))}>{[2, 3, 4, 5].map(x => <option key={x} value={x}>{x}R</option>)}</select>
+          </label>
+          {onScan && <button className="btn" disabled={busy} onClick={onScan}>{busy ? t('Scanning…') : t('Run scan')}</button>}
+        </div>
       </div>
-      {!scan ? <div className="empty">{t('Run the scan above to check the strategies.')}</div> : <>
+      {scan && <div className="subtle" style={{ marginBottom: 10 }}>{t('Last scan {d} · {n} stocks checked', { d: new Date(scan.fetchedAt).toLocaleString(), n: bars.size })}</div>}
+      {!scan ? <div className="empty">{t('Press Run scan to check the strategies.')}</div> : <>
         <div className="sweep-filters" style={{ padding: 0 }}>
           <div className="tabs" role="tablist">
             <button role="tab" aria-selected={only === 'ALL'} className={only === 'ALL' ? 'active' : ''} onClick={() => setOnly('ALL')}>{t('All')} · {hits.filter(h => h.pass).length}</button>
@@ -90,7 +94,7 @@ export default function StrategyScanCard({ scan, bars }: { scan: ScanRaw | null;
             <div className="strat-grid">{g.items.map(card)}</div>
           </section>
         ))}
-        <p className="hint">{t('The scan covers the day’s top gainers and most active stocks priced $3 and up, your watchlist, QQQ and SPY, and stocks that made a big move in the last three sessions. Small caps under $3 are not covered.')}</p>
+        <p className="hint">{t('The scan covers the TWS scanner symbols, the day’s top gainers and most active stocks from FMP priced $3 and up, QQQ and SPY, stocks that made a big move in recent sessions and your watchlist. Small caps under $3 are not covered.')}</p>
         <p className="subtle top10-note">{t('A stock that meets a lesson’s conditions is not a recommendation or a probability of profit. Check the news, the chart and the intraday trigger yourself; the app sends no orders.')}</p>
       </>}
     </article>
