@@ -34,7 +34,7 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
 
   const card = (h: StrategyHit) => {
     const sized = h.levels ? planPosition({ direction: 'LONG', entry: h.levels.entry, stop: h.levels.stop, target: h.levels.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
-    const ago = h.daysSince == null ? null : h.daysSince === 0 ? t('Signal day: today') : h.daysSince === 1 ? t('Signal day: the previous session') : t('Signal day: {n} sessions ago', { n: h.daysSince })
+    const ago = h.daysSince == null ? null : h.daysSince === 0 ? t('Signal day: the last session') : h.daysSince === 1 ? t('Signal day: one session before the last') : t('Signal day: {n} sessions ago', { n: h.daysSince })
     return (
       <article key={h.strategy + h.symbol} className={`card strat-hit${h.pass ? '' : ' near'}`}>
         <div className="card-head">
