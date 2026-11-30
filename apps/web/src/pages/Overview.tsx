@@ -1,4 +1,5 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import PortfolioSummary from '../components/PortfolioSummary'
 import Top10Card from '../components/Top10Card'
 import CashFlowsCard from '../components/CashFlowsCard'
@@ -31,6 +32,10 @@ export default function Overview() {
   const { trades } = useStore()
   const t = useT()
   const planner = useRef<HTMLElement>(null)
+  // A trade sent from the scanner (?symbol=…) must land on an open planner, not inside a collapsed section.
+  const [params] = useSearchParams()
+  const [deep, setDeep] = useState(() => params.has('symbol'))
+  useEffect(() => { if (params.has('symbol')) setDeep(true) }, [params])
   const active = trades
     .filter(x => x.status === 'OPEN' || x.status === 'PLANNED')
     .sort((a, b) => (a.status === b.status ? 0 : a.status === 'OPEN' ? -1 : 1))
@@ -39,7 +44,7 @@ export default function Overview() {
       <PortfolioSummary />
       <CashFlowsCard />
       <Top10Card />
-      <details className="deep-analysis"><summary>{t('Advanced trading tools')}</summary>
+      <details className="deep-analysis" open={deep} onToggle={e => setDeep((e.currentTarget as HTMLDetailsElement).open)}><summary>{t('Advanced trading tools')}</summary>
       <section className="grid main-grid"><EquityChart /><RiskPanel /></section>
       <PositionsTable
         title={t('Open Positions')}
