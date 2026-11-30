@@ -80,7 +80,7 @@ def _post(rows: list[dict]) -> None:
     )
     # certifi's CA bundle: python.org builds on macOS ship without system certificates.
     ctx = ssl.create_default_context(cafile=certifi.where())
-    with urllib.request.urlopen(req, timeout=20, context=ctx) as r:
+    with urllib.request.urlopen(req, timeout=60, context=ctx) as r:
         r.read()
 
 
@@ -362,7 +362,7 @@ async def main() -> None:
                 last_daily_try = now
                 try:
                     rows = await run_daily_scan(ib, today)
-                    if rows and await push(rows, chunk=20):
+                    if rows and await push(rows, chunk=10):
                         daily_day = today
                 except Exception as e:
                     log.warning("daily scan failed: %s", e)
@@ -378,7 +378,7 @@ async def daily_once() -> None:
         sys.exit("Could not connect to IB Gateway / TWS")
     try:
         rows = await run_daily_scan(ib, datetime.now(ET).date())
-        ok = await push(rows, chunk=20)
+        ok = await push(rows, chunk=10)
         print(f"daily scan: {len(rows)} symbols pushed" if ok else "daily scan: push failed (see the log)")
     finally:
         ib.disconnect()
