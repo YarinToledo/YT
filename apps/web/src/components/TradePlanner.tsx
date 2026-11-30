@@ -45,11 +45,13 @@ const TradePlanner = forwardRef<HTMLElement>(function TradePlanner(_, ref) {
       if (e) { setEntry(e); setDirection('LONG') }
       if (st) setStop(st)
       if (tg) { setTarget(tg); setRr('') }
-      for (const k of ['symbol', 'entry', 'stop', 'target']) params.delete(k)
+      const su = params.get('setup')
+      if (su) setSetup(t(su))
+      for (const k of ['symbol', 'entry', 'stop', 'target', 'setup']) params.delete(k)
       setParams(params, { replace: true })
       if (e) (ref as React.RefObject<HTMLElement> | null)?.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }
-  }, [params, setParams, ref])
+  }, [params, setParams, ref, t])
 
   // With an R:R set, the target is derived from entry and stop; typing a target switches to manual.
   const rrNum = parseNum(rr)

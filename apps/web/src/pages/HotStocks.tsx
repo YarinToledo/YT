@@ -7,12 +7,18 @@ import { useT } from '../lib/i18n'
 import { fetchRanking, fetchScan, type RankResult, type ScanRaw } from '../lib/market'
 import { useStore } from '../lib/store'
 import MiniChart from '../components/MiniChart'
+import StrategyScanCard from '../components/StrategyScanCard'
+import { recentMovers } from '../lib/strategyScan'
 import { detectLeverage, leverageLabel } from '../lib/leveraged'
 import type { Bar } from '../lib/indicators'
 
 const FILTERS_KEY = 'tradepilot-hot-filters'
 const SCAN_KEY = 'tradepilot-hot-scan'
 const RANK_KEY = 'tradepilot-hot-rank'
+const MOVERS_KEY = 'tradepilot-recent-movers'
+/** Always scanned for the lesson strategies (Bollinger on the indexes). */
+const INDEX_SYMBOLS = ['QQQ', 'SPY']
+const MOVER_DAYS = 5
 
 function load<T>(key: string, fallback: T): T {
   try { const raw = localStorage.getItem(key); return raw ? { ...fallback, ...JSON.parse(raw) } : fallback } catch { return fallback }
@@ -67,8 +73,15 @@ export default function HotStocks() {
   async function runScan() {
     setBusy('scan'); setError(null)
     try {
-      const s = await fetchScan(watchlist.map(w => w.symbol))
+      // Big movers from recent scans stay in the pool for a few days (day-after and SC Swing setups come later).
+      const now = Date.now()
+      const movers = (loadRaw<{ symbol: string; at: number }[]>(MOVERS_KEY) ?? []).filter(m => now - m.at < MOVER_DAYS * 86_400_000)
+      const extra = [...new Set([...watchlist.map(w => w.symbol), ...INDEX_SYMBOLS, ...movers.map(m => m.symbol)])].slice(0, 20)
+      const s = await fetchScan(extra)
       setScan(s); save(SCAN_KEY, s)
+      const fresh = recentMovers(s.candidates.filter(c => c.bars?.length).map(c => ({ symbol: c.symbol, bars: toBars(c.bars!) })))
+      const kept = movers.filter(m => !fresh.includes(m.symbol))
+      save(MOVERS_KEY, [...fresh.map(symbol => ({ symbol, at: now })), ...kept].slice(0, 15))
       setRank(null); try { localStorage.removeItem(RANK_KEY) } catch { /* ignore */ }
     } catch (e) { setError((e as Error).message) } finally { setBusy(null) }
   }
@@ -139,6 +152,8 @@ export default function HotStocks() {
       </article>
 
       {error && <div className="risk-note danger">{t(error)}</div>}
+
+      <StrategyScanCard scan={scan} bars={barsBySymbol} />
 
       {scan && (
         <section className="card table-card">

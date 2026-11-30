@@ -450,3 +450,10 @@ main{padding:36px 40px 64px}.topbar{margin-bottom:32px}.eyebrow{font-size:12px;l
 .sweep-best{margin-inline-start:8px;font-size:10px;color:var(--gold);border:1px solid #8d754e;border-radius:10px;padding:1px 7px}
 .top10-chip.danger{border-color:#e5484d66;color:var(--red,#e5484d)}
 .sector-bar{grid-template-columns:minmax(90px,160px) 1fr 52px}
+.strat-group{margin-top:18px}
+.strat-group h3{font-size:15px;margin:0 0 4px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.strat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-top:10px}
+.strat-hit{padding:14px}
+.strat-hit .card-head{margin-bottom:6px}
+.strat-hit.near{opacity:.75}
+.strat-hit .check-list li{font-size:12px}
