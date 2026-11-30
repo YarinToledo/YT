@@ -338,6 +338,11 @@ async def run_opening(ib: IB, today: date) -> list[dict]:
             return None
 
     rows = [x for x in await asyncio.gather(*(one(s) for s in symbols)) if x]
+    # IBKR bars on an account without real-time API data arrive about 15 minutes late: at 10:01 only the bars up to
+    # ~09:45 exist. Wait until the 09:55 bar is out, so the first 30-minute candle is complete (the loop retries).
+    if rows and not any(r["payload"]["bars"][-1][0] == "09:55" for r in rows):
+        log.info("opening bars: the 09:55 bar is not out yet (delayed data); retrying in 5 minutes")
+        return []
     log.info("opening bars: %d of %d symbols", len(rows), len(symbols))
     return rows
 
