@@ -8,6 +8,7 @@ import { scanStrategies, STRATEGY_TAG, STRATEGY_TIMING, type StrategyHit, type S
 import type { Bar } from '../lib/indicators'
 import type { ScanRaw } from '../lib/market'
 import MiniChart from './MiniChart'
+import EntryGuide from './EntryGuide'
 
 const ORDER: StrategyId[] = ['scSwing', 'dayAfter', 'bollinger', 'gap', 'scm', 'scr']
 const RULES: Record<StrategyId, string> = {
@@ -60,6 +61,7 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
           {h.levels && h.pass && <Link className="btn sm" style={{ textDecoration: 'none' }} to={`/?symbol=${h.symbol}&entry=${h.levels.entry}&stop=${h.levels.stop}&target=${h.levels.target}&setup=${encodeURIComponent(STRATEGY_TAG[h.strategy])}`}>{t('Send to trade planner')}</Link>}
           {!h.levels && STRATEGY_TIMING[h.strategy] === 'next' && <Link className="btn sm secondary" style={{ textDecoration: 'none' }} to={`/?symbol=${h.symbol}&setup=${encodeURIComponent(STRATEGY_TAG[h.strategy])}`}>{t('Plan with tag')}</Link>}
         </div>
+        <EntryGuide hit={h} />
       </article>
     )
   }

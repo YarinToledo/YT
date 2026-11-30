@@ -26,6 +26,9 @@ export interface StrategyHit {
   refs: Record<string, number>
   /** Sessions since the signal day (0 = the last bar). */
   daysSince?: number
+  /** Date of the move that triggered the setup, and its size (for the news check). */
+  signalDate?: string
+  movePct?: number
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100
@@ -75,7 +78,7 @@ export function scSwing(symbol: string, name: string | null, bars: Bar[], target
       { key: 'Signal-day volume over 1M and ≥4× the 30-day average', pass: big.volume > 1e6 && (rv ?? 0) >= 4, value: `${(big.volume / 1e6).toFixed(1)}M · ${times(rv)}` },
     ]
     const levels = stop > 0 && entry > stop ? { entry, stop, target: r2(entry + targetR * (entry - stop)), rr: targetR } : null
-    return hit('scSwing', symbol, name, bars, checks, { levels, refs: { bigHigh: big.high, bigLow: big.low }, daysSince: n - 1 - k })
+    return hit('scSwing', symbol, name, bars, checks, { levels, refs: { bigHigh: big.high, bigLow: big.low, insideHigh: last.high, insideLow: last.low }, daysSince: n - 1 - k, signalDate: big.date, movePct: run * 100 })
   }
   return null
 }
@@ -97,7 +100,7 @@ export function dayAfter(symbol: string, name: string | null, bars: Bar[]): Stra
       { key: 'Volume ≥3× the 50-day average', pass: (rv ?? 0) >= 3, value: times(rv) },
     ]
     // Next session is day 2 when the big day is the last bar.
-    return hit('dayAfter', symbol, name, bars, checks, { refs: { bigHigh: big.high, bigClose: big.close, lastHigh: bars[n - 1].high, lastLow: bars[n - 1].low }, daysSince: n - 1 - k })
+    return hit('dayAfter', symbol, name, bars, checks, { refs: { bigHigh: big.high, bigClose: big.close, lastHigh: bars[n - 1].high, lastLow: bars[n - 1].low }, daysSince: n - 1 - k, signalDate: big.date, movePct: ch * 100 })
   }
   return null
 }
@@ -130,7 +133,7 @@ export function gapSetup(symbol: string, name: string | null, bars: Bar[]): Stra
     { key: 'Volume ≥2× the 50-day average', pass: (rv ?? 0) >= 2, value: times(rv) },
     { key: 'Gap 5–10% (the better group in the lesson)', pass: gap <= 0.1, value: pctS(gap) },
     { key: 'Price above $15 (the better group in the lesson)', pass: last.open > 15, value: usd(last.open) },
-  ], { refs: { open: last.open, prevClose: prev.close } })
+  ], { refs: { open: last.open, prevClose: prev.close }, signalDate: last.date, movePct: gap * 100 })
 }
 
 /** SCM pre-screen: $1–$11, high ≥40% above the previous close, volume ≥10× average. Entries are on 1-minute charts. */
@@ -145,7 +148,7 @@ export function scmSetup(symbol: string, name: string | null, bars: Bar[]): Stra
     { key: 'High {v} above the previous close (≥40%)', pass: true, value: pctS(run), vars: { v: pctS(run) } },
     { key: 'Price $1–$11', pass: prev.close >= 1 && last.close <= 11, value: usd(last.close) },
     { key: 'Volume ≥10× the 30-day average', pass: (rv ?? 0) >= 10, value: times(rv) },
-  ])
+  ], { signalDate: last.date, movePct: run * 100 })
 }
 
 /** SCR pre-screen: $1–$10, high ≥25% above the previous close, volume ≥5× average. Entries are on 5-minute charts. */
@@ -160,7 +163,7 @@ export function scrSetup(symbol: string, name: string | null, bars: Bar[]): Stra
     { key: 'High {v} above the previous close (≥25%)', pass: true, value: pctS(run), vars: { v: pctS(run) } },
     { key: 'Price $1–$10', pass: prev.close >= 1 && last.close <= 10, value: usd(last.close) },
     { key: 'Volume ≥5× the 30-day average', pass: (rv ?? 0) >= 5, value: times(rv) },
-  ])
+  ], { signalDate: last.date, movePct: run * 100 })
 }
 
 export function scanStrategies(cands: { symbol: string; name: string | null; bars: Bar[] }[], targetR = 3): StrategyHit[] {

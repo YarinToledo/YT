@@ -303,3 +303,18 @@ export interface CompanyResearchResult {
 }
 /** Company research never requires a quote, a chart or personal portfolio data. */
 export const fetchCompanyResearch = (symbol: string, companyHint: string, context: unknown) => invoke<CompanyResearchResult>({ research: { symbol, companyHint, context } })
+
+export interface CatalystCheck {
+  found: 'yes' | 'no' | 'unclear'
+  kind: string
+  headline: string
+  news_date: string
+  summary_he: string
+  significant: 'yes' | 'no' | 'unclear'
+  reason_he: string
+  red_flags_he: string[]
+}
+export interface CatalystResult { symbol: string; date: string; model: string; generatedAt: string; check: CatalystCheck; sources: { title: string; url: string }[] }
+
+/** AI news check (Claude + web search, a paid call): was there real news behind the move on `date`? */
+export const fetchCatalyst = (symbol: string, date: string, movePct: number | null) => invoke<CatalystResult>({ catalyst: { symbol, date, movePct } })
