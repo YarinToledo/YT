@@ -139,4 +139,10 @@ export const STRATEGYSCAN_HE: Record<string, string> = {
   'Stop at least 6¢ below the entry (the lesson prefers 10–20¢ or more).': 'סטופ לפחות 6 סנט מתחת לכניסה (השיעור מעדיף 10–20 סנט ויותר).',
   'Target at least 2R, recommended about 4R.': 'יעד לפחות 2R, מומלץ בערך 4R.',
   'The lesson does not state the exact stop level.': 'השיעור לא מציין את רמת הסטופ המדויקת.',
+  'IBKR, session {d}: open {o} · first 30 minutes {l}–{h}': 'IBKR, מסחר {d}: פתיחה {o} · 30 הדקות הראשונות {l}–{h}',
+  'opened below the lower band': 'נפתחה מתחת לרצועה התחתונה',
+  'did not open below the lower band': 'לא נפתחה מתחת לרצועה התחתונה',
+  'the trigger was touched': 'הטריגר נגע',
+  'the trigger was not touched yet': 'הטריגר עוד לא נגע',
+  'filled from IBKR': 'מולא מ-IBKR',
 }

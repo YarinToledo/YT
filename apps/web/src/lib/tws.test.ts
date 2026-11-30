@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseTws } from './tws'
+import { parseTws, toOpening } from './tws'
 
 describe('TWS scanner symbols', () => {
   it('takes the newest snapshot first, adds ORB candidates and skips bad symbols', () => {
@@ -28,5 +28,14 @@ describe('IBKR daily scan', () => {
     ])
     expect(d.scan.candidates).toEqual([{ symbol: 'QQQ', name: null, source: ['INDEX'], bars: [['2026-11-26', 1, 2, 0.5, 1.5, 100], ['2026-11-27', 1.5, 2, 1, 1.8, 200]] }])
     expect(d.at).toBe('2026-11-27T16:20:00-05:00')
+  })
+})
+
+describe('opening bars', () => {
+  it('builds candles per symbol and skips bad rows', () => {
+    const bars = [['09:30', 10, 11, 9.5, 10.5, 1], ['09:35', 10.5, 11.2, 10.4, 11, 1], ['09:40', 11, 11.1, 10.8, 10.9, 1], ['09:45', 10.9, 11, 10.6, 10.7, 1], ['09:50', 10.7, 10.9, 10.5, 10.8, 1], ['09:55', 10.8, 11, 10.7, 10.95, 1]]
+    const o = toOpening('2026-12-01', [{ symbol: 'AAA', payload: { bars } }, { symbol: null, payload: { bars } }, { symbol: 'BBB', payload: {} }])
+    expect([...o.candles.keys()]).toEqual(['AAA'])
+    expect(o.candles.get('AAA')!.first30).toEqual({ open: 10, high: 11.2, low: 9.5, close: 10.95 })
   })
 })

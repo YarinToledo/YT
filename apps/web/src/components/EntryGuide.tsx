@@ -9,6 +9,7 @@ import { triggerLevels } from '../lib/entryCalc'
 import { fetchCatalyst, type CatalystResult } from '../lib/market'
 import { STRATEGY_TAG, type StrategyHit } from '../lib/strategyScan'
 import { isDemo } from '../lib/data'
+import type { OpeningCandles } from '../lib/alerts'
 
 const CACHE = 'tradepilot-catalyst'
 const readCache = (): Record<string, CatalystResult> => { try { return JSON.parse(localStorage.getItem(CACHE) ?? '{}') } catch { return {} } }
@@ -27,13 +28,16 @@ const KIND: Record<string, string> = {
 }
 
 /** "How to enter" for one scan result: the lesson's steps, a trigger-candle calculator and an on-demand news check. */
-export default function EntryGuide({ hit }: { hit: StrategyHit }) {
+export default function EntryGuide({ hit, opening }: { hit: StrategyHit; opening?: { day: string; candles: OpeningCandles } | null }) {
   const t = useT()
   const { settings, usage } = useStore()
   const g = entryGuide(hit)
   const [open, setOpen] = useState(false)
-  const [hi, setHi] = useState('')
-  const [lo, setLo] = useState('')
+  // The worker's first 30 minutes of the session after the signal (IBKR): fills the day-after calculator.
+  const live = opening && opening.day > hit.date ? opening.candles : null
+  const auto = g.calc?.candle === 'First 30-minute candle' ? live?.first30 ?? null : null
+  const [hi, setHi] = useState(auto ? String(auto.high) : '')
+  const [lo, setLo] = useState(auto ? String(auto.low) : '')
   const [rr, setRr] = useState(g.calc?.rr ?? 2)
   const key = `${hit.symbol}|${hit.signalDate ?? hit.date}`
   const [news, setNews] = useState<CatalystResult | null>(() => readCache()[key] ?? null)
@@ -61,9 +65,15 @@ export default function EntryGuide({ hit }: { hit: StrategyHit }) {
         {g.steps.length > 0 && <ol className="entry-steps">{g.steps.map((s, i) => <li key={i}>{t(s.key, s.vars)}</li>)}</ol>}
         {g.open.map((s, i) => <p key={i} className="subtle">{t('Not in the lesson:')} {t(s.key, s.vars)}</p>)}
 
+        {live && opening && (
+          <p className="hint">{t('IBKR, session {d}: open {o} · first 30 minutes {l}–{h}', { d: opening.day, o: money(live.first5.open), l: money((live.first30 ?? live.first5).low), h: money((live.first30 ?? live.first5).high) })}
+            {hit.strategy === 'bollinger' && hit.refs.lower != null && <> · {t(live.first5.open < hit.refs.lower ? 'opened below the lower band' : 'did not open below the lower band')}</>}
+            {hit.strategy === 'scSwing' && hit.levels && <> · {t((live.first30 ?? live.first5).high >= hit.levels.entry ? 'the trigger was touched' : 'the trigger was not touched yet')}</>}
+          </p>
+        )}
         {g.calc && g.mode !== 'expired' && (
           <div className="entry-calc">
-            <div className="ai-sub">{t('Calculator: {c}', { c: t(g.calc.candle) })}</div>
+            <div className="ai-sub">{t('Calculator: {c}', { c: t(g.calc.candle) })}{auto && <span className="sweep-best">{t('filled from IBKR')}</span>}</div>
             <div className="entry-calc-row">
               <label>{t('Candle high')}<input inputMode="decimal" dir="ltr" value={hi} onChange={e => setHi(e.target.value)} placeholder="0.00" /></label>
               <label>{t('Candle low')}<input inputMode="decimal" dir="ltr" value={lo} onChange={e => setLo(e.target.value)} placeholder="0.00" /></label>

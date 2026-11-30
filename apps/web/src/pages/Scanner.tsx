@@ -3,7 +3,7 @@ import StrategyScanCard from '../components/StrategyScanCard'
 import { useT } from '../lib/i18n'
 import { useStore } from '../lib/store'
 import { barsOf, loadScan, runScan } from '../lib/scan'
-import { loadDailyScan, loadTwsScan, type DailyScan, type TwsScan } from '../lib/tws'
+import { loadDailyScan, loadOpening, loadTwsScan, type DailyScan, type OpeningData, type TwsScan } from '../lib/tws'
 import { dateTime } from '../lib/format'
 import { isDemo } from '../lib/data'
 import type { ScanRaw } from '../lib/market'
@@ -19,13 +19,14 @@ export default function Scanner() {
   const [fmp, setFmp] = useState<ScanRaw | null>(() => loadScan())
   const [source, setSource] = useState<Source>('ibkr')
   const [tws, setTws] = useState<TwsScan | null>(null)
+  const [opening, setOpening] = useState<OpeningData | null>(null)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   async function loadIbkr() {
-    const [d, s] = await Promise.all([loadDailyScan(), loadTwsScan()])
-    setDaily(d); setTws(s); setLoaded(true)
+    const [d, s, o] = await Promise.all([loadDailyScan(), loadTwsScan(), loadOpening().catch(() => null)])
+    setDaily(d); setTws(s); setOpening(o); setLoaded(true)
     return d
   }
   useEffect(() => { loadIbkr().catch(() => setLoaded(true)) }, [])
@@ -75,7 +76,7 @@ export default function Scanner() {
       {error && <div className="risk-note danger">{error}</div>}
       {failed.length > 0 && <div className="warning">{t('{n} of {m} symbols in the scan came back without price history (FMP: {e}). They were not checked.', { n: failed.length, m: scan!.candidates.length, e: [...new Set(failed.map(c => c.error ?? '—'))].join(', ') })} <span dir="ltr">{failed.slice(0, 20).map(c => c.symbol).join(' ')}</span></div>}
       {scan && Object.keys(scan.errors).length > 0 && <div className="subtle">{t('Some data was unavailable: {list}', { list: Object.entries(scan.errors).map(([k, v]) => `${k} (${v})`).join(', ') })}</div>}
-      <StrategyScanCard scan={scan} bars={bars} onScan={run} busy={busy} tws={twsSet} />
+      <StrategyScanCard scan={scan} bars={bars} onScan={run} busy={busy} tws={twsSet} opening={source === 'ibkr' ? opening : null} />
     </div>
   )
 }

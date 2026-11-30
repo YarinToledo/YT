@@ -9,6 +9,7 @@ import type { Bar } from '../lib/indicators'
 import type { ScanRaw } from '../lib/market'
 import MiniChart from './MiniChart'
 import EntryGuide from './EntryGuide'
+import type { OpeningData } from '../lib/tws'
 
 const ORDER: StrategyId[] = ['scSwing', 'dayAfter', 'bollinger', 'gap', 'scm', 'scr']
 const RULES: Record<StrategyId, string> = {
@@ -21,7 +22,7 @@ const RULES: Record<StrategyId, string> = {
 }
 
 /** Lesson strategy screens over the same scan data as the hot-stocks list. */
-export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws }: { scan: ScanRaw | null; bars: Map<string, Bar[]>; onScan?(): void; busy?: boolean; tws?: Set<string> }) {
+export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws, opening }: { scan: ScanRaw | null; bars: Map<string, Bar[]>; onScan?(): void; busy?: boolean; tws?: Set<string>; opening?: OpeningData | null }) {
   const t = useT()
   const { settings, usage } = useStore()
   const [targetR, setTargetR] = useState(3)
@@ -61,7 +62,7 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
           {h.levels && h.pass && <Link className="btn sm" style={{ textDecoration: 'none' }} to={`/?symbol=${h.symbol}&entry=${h.levels.entry}&stop=${h.levels.stop}&target=${h.levels.target}&setup=${encodeURIComponent(STRATEGY_TAG[h.strategy])}`}>{t('Send to trade planner')}</Link>}
           {!h.levels && STRATEGY_TIMING[h.strategy] === 'next' && <Link className="btn sm secondary" style={{ textDecoration: 'none' }} to={`/?symbol=${h.symbol}&setup=${encodeURIComponent(STRATEGY_TAG[h.strategy])}`}>{t('Plan with tag')}</Link>}
         </div>
-        <EntryGuide hit={h} />
+        <EntryGuide hit={h} opening={opening?.candles.has(h.symbol) ? { day: opening.day, candles: opening.candles.get(h.symbol)! } : null} />
       </article>
     )
   }

@@ -7,6 +7,10 @@ Read-only: it never places orders. During US market hours it
   4. after the close (16:15 ET) runs the TWS scanners once more and pushes a year of daily bars for each
      candidate ("daily_scan"), which the app's strategy scanner evaluates. `python worker.py --daily-scan`
      runs that step once and exits.
+  5. at 10:01 ET fetches the first 30 minutes (six 5-minute bars) of the last after-close scan's symbols
+     ("opening_bars"), for the day-after entry levels.
+After steps 4 and 5 it asks the `scan-alert` function to send a Telegram summary (ALERTS=0 turns this off;
+`python worker.py --alert-test` sends a test message).
 Signals go to the Supabase `ingest` Edge Function.
 """
 from __future__ import annotations
@@ -17,6 +21,7 @@ import logging
 import os
 import ssl
 import sys
+import urllib.error
 import urllib.request
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -60,16 +65,20 @@ DAILY_CANDIDATES = int(os.environ.get("DAILY_CANDIDATES", "40"))
 DAILY_EXTRA = [s.strip().upper() for s in os.environ.get("DAILY_EXTRA", "").split(",") if s.strip()]
 DAILY_ALWAYS = ["QQQ", "SPY"]
 MOVERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".daily_movers.json")
+# Symbols of the last after-close scan: their first 30 minutes are fetched the next session.
+DAILY_SYMBOLS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".daily_symbols.json")
+# Telegram alerts through the scan-alert function (needs TELEGRAM_* secrets in Supabase). ALERTS=0 turns them off.
+ALERTS = os.environ.get("ALERTS", "1") != "0"
 MOVER_DAYS = 5
 
 
 # --------------------------------------------------------------------------- Supabase
 
 
-def _post(rows: list[dict]) -> None:
+def _post(rows: list[dict] | None = None, function: str = "ingest", body: dict | None = None) -> str:
     req = urllib.request.Request(
-        f"{SUPABASE_URL}/functions/v1/ingest",
-        data=json.dumps({"rows": rows}).encode(),
+        f"{SUPABASE_URL}/functions/v1/{function}",
+        data=json.dumps(body if body is not None else {"rows": rows}).encode(),
         method="POST",
         headers={
             "Content-Type": "application/json",
@@ -81,7 +90,7 @@ def _post(rows: list[dict]) -> None:
     # certifi's CA bundle: python.org builds on macOS ship without system certificates.
     ctx = ssl.create_default_context(cafile=certifi.where())
     with urllib.request.urlopen(req, timeout=60, context=ctx) as r:
-        r.read()
+        return r.read().decode(errors="replace")
 
 
 async def push(rows: list[dict], chunk: int = 200) -> bool:
@@ -97,6 +106,21 @@ async def push(rows: list[dict], chunk: int = 200) -> bool:
             log.warning("push failed: %s", e)
             ok = False
     return ok
+
+
+async def alert(mode: str) -> bool:
+    """Ask the scan-alert function to send the Telegram message for `mode` ('close', 'open' or 'test')."""
+    if not ALERTS and mode != "test":
+        return False
+    try:
+        out = await asyncio.to_thread(_post, None, "scan-alert", {"mode": mode})
+        log.info("alert %s: %s", mode, out[:200])
+        return True
+    except urllib.error.HTTPError as e:
+        log.warning("alert %s failed: %s %s", mode, e.code, e.read().decode(errors="replace")[:200])
+    except Exception as e:
+        log.warning("alert %s failed: %s", mode, e)
+    return False
 
 
 # --------------------------------------------------------------------------- IBKR helpers
@@ -272,6 +296,52 @@ async def run_hot(ib: IB, today: date, orb_rows: list[dict]) -> list[dict]:
     return out
 
 
+def save_daily_symbols(day: str, symbols: list[str]) -> None:
+    try:
+        with open(DAILY_SYMBOLS_FILE, "w") as f:
+            json.dump({"day": day, "symbols": symbols}, f)
+    except OSError as e:
+        log.warning("could not save daily symbols: %s", e)
+
+
+def load_daily_symbols(today: date) -> list[str]:
+    """Symbols of the last after-close scan from an earlier session (empty when missing or older than a week)."""
+    try:
+        with open(DAILY_SYMBOLS_FILE) as f:
+            d = json.load(f)
+        day = date.fromisoformat(d["day"])
+        return [str(s) for s in d["symbols"]] if day < today and (today - day).days <= 7 else []
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+async def run_opening(ib: IB, today: date) -> list[dict]:
+    """After 10:00 ET: today's first six 5-minute bars (the first 30 minutes) for the last after-close scan's
+    symbols. The app and the alert build the first 5- and 30-minute candles from them."""
+    symbols = load_daily_symbols(today)
+    if not symbols:
+        log.info("opening bars: no after-close scan from an earlier session")
+        return []
+    sem = asyncio.Semaphore(HIST_CONCURRENCY)
+
+    async def one(sym: str):
+        try:
+            bars = [b for b in await bars_5m(ib, Stock(sym, "SMART", "USD"), "1 D", sem)
+                    if b.time.date() == today and time(9, 30) <= b.time.time() < time(10, 0)]
+            if not bars:
+                return None
+            return {"kind": "opening_bars", "trading_day": today.isoformat(), "symbol": sym,
+                    "payload": {"bars": [[b.time.strftime("%H:%M"), b.open, b.high, b.low, b.close, int(b.volume)] for b in bars],
+                                "at": datetime.now(ET).isoformat()}}
+        except Exception as e:
+            log.warning("opening %s: %s", sym, e)
+            return None
+
+    rows = [x for x in await asyncio.gather(*(one(s) for s in symbols)) if x]
+    log.info("opening bars: %d of %d symbols", len(rows), len(symbols))
+    return rows
+
+
 async def run_daily_scan(ib: IB, today: date) -> list[dict]:
     """After the close: TWS scanners (stocks from $1) plus the index ETFs, your extra symbols and recent big
     movers, each with a year of daily bars. One row per symbol; the app's strategy scanner evaluates them."""
@@ -293,6 +363,8 @@ async def run_daily_scan(ib: IB, today: date) -> list[dict]:
 
     results = [x for x in await asyncio.gather(*(one(c, s) for c, s in pool.values())) if x]
     save_movers(today, [sym for sym, _, bars in results if big_move(bars)])
+    if results:
+        save_daily_symbols(max(bars[-1][0] for _, _, bars in results), [sym for sym, _, _ in results])
     at = datetime.now(ET).isoformat()
     rows = [{"kind": "daily_scan", "trading_day": bars[-1][0], "symbol": sym,
              "payload": {"sources": src, "bars": bars, "at": at}} for sym, src, bars in results]
@@ -325,6 +397,8 @@ async def main() -> None:
     last_beat = datetime.min
     daily_day: date | None = None
     last_daily_try = datetime.min
+    open_day: date | None = None
+    last_open_try = datetime.min
 
     while True:
         now = datetime.now(ET).replace(tzinfo=None)
@@ -364,8 +438,20 @@ async def main() -> None:
                     rows = await run_daily_scan(ib, today)
                     if rows and await push(rows, chunk=10):
                         daily_day = today
+                        await alert("close")
                 except Exception as e:
                     log.warning("daily scan failed: %s", e)
+            if open_day != today and time(10, 1) <= t < time(10, 45) and now - last_open_try >= timedelta(minutes=5):
+                last_open_try = now
+                try:
+                    rows = await run_opening(ib, today)
+                    if not load_daily_symbols(today):
+                        open_day = today  # nothing to fetch today
+                    elif rows and await push(rows, chunk=20):
+                        open_day = today
+                        await alert("open")
+                except Exception as e:
+                    log.warning("opening bars failed: %s", e)
 
         await asyncio.sleep(30)
 
@@ -380,9 +466,20 @@ async def daily_once() -> None:
         rows = await run_daily_scan(ib, datetime.now(ET).date())
         ok = await push(rows, chunk=10)
         print(f"daily scan: {len(rows)} symbols pushed" if ok else "daily scan: push failed (see the log)")
+        if ok and "--no-alert" not in sys.argv:
+            await alert("close")
     finally:
         ib.disconnect()
 
 
+async def alert_test() -> None:
+    """`python worker.py --alert-test`: send a Telegram test message through scan-alert and exit."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    print("alert test: sent" if await alert("test") else "alert test: failed (see the log line above)")
+
+
 if __name__ == "__main__":
-    asyncio.run(daily_once() if "--daily-scan" in sys.argv else main())
+    if "--alert-test" in sys.argv:
+        asyncio.run(alert_test())
+    else:
+        asyncio.run(daily_once() if "--daily-scan" in sys.argv else main())

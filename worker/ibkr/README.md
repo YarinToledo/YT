@@ -41,3 +41,14 @@ It never places orders.
 | 9:50–16:05, every 10 min | hot-stocks snapshot + status of today's ORB signals |
 
 Tests for the ORB logic: `python3 -m unittest test_orb`.
+
+## Telegram alerts
+
+After the after-close scan (16:15 ET) and after the first 30 minutes of the session (10:01 ET) the worker asks the
+`scan-alert` Edge Function to send a Telegram message: setups that meet every daily rule, and the day-after entry
+levels from the first 30-minute candle. The function runs the app's own scanner code (`npm run sync:shared` in
+apps/web copies it into `supabase/functions/_shared/scan`).
+
+Setup: create a bot with @BotFather, send it any message, then set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in
+Supabase → Edge Functions → Secrets, deploy `scan-alert`, and run `python worker.py --alert-test`.
+`ALERTS=0` in .env turns the alerts off.

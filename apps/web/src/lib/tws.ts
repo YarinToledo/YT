@@ -4,6 +4,7 @@
 import { isDemo, supabase } from './data'
 import type { ScanRaw } from './market'
 import type { RawBar } from './hotstocks'
+import { openingCandles, type OpeningCandles, type RawBar as AlertBar } from './alerts'
 
 export interface TwsPick { symbol: string; sources: string[]; changePct: number | null; day: string }
 export interface TwsScan { picks: TwsPick[]; at: string | null; lastBeat: string | null }
@@ -66,4 +67,27 @@ export function toDailyScan(day: string, rows: { symbol: string | null; payload:
   }
   candidates.sort((a, b) => a.symbol.localeCompare(b.symbol))
   return { day, at, scan: { fetchedAt: at ?? new Date().toISOString(), candidates, errors: {}, requests: 0 } }
+}
+
+/** First 30 minutes of the latest session for the last after-close scan's symbols (the worker sends them at 10:01 ET). */
+export interface OpeningData { day: string; candles: Map<string, OpeningCandles> }
+
+export async function loadOpening(): Promise<OpeningData | null> {
+  if (isDemo || !supabase) return null
+  const latest = await supabase.from('market_signals').select('trading_day').eq('kind', 'opening_bars').order('trading_day', { ascending: false }).limit(1)
+  const day = (latest.data?.[0] as { trading_day?: string } | undefined)?.trading_day
+  if (latest.error || !day) return null
+  const { data, error } = await supabase.from('market_signals').select('symbol, payload').eq('kind', 'opening_bars').eq('trading_day', day).limit(200)
+  if (error || !data) return null
+  return toOpening(day, data as { symbol: string | null; payload: Record<string, unknown> }[])
+}
+
+export function toOpening(day: string, rows: { symbol: string | null; payload: Record<string, unknown> }[]): OpeningData {
+  const candles = new Map<string, OpeningCandles>()
+  for (const r of rows) {
+    if (!r.symbol || !Array.isArray(r.payload?.bars)) continue
+    const c = openingCandles(r.payload.bars as AlertBar[])
+    if (c) candles.set(r.symbol, c)
+  }
+  return { day, candles }
 }
