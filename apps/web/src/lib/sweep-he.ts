@@ -1,0 +1,28 @@
+export const SWEEP_HE: Record<string, string> = {
+  // Strategy tags (stored in English, shown in Hebrew)
+  'Gap': 'גאפ',
+  'Day after': 'היום שאחרי',
+  'SC Swing': 'SC SWING',
+  'Reversal': 'ריברסל',
+  'Bollinger': 'בולינגר',
+  'Strategy / setup': 'אסטרטגיה / סטאפ',
+  'Gap, SCR, breakout…': 'גאפ, SCR, פריצה…',
+  // Target sweep card
+  'Target sweep': 'סריקת יעדים',
+  'What your closed trades would have made with one fixed target for all of them, as in the strategy lessons. A trade counts at the target if its best price got there, otherwise at its end-of-day result.': 'כמה היו מרוויחות העסקאות הסגורות שלך אילו לכולן היה אותו יעד קבוע, כמו בשיעורי האסטרטגיות. עסקה נספרת ביעד אם המחיר הגבוה ביותר הגיע אליו, ואחרת לפי התוצאה בסוף היום.',
+  'Strategy': 'אסטרטגיה',
+  'All strategies': 'כל האסטרטגיות',
+  'Stop under 5% of entry': 'סטופ קטן מ-5% מהכניסה',
+  'Entry price $15 or more': 'מחיר כניסה 15$ ומעלה',
+  'No closed trades match these filters.': 'אין עסקאות סגורות שמתאימות לסינון.',
+  'None of the {n} matching closed trades has a best price. Record the highest price reached when closing a trade.': 'לאף אחת מ-{n} העסקאות הסגורות המתאימות אין מחיר מקסימלי. רשום את המחיר הגבוה ביותר שהמניה הגיעה אליו כשאתה סוגר עסקה.',
+  'Reached': 'הגיעו ליעד',
+  'Avg R per trade': 'R ממוצע לעסקה',
+  'Per $100 risked': 'לכל 100$ סיכון',
+  'Total R': 'סה"כ R',
+  'best': 'הטוב ביותר',
+  'Actual average R of the same {n} trades, after recorded fees: {r}.': 'ה-R הממוצע בפועל של אותן {n} עסקאות, אחרי העמלות שנרשמו: {r}.',
+  '{m} closed trades without a best price are left out.': '{m} עסקאות סגורות בלי מחיר מקסימלי לא נכללו.',
+  'Only {n} trades: too few to choose a target. The lessons used dozens to hundreds of trades per strategy.': 'רק {n} עסקאות, מעט מדי כדי לבחור יעד. בשיעורים השתמשו בעשרות עד מאות עסקאות לכל אסטרטגיה.',
+  'Before fees and slippage. Past journal results; they do not predict the next trades.': 'לפני עמלות והחלקה במחיר. אלה תוצאות עבר מהיומן, והן לא מנבאות את העסקאות הבאות.',
+}

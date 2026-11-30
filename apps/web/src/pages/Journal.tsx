@@ -20,7 +20,7 @@ export default function Journal() {
 
   const rows = trades
     .filter(t => filter === 'ALL' || t.status === filter)
-    .filter(t => !q || t.symbol.includes(q.toUpperCase()) || (t.setup ?? '').toLowerCase().includes(q.toLowerCase()))
+    .filter(t => !q || t.symbol.includes(q.toUpperCase()) || (t.setup ?? '').toLowerCase().includes(q.toLowerCase()) || (t.setup ? tr(t.setup) : '').toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => (b.closed_at ?? b.opened_at ?? b.created_at).localeCompare(a.closed_at ?? a.opened_at ?? a.created_at))
 
   async function remove(t: Trade) {
@@ -65,7 +65,7 @@ export default function Journal() {
                     <td>{shortDate(t.closed_at ?? t.opened_at ?? t.created_at)}</td>
                     <td><span className="ticker">{t.symbol}</span>{t.company && <span className="company">{t.company}</span>}</td>
                     <td>{tr(t.direction)}</td>
-                    <td>{t.setup ?? '—'}</td>
+                    <td>{t.setup ? tr(t.setup) : '—'}</td>
                     <td className="num">{px(t.entry_price)}</td>
                     <td className="num">{px(t.exit_price)}</td>
                     <td className="num">{qty(t.quantity)}</td>

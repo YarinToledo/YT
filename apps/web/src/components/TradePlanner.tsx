@@ -8,6 +8,8 @@ import type { Direction } from '../lib/types'
 import { normalizeSymbol, parseNum } from '../lib/validate'
 import { openBlockReason } from './PositionsTable'
 import { usePref } from '../lib/prefs'
+import { canonicalSetup } from '../lib/strategies'
+import SetupInput from './SetupInput'
 
 const TradePlanner = forwardRef<HTMLElement>(function TradePlanner(_, ref) {
   const { settings, usage, watchlist, createTrade } = useStore()
@@ -91,7 +93,7 @@ const TradePlanner = forwardRef<HTMLElement>(function TradePlanner(_, ref) {
         entry_price: parseNum(entry)!, stop_loss: parseNum(stop)!, take_profit: parseNum(targetValue),
         quantity: result.quantity, exit_price: null, fees: 0,
         opened_at: status === 'OPEN' ? new Date().toISOString() : null, closed_at: null,
-        setup: setup.trim() || null, notes: null,
+        setup: canonicalSetup(setup, t), notes: null,
       })
     } catch { /* toast already shown */ } finally { setBusy(false) }
   }
@@ -106,7 +108,7 @@ const TradePlanner = forwardRef<HTMLElement>(function TradePlanner(_, ref) {
         <div className="field"><label>{t('Symbol')}</label><input value={symbol} onChange={e => setSymbol(e.target.value.toUpperCase())} maxLength={12} autoCapitalize="characters" list="watch-symbols" /></div>
         <datalist id="watch-symbols">{watchlist.map(w => <option key={w.symbol} value={w.symbol}>{w.company}</option>)}</datalist>
         <div className="field"><label>{t('Direction')}</label><select value={direction} onChange={e => setDirection(e.target.value as Direction)}><option value="LONG">{t('LONG')}</option><option value="SHORT">{t('SHORT')}</option></select></div>
-        <div className="field"><label>{t('Setup')}</label><input value={setup} onChange={e => setSetup(e.target.value)} placeholder={t('Optional')} /></div>
+        <div className="field"><label htmlFor="plan-setup">{t('Strategy / setup')}</label><SetupInput id="plan-setup" value={setup} onChange={setSetup} placeholder={t('Optional')} /></div>
         <div className="field"><label>{t('Entry price ($)')}</label><input type="number" inputMode="decimal" min="0" step="any" value={entry} onChange={e => setEntry(e.target.value)} /></div>
         <div className="field"><label>{t('Stop loss ($)')}</label><input type="number" inputMode="decimal" min="0" step="any" value={stop} onChange={e => setStop(e.target.value)} /></div>
         <div className="field"><label>{t('Target price ($)')}</label><input type="number" inputMode="decimal" min="0" step="any" value={targetValue} onChange={e => { setRr(''); setTarget(e.target.value) }} /></div>
