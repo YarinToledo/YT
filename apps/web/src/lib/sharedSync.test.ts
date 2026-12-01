@@ -12,6 +12,10 @@ describe('supabase/functions/_shared/scan', () => {
     }
   })
 
+  it('syncs what the day-plan function imports (engine, stored rows, alerts)', () => {
+    for (const f of ['planEngine.ts', 'planRows.ts', 'planAlerts.ts', 'planRisk.ts', 'intraday.ts', 'marketClock.ts']) expect(FILES as string[]).toContain(f)
+  })
+
   it('every synced module imports only other synced modules or the Bar stub', () => {
     const synced = new Set([...(FILES as string[]).map(f => f.replace(/\.ts$/, '')), 'indicators'])
     for (const f of FILES as string[]) {

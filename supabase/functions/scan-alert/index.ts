@@ -6,6 +6,7 @@
 // The rules are the app's own scanner code (synced into _shared/scan). Read-only: it sends messages, never orders.
 // Secrets: INGEST_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, optional APP_URL. SUPABASE_* are provided by Supabase.
 import { closeAlert, openAlert, type RawBar, type SymbolBars } from '../_shared/scan/alerts.ts'
+import { sendTelegram } from '../_shared/telegram.ts'
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -32,17 +33,8 @@ const latestDay = async (kind: string, before?: string) =>
 const symbolBars = (rows: Row[]): SymbolBars[] =>
   rows.filter(r => r.symbol && Array.isArray(r.payload?.bars)).map(r => ({ symbol: r.symbol!, bars: r.payload.bars as RawBar[] }))
 
-async function send(text: string) {
-  const token = Deno.env.get('TELEGRAM_BOT_TOKEN'), chat = Deno.env.get('TELEGRAM_CHAT_ID')
-  if (!token || !chat) throw new Error('TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID secret is not set in Supabase')
-  // Telegram caps a message at 4096 characters: cut at a line break.
-  const body = text.length > 4000 ? text.slice(0, text.lastIndexOf('\n', 3900)) + '\n…' : text
-  const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chat_id: chat, text: body, parse_mode: 'HTML', disable_web_page_preview: true }),
-  })
-  if (!r.ok) throw new Error(`Telegram ${r.status}: ${(await r.text()).slice(0, 200)}`)
-}
+const send = (text: string) =>
+  sendTelegram(text, { token: Deno.env.get('TELEGRAM_BOT_TOKEN'), chatId: Deno.env.get('TELEGRAM_CHAT_ID') })
 
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405)

@@ -1,5 +1,5 @@
-// Copies the scanner's pure modules into supabase/functions/_shared/scan so the scan-alert Edge Function (Deno) runs
-// the same rules as the app. Deno needs explicit .ts extensions; the Bar type comes from a one-line stub.
+// Copies the scanner's pure modules into supabase/functions/_shared/scan so the scan-alert and day-plan Edge Functions
+// (Deno) run the same rules as the app. Deno needs explicit .ts extensions; the Bar type comes from a one-line stub.
 // It also writes worker/ibkr/nyse_calendar.json from marketClock.ts (NYSE_CALENDAR), so the Python worker uses the same
 // session calendar. Reading the .ts file needs Node's built-in type stripping (Node 22.18+, 23.6+ or 24).
 // Usage: npm run sync:shared   (src/lib/sharedSync.test.ts fails while a copy or the calendar is stale)
@@ -15,6 +15,8 @@ export const FILES = [
   'strategyScan.ts', 'entryCalc.ts', 'alerts.ts',
   // Today's trading plan engine (plan-spec-v2 §2)
   'marketClock.ts', 'intraday.ts', 'planTypes.ts', 'planRisk.ts', 'planTrack.ts', 'planDaily.ts', 'planIntraday.ts', 'planEngine.ts',
+  // The day-plan function: stored day_plan rows and the Telegram alerts (spec §2, WP5/WP6)
+  'planRows.ts', 'planAlerts.ts',
   // Known ETFs and leveraged funds, for the plan's 'Not an ETF' checks when no stock type is known
   'etfs.ts', 'leveraged.ts',
   // Long-term planner rules (lt spec §3)

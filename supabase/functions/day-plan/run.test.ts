@@ -1,0 +1,197 @@
+import { describe, expect, it } from 'vitest'
+import { addSessions, etInstant } from '../_shared/scan/marketClock.ts'
+import {
+  canon, carriedPlans, contextFrom, messagesSentOn, parseRequest, parseStored, runLive, runPreopen, tradesOn,
+  type LiveInput, type PreopenInput, type RunContext, type SignalRow, type StoredAlert,
+} from './run.ts'
+
+const DAY = '2026-12-02'
+const PREV = addSessions(DAY, -1)
+const at = (time: string, day = DAY) => etInstant(day, time)
+const CTX: RunContext = contextFrom(null, 'https://app.example')
+const r2 = (n: number) => Math.round(n * 100) / 100
+
+type Raw = [string, number, number, number, number, number]
+const b5 = (i: number, o: number, h: number, l: number, c: number, v = 100_000): Raw =>
+  [`${String(9 + Math.floor((30 + 5 * i) / 60)).padStart(2, '0')}:${String((30 + 5 * i) % 60).padStart(2, '0')}`, o, h, l, c, v]
+const flat = (n: number, close: number, volume: number, last = PREV): Raw[] =>
+  Array.from({ length: n }, (_, i) => [addSessions(last, i - (n - 1)), close, r2(close * 1.01), r2(close * 0.99), close, volume])
+
+/** GAPUP (as planEngine.test): +6% gap over 20.00 on heavy first-5-minute volume; entry 21.51 fills at 09:45. */
+const gapM5: Raw[] = [b5(0, 21.2, 21.5, 21.0, 21.4, 150_000), b5(1, 21.4, 21.45, 21.2, 21.3), b5(2, 21.3, 21.4, 21.1, 21.35), b5(3, 21.35, 21.6, 21.3, 21.55),
+  b5(4, 21.55, 22.7, 21.5, 22.6), ...Array.from({ length: 25 }, (_, i) => b5(5 + i, 22.6, 22.7, 22.5, 22.6))]
+const bars = (symbol: string, m5: Raw[], over: Record<string, unknown> = {}): SignalRow => ({
+  symbol, trading_day: DAY,
+  payload: {
+    v: 1, fetched_at: null, as_of: null, lag_s: 0, delayed: false, name: null, stock_type: 'COMMON', sources: [], prev_close: 20, prev_close_src: 'daily',
+    daily: flat(70, 20, 2e6), prev_first5: [[addSessions(DAY, -2), 1, 1, 1, 1, 40_000], [PREV, 1, 1, 1, 1, 50_000]], m5, m5_live: null, m1: [], m1_live: null, ...over,
+  },
+})
+const spy = () => bars('SPY', Array.from({ length: 30 }, (_, i) => b5(i, 600, 600.5, 599.5, 600)), { prev_close: 600, daily: flat(70, 600, 5e7), prev_first5: [] })
+const quiet = () => bars('QUIET', Array.from({ length: 30 }, (_, i) => b5(i, 100, 100.2, 99.9, 100.1)), { prev_close: 100, daily: flat(70, 100, 1e6), prev_first5: [] })
+
+const live = (over: Partial<LiveInput>): LiveInput => ({
+  mode: 'live', now: at('09:41'), bars: [bars('GAPUP', gapM5), quiet(), spy()], symbols: ['SPY', 'GAPUP', 'QUIET'], todayStored: [], earlierStored: [],
+  earlierDay: null, sent: [], trades: [], ctx: CTX, ...over,
+})
+/** What PostgREST gives back after an upsert: jsonb (keys reordered) on the stored row. */
+const stored = (ups: { trading_day: string; symbol: string; payload: unknown }[]): SignalRow[] =>
+  ups.map(u => ({ symbol: u.symbol, trading_day: u.trading_day, payload: reorder(JSON.parse(JSON.stringify(u.payload))) }))
+const reorder = (x: unknown): unknown => (Array.isArray(x) ? x.map(reorder) : x && typeof x === 'object'
+  ? Object.fromEntries(Object.entries(x as Record<string, unknown>).reverse().map(([k, v]) => [k, reorder(v)])) : x)
+const sentOf = (day: string, evs: { key: string; event: string }[]): StoredAlert[] => evs.map(e => ({ plan_key: e.key, event: e.event, trading_day: day }))
+
+describe('runLive', () => {
+  it('upserts only changed rows: a rerun on the same bars writes nothing, new bars rewrite only that symbol', () => {
+    const first = runLive(live({}))
+    expect(first.upserts.map(u => u.symbol).sort()).toEqual(expect.arrayContaining(['GAPUP']))
+    expect(first.reply).toMatchObject({ ok: true, asOf: '09:40', evaluated: 3, upserted: first.upserts.length })
+    const again = runLive(live({ todayStored: stored(first.upserts), sent: sentOf(DAY, first.events) }))
+    expect(again.upserts).toEqual([])
+    expect(again.events).toEqual([])
+    // later bars for GAPUP only: its row is rewritten (the order filled and reached 2R); SPY and QUIET are not
+    const noon = runLive(live({ now: at('12:00') }))
+    const moved = gapM5.map((b, i): Raw => (i === 29 ? [b[0], 22.6, 22.9, 22.5, 22.8, 100_000] : b))
+    const later = runLive(live({ now: at('12:00'), bars: [bars('GAPUP', moved), quiet(), spy()], todayStored: stored(noon.upserts) }))
+    expect(later.upserts.map(u => u.symbol)).toEqual(['GAPUP'])
+    expect(later.upserts[0].payload.plans.find(p => p.strategy === 'gap')!.status).toBe('target')
+    expect(later.upserts[0].payload.price!.last).toBe(22.8)
+  })
+
+  it('raises the gap setup once and a rerun produces no new events', () => {
+    const first = runLive(live({}))
+    expect(first.events.map(e => [e.key, e.event])).toEqual([[`${DAY}:gap:GAPUP:long:1`, 'setup']])
+    const rerun = runLive(live({ todayStored: stored(first.upserts), sent: sentOf(DAY, first.events) }))
+    expect(rerun.events).toEqual([])
+    // a start at 11:00 (worker late): the same plan, already alerted, raises nothing
+    expect(runLive(live({ now: at('11:00'), todayStored: stored(first.upserts), sent: sentOf(DAY, first.events) })).events).toEqual([])
+  })
+
+  it('reply has the watch hints the worker reads ({s, every, score}), SPY every 10 minutes', () => {
+    const r = runLive(live({}))
+    const w = r.reply.watch as { s: string; every: number; score: number | null }[]
+    expect(w.find(x => x.s === 'SPY')!.every).toBe(10)
+    expect(w.find(x => x.s === 'GAPUP')!.every).toBe(10)
+    for (const x of w) expect([0, 5, 10]).toContain(x.every)
+  })
+
+  it('evaluates only the requested symbols (and SPY)', () => {
+    const r = runLive(live({ symbols: ['QUIET'] }))
+    expect(r.reply.evaluated).toBe(2)
+    expect(r.upserts.some(u => u.symbol === 'GAPUP')).toBe(false)
+  })
+
+  it('two trades today block the setup: only `limit` goes out', () => {
+    const trades = [{ symbol: 'AAA', direction: 'LONG', status: 'CLOSED', opened_at: new Date(at('09:31')).toISOString() },
+      { symbol: 'BBB', direction: 'SHORT', status: 'OPEN', opened_at: new Date(at('09:33')).toISOString() }]
+    const r = runLive(live({ trades }))
+    expect(r.events.map(e => e.event)).toEqual(['limit'])
+  })
+
+  it('eod closes the day: final statuses, one summary alert, and the reply shape', () => {
+    const r = runLive(live({ mode: 'eod', now: at('16:21') }))
+    expect(r.reply).toEqual({ ok: true, closed: expect.any(Number) })
+    expect(r.extraAlerts).toEqual([{ plan_key: `eod:${DAY}`, event: 'summary', trading_day: DAY }])
+    expect(r.fixedMessages[0]).toContain('לא הביצועים שלך')
+    expect(r.events.filter(e => e.kind === 'setup')).toEqual([])   // no setups after close − 30 min
+  })
+
+  it('a day without a session is empty', () => {
+    const r = runLive(live({ now: etInstant('2026-12-25', '10:00') }))
+    expect([r.day, r.upserts, r.events, r.reply]).toEqual([null, [], [], { ok: true, asOf: null, evaluated: 0, upserted: 0, watch: [], reason: 'no session today' }])
+  })
+})
+
+/** SCSW (as planEngine.test): an SC Swing, big bar +80% on 5M shares, then an inside bar 3.05–3.37. */
+const scBars = (last: string): Raw[] => [...flat(30, 2, 200_000, addSessions(last, -2)),
+  [addSessions(last, -1), 2.1, 3.6, 2.0, 3.3, 5_000_000], [last, 3.2, 3.37, 3.05, 3.2, 1_500_000]]
+const scan = (day: string): SignalRow[] => [
+  { symbol: 'SCSW', trading_day: day, payload: { sources: ['TOP_PERC_GAIN'], bars: scBars(day), at: `${day}T21:30:00Z` } },
+  { symbol: 'FLAT', trading_day: day, payload: { sources: ['MOST_ACTIVE'], bars: flat(60, 50, 1e6, day), at: `${day}T21:30:00Z` } },
+]
+const pre = (over: Partial<PreopenInput>): PreopenInput => ({
+  now: at('20:00', PREV), scanDay: PREV, scan: scan(PREV), nextStored: [], earlierStored: [], earlierDay: null, sent: [], ctx: CTX, ...over,
+})
+
+describe('runPreopen', () => {
+  it('builds the next session plan: rows, evening message, setups recorded, the reply the worker saves', () => {
+    const r = runPreopen(pre({}))
+    expect(r.day).toBe(DAY)
+    expect(r.reply).toEqual({ ok: true, scanDay: PREV, nextDay: DAY, plans: 1, symbols: [{ s: 'SCSW', every: 10 }], keep: ['SCSW'] })
+    expect(r.upserts.map(u => [u.symbol, u.trading_day])).toEqual([['SCSW', DAY]])
+    expect(r.extraAlerts).toEqual([{ plan_key: `preopen:${DAY}`, event: 'plan', trading_day: DAY }, { plan_key: `${DAY}:scSwing:SCSW:long:1`, event: 'setup', trading_day: DAY }])
+    expect(r.fixedMessages).toHaveLength(1)
+    expect(r.fixedMessages[0]).toContain('STP LMT 3.38, לימיט 3.45, GTC')
+    expect(r.fixedMessages[0]).toContain('לא המלצה')
+  })
+
+  it('a rerun writes nothing new (the evening message and setups are deduped by plan_alerts)', () => {
+    const first = runPreopen(pre({}))
+    const again = runPreopen(pre({ nextStored: stored(first.upserts) }))
+    expect(again.upserts).toEqual([])
+    expect(again.extraAlerts).toEqual(first.extraAlerts)      // the same keys: plan_alerts' primary key drops them
+    expect(again.events).toEqual([])
+  })
+
+  it('on 2026-12-25 (Christmas) it is empty', () => {
+    const r = runPreopen(pre({ now: etInstant('2026-12-25', '20:00'), scanDay: '2026-12-25', scan: scan('2026-12-25') }))
+    expect([r.day, r.upserts, r.extraAlerts, r.fixedMessages]).toEqual([null, [], [], []])
+    expect(r.reply).toMatchObject({ ok: true, nextDay: null, plans: 0, symbols: [], keep: [] })
+  })
+
+  it('is empty without a scan, or when the scan’s next session has passed', () => {
+    expect(runPreopen(pre({ scanDay: null, scan: [] })).reply).toMatchObject({ nextDay: null, plans: 0 })
+    expect(runPreopen(pre({ now: at('20:00', addSessions(DAY, 2)) })).reply).toMatchObject({ nextDay: null, plans: 0 })
+  })
+
+  it('a live run the next morning keeps the evening setup (already alerted) and carries nothing twice', () => {
+    const evening = runPreopen(pre({}))
+    const r = runLive(live({ bars: [spy()], symbols: ['SPY'], todayStored: stored(evening.upserts), sent: evening.extraAlerts.map(a => ({ ...a })) }))
+    expect(r.events).toEqual([])
+    expect(r.upserts.some(u => u.symbol === 'SCSW')).toBe(false)   // not evaluated: its stored row stays
+  })
+})
+
+describe('helpers', () => {
+  it('parseRequest: modes, symbols upper-cased and cut to 40, send defaults to true', () => {
+    expect(parseRequest({ mode: 'live', symbols: ['spy', 'abc'] })).toEqual({ ok: true, req: { mode: 'live', symbols: ['SPY', 'ABC'], send: true } })
+    expect(parseRequest({ mode: 'test', send: false })).toEqual({ ok: true, req: { mode: 'test', symbols: null, send: false } })
+    const many = Array.from({ length: 60 }, (_, i) => `S${i}`)
+    expect((parseRequest({ mode: 'eod', symbols: many }) as { req: { symbols: string[] } }).req.symbols).toHaveLength(40)
+    expect(parseRequest({ mode: 'x' }).ok).toBe(false)
+    expect(parseRequest({ mode: 'live', symbols: ['a b'] }).ok).toBe(false)
+    expect(parseRequest({ mode: 'live', send: 'yes' }).ok).toBe(false)
+    expect(parseRequest(null).ok).toBe(false)
+  })
+
+  it('contextFrom: a dollar risk unit only from exactly one settings row', () => {
+    const one = contextFrom([{ user_id: 'u1', prefs: { riskUnit: 'usd', riskUsd: '25', plan: { statusAlerts: true } } }], null)
+    expect([one.msg.riskUnit, one.msg.riskUsd, one.settings.statusAlerts, one.userId]).toEqual(['usd', 25, true, 'u1'])
+    const two = contextFrom([{ prefs: { riskUnit: 'usd', riskUsd: 25 } }, { prefs: {} }], null)
+    expect([two.msg.riskUnit, two.msg.riskUsd, two.userId]).toEqual([null, null, null])
+    expect(contextFrom([{ prefs: { riskUnit: 'pct', riskUsd: 25 } }], null).msg.riskUsd).toBeNull()
+  })
+
+  it('tradesOn counts OPEN/CLOSED trades opened on the ET session, not long-term buys', () => {
+    const t = (opened: number, over: Record<string, unknown> = {}) => ({ symbol: 'abc', direction: 'LONG', status: 'OPEN', opened_at: new Date(opened).toISOString(), ...over })
+    expect(tradesOn([t(at('09:40')), t(at('10:00'), { direction: 'SHORT' }), t(at('10:00'), { status: 'PLANNED' }), t(at('10:00'), { investment_horizon: 'LONG_TERM' }),
+      t(at('23:30', PREV))], DAY)).toEqual({ n: 2, taken: ['ABC:long', 'ABC:short'] })
+  })
+
+  it('carriedPlans: the day’s own row wins over the earlier day’s; only multi-day plans with an earlier entry', () => {
+    const evening = runPreopen(pre({}))
+    const ups = stored(evening.upserts)
+    const earlier = parseStored(ups, DAY)
+    expect(carriedPlans(new Map(), earlier, addSessions(DAY, 1)).map(p => p.key)).toEqual([`${DAY}:scSwing:SCSW:long:1`])
+    expect(carriedPlans(new Map(), earlier, DAY)).toEqual([])
+  })
+
+  it('canon ignores key order', () => {
+    expect(canon({ a: 1, b: [{ c: 2, d: null }] })).toBe(canon({ b: [{ d: null, c: 2 }], a: 1 }))
+    expect(canon({ a: 1 })).not.toBe(canon({ a: 2 }))
+  })
+
+  it('messagesSentOn counts the day’s message rows only', () => {
+    expect(messagesSentOn([{ plan_key: 'msg:1', event: 'msg', trading_day: DAY }, { plan_key: 'msg:2', event: 'msg', trading_day: PREV }, { plan_key: 'k', event: 'setup', trading_day: DAY }], DAY)).toBe(1)
+  })
+})

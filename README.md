@@ -154,7 +154,7 @@ with its lesson citation (`lesson@mm:ss`) and the assumptions marked **A**. Rows
 open, At the open, Live, Closed today and Near misses. "Plan trade" hands the levels and the direction to the trade
 planner; the daily limit of two trades from the lessons blocks further plans.
 
-- **Built in the browser for now.** Until live tracking ships, the page builds the plan from the evening `daily_scan`
+- **Built in the browser until the day plan is deployed** (below). Without `day_plan` rows, the page builds the plan from the evening `daily_scan`
   and the `opening_bars` (through the 09:55 ET bar) that the IBKR worker already writes to `market_signals`, and says so in
   a banner. Statuses on that path are as of 10:00 ET at most. The same engine (`planEngine.ts`) is synced to
   `supabase/functions/_shared/scan` for the server.
@@ -166,6 +166,50 @@ planner; the daily limit of two trades from the lessons blocks further plans.
   with a warning. `npm run sync:shared` also writes the calendar to `worker/ibkr/nyse_calendar.json` (Node 22.18+).
 - **Settings** are stored in `account_settings.prefs.plan`; no migration is needed for this page.
 - Demo mode shows a fictional day with made-up `DEMO*` symbols and prices.
+
+### Deploy the day plan (live tracking and Telegram)
+
+The `day-plan` Edge Function runs the same engine on the worker's 5-minute `session_bars`, stores one `day_plan` row
+per symbol and day (the page then reads those instead of building the plan in the browser) and sends the Telegram
+alerts: the evening plan, setups, level updates (at most 3 per plan), the daily-limit notice and an end-of-day summary
+labelled "not your fills". Each message says it is a rule check from the course lessons, not a recommendation.
+It reads and writes Supabase only and calls only the fixed Telegram `sendMessage` URL; nothing places orders.
+
+1. **Migration.** SQL Editor → run `supabase/migrations/20261202020000_day_plan.sql` (idempotent): the `session_bars`
+   and `day_plan` kinds, `market_signals.updated_at` with its index, and the `plan_alerts` table (RLS on, no
+   policies: service role only). Run it **before** deploying `ingest`: the new `ingest` writes `updated_at`.
+2. **Functions.** Deploy `ingest` (accepts `session_bars`, never `day_plan`; stamps `updated_at`; keeps session_bars
+   5 days, heartbeat and snapshots 3, daily_scan / opening_bars / orb 10, day_plan 30), `scan-alert` (unchanged
+   behaviour, now sends through `_shared/telegram.ts`) and `day-plan` (`supabase/functions/day-plan/index.ts`, which
+   imports `run.ts`, `_shared/telegram.ts` and `_shared/scan/*`; run `npm run sync:shared` in apps/web first).
+   Secrets (names only): `INGEST_SECRET` (all three), `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (scan-alert,
+   day-plan), optional `APP_URL` (link in messages); `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided.
+3. **Worker.** Set `DAY_PLAN=1` in `worker/ibkr/.env` and restart it. Check with `python worker.py --day-plan-test`
+   (a Telegram test message through `day-plan`).
+
+Modes (`POST` with `x-ingest-secret`; errors are `{error}` with 400, 401, 405, 500 or 502):
+
+| Mode | Reply |
+|---|---|
+| `preopen` | `{ok, scanDay, nextDay, plans, symbols:[{s, every}], keep, sent}` (empty, `nextDay: null`, when the scan day is not a session) |
+| `live` | `{ok, asOf, evaluated, upserted, watch:[{s, every, score}], events:[{key, event}], sent}` (`sent` = messages) |
+| `eod` | `{ok, closed, sent}` |
+| `test` | `{ok, sent}` |
+
+`send: false` evaluates and writes rows without sending or recording alerts. Only changed `day_plan` rows are written,
+and a rerun sends nothing new: alerts are inserted into `plan_alerts` first and a message goes out only for rows that
+were new; a failed send deletes that run's rows so the next run retries.
+
+Assumptions (**A**):
+- At most 30 Telegram messages a day; once reached, the run's remaining messages are dropped and their alerts stay
+  recorded. A burst of events goes in one line per event so 40 fit one message; more are split under 4,000 characters.
+- Share counts appear only with a dollar risk unit (`riskUnit: 'usd'`), and only when exactly one `account_settings`
+  row exists; otherwise the message shows R and asks for a $ risk unit. Trades today are that user's.
+- Events more than 10 minutes behind the data clock go in one catch-up section. Status alerts (triggered, stopped,
+  target, end of day, expired) are sent only with `statusAlerts` on, for plans whose setup was sent.
+- A symbol evaluated without any plan keeps its stored row; carried multi-day plans come from the day's own stored row,
+  else from the latest earlier day's rows; earlier setup alerts are looked up 20 days back.
+- `preopen` is empty when the scan's day is not a session (e.g. 2026-12-25) or its next session has passed.
 
 ## Long-term plan
 

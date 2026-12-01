@@ -1,0 +1,300 @@
+// The day-plan function's logic (day-plan spec §2 "day-plan Edge Function"): pure, no Deno, no fetch. index.ts loads the
+// rows, calls these functions and writes what they return. The rules are the app's own engine (synced into
+// _shared/scan by `npm run sync:shared`). Every plan and message is a rule check from the course lessons, not a
+// recommendation; statuses describe what the rule's order would have done, not the user's fills. A = assumption.
+import { parseSessionRow, type SessionRow } from '../_shared/scan/intraday.ts'
+import { etDay, etInstant, nextSessionDay, sessionInfo } from '../_shared/scan/marketClock.ts'
+import {
+  alertMessages, diffEvents, eodMessages, listedPlans, preopenMessages, type MessageContext, type PlanEvent, type SentAlert,
+} from '../_shared/scan/planAlerts.ts'
+import { evaluateSession, sessionRowsFromScan, type ScanCandidate, type WatchHint } from '../_shared/scan/planEngine.ts'
+import { parsePlanSettings, strategyHorizon, takenKey } from '../_shared/scan/planRisk.ts'
+import { parseDayPlan } from '../_shared/scan/planRows.ts'
+import { isClosedStatus, type DayPlanRow, type Plan, type PlanSettings } from '../_shared/scan/planTypes.ts'
+
+export type Mode = 'preopen' | 'live' | 'eod' | 'test'
+export const MODES: readonly Mode[] = ['preopen', 'live', 'eod', 'test']
+/** session_bars read per live/eod call (spec §2), SPY added. */
+export const LIVE_SYMBOLS = 40
+/** Telegram messages a day at most (spec §2 Dedupe, A). */
+export const DAILY_MESSAGE_CAP = 30
+/** day_plan and plan_alerts rows are kept this many days (spec §2 retention). */
+export const KEEP_DAYS = 30
+export const SYMBOL = /^[A-Z][A-Z0-9.\-]{0,11}$/
+
+export interface DayPlanRequest { mode: Mode; symbols: string[] | null; send: boolean }
+
+/** The request body: `{mode, symbols?, send?}`. Symbols are upper-cased, checked and cut to LIVE_SYMBOLS; send
+ * defaults to true. */
+export function parseRequest(body: unknown): { ok: true; req: DayPlanRequest } | { ok: false; error: string } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'Expected a JSON object' }
+  const b = body as Record<string, unknown>
+  if (!MODES.includes(b.mode as Mode)) return { ok: false, error: "mode must be 'preopen', 'live', 'eod' or 'test'" }
+  if (b.send !== undefined && typeof b.send !== 'boolean') return { ok: false, error: 'send must be a boolean' }
+  let symbols: string[] | null = null
+  if (b.symbols !== undefined && b.symbols !== null) {
+    if (!Array.isArray(b.symbols) || b.symbols.length > 200) return { ok: false, error: 'symbols must be a list of up to 200 symbols' }
+    const up = b.symbols.map(s => (typeof s === 'string' ? s.trim().toUpperCase() : ''))
+    if (up.some(s => !SYMBOL.test(s))) return { ok: false, error: 'Invalid symbol' }
+    symbols = [...new Set(up)].slice(0, LIVE_SYMBOLS)
+  }
+  return { ok: true, req: { mode: b.mode as Mode, symbols, send: b.send !== false } }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Inputs as index.ts loads them
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A market_signals row (session_bars, day_plan or daily_scan). */
+export interface SignalRow { symbol: string | null; trading_day: string; payload: unknown }
+/** An account_settings row (`prefs,starting_capital,risk_per_trade_pct,user_id`). */
+export interface SettingsRow { user_id?: string | null; prefs?: unknown }
+/** A journal trade (`symbol,direction,status,opened_at,investment_horizon`). */
+export interface TradeRow { symbol?: unknown; direction?: unknown; status?: unknown; opened_at?: unknown; investment_horizon?: unknown }
+
+export interface RunContext {
+  settings: PlanSettings
+  msg: MessageContext
+  /** The single user's id when exactly one settings row exists (trades are then filtered to that user). */
+  userId: string | null
+}
+
+const toNum = (v: unknown): number | null => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null
+  if (typeof v !== 'string' || v.trim() === '') return null
+  const n = Number(v.trim())
+  return Number.isFinite(n) ? n : null
+}
+const obj = (x: unknown): Record<string, unknown> => (x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : {})
+
+/** Settings and the risk unit from account_settings, used only when exactly one row exists (spec §2; otherwise the
+ * defaults and R only). */
+export function contextFrom(rows: readonly SettingsRow[] | null, appUrl: string | null): RunContext {
+  if (!rows || rows.length !== 1) return { settings: parsePlanSettings(undefined), msg: { riskUnit: null, riskUsd: null, appUrl }, userId: null }
+  const prefs = obj(rows[0].prefs)
+  const usd = toNum(prefs.riskUsd)
+  return {
+    settings: parsePlanSettings(prefs.plan),
+    msg: { riskUnit: prefs.riskUnit === 'usd' ? 'usd' : 'pct', riskUsd: prefs.riskUnit === 'usd' && usd != null && usd > 0 ? usd : null, appUrl },
+    userId: typeof rows[0].user_id === 'string' ? rows[0].user_id : null,
+  }
+}
+
+/** ET midnight of `day` as an ISO instant (the trades query: opened_at ≥ this). */
+export const etMidnightIso = (day: string) => new Date(etInstant(day, '00:00')).toISOString()
+
+/** The journal's trades opened on the ET session `day` (OPEN or CLOSED; long-term buys not counted), as the app counts
+ * them (sessionData.tradesOpenedOn): how many, and takenKey() of each. */
+export function tradesOn(trades: readonly TradeRow[] | null, day: string): { n: number; taken: string[] } {
+  let n = 0
+  const taken: string[] = []
+  for (const t of trades ?? []) {
+    if (t.status !== 'OPEN' && t.status !== 'CLOSED') continue
+    if (t.investment_horizon === 'LONG_TERM') continue
+    const at = typeof t.opened_at === 'string' ? Date.parse(t.opened_at) : NaN
+    if (!Number.isFinite(at) || etDay(at) !== day || typeof t.symbol !== 'string') continue
+    n += 1
+    taken.push(takenKey(t.symbol, t.direction === 'SHORT' ? 'short' : 'long'))
+  }
+  return { n, taken: taken.sort() }
+}
+
+/** Stored day_plan rows parsed, by symbol (the rows of one day). */
+export function parseStored(rows: readonly SignalRow[], day: string): Map<string, DayPlanRow> {
+  const out = new Map<string, DayPlanRow>()
+  for (const r of rows) {
+    if (!r.symbol || r.trading_day !== day) continue
+    const row = parseDayPlan(r.symbol, day, r.payload)
+    if (row) out.set(row.symbol, row)
+  }
+  return out
+}
+
+/** Open multi-day plans to carry into `day` (spec §2 "open multi-day day_plan rows"): per symbol, the plans of the
+ * day's own stored row when it exists (written by an earlier run for `day`), otherwise of the latest earlier day's row.
+ * The engine keeps only multi-day plans with an earlier entry day and drops those that closed before `day`. */
+export function carriedPlans(today: ReadonlyMap<string, DayPlanRow>, earlier: ReadonlyMap<string, DayPlanRow>, day: string): Plan[] {
+  const out: Plan[] = []
+  for (const s of new Set([...earlier.keys(), ...today.keys()])) {
+    const row = today.get(s) ?? earlier.get(s)!
+    out.push(...row.plans.filter(p => p.entryDay < day && strategyHorizon(p) === 'multi'))
+  }
+  return out
+}
+
+/** Keys sorted at every level, undefined dropped: equal payloads give equal text whatever order jsonb returns. */
+export function canon(x: unknown): string {
+  if (x === undefined) return 'null'
+  if (x === null || typeof x !== 'object') return JSON.stringify(x)
+  if (Array.isArray(x)) return `[${x.map(v => (v === undefined ? 'null' : canon(v))).join(',')}]`
+  const o = x as Record<string, unknown>
+  return `{${Object.keys(o).filter(k => o[k] !== undefined).sort().map(k => `${JSON.stringify(k)}:${canon(o[k])}`).join(',')}}`
+}
+
+export interface Upsert { kind: 'day_plan'; trading_day: string; symbol: string; payload: DayPlanRow }
+
+/** The rows that differ from what is stored (spec: only changed day_plan rows are upserted). */
+export function changedRows(next: readonly DayPlanRow[], stored: readonly SignalRow[], day: string): Upsert[] {
+  const before = new Map(stored.filter(r => r.symbol && r.trading_day === day).map(r => [r.symbol!, canon(r.payload)]))
+  return next.filter(r => before.get(r.symbol) !== canon(r)).map(r => ({ kind: 'day_plan', trading_day: day, symbol: r.symbol, payload: r }))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Modes
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A plan_alerts row to insert before sending. */
+export interface AlertRow { plan_key: string; event: string; trading_day: string }
+
+export interface RunResult {
+  day: string | null
+  upserts: Upsert[]
+  /** New events (setup, update, limit, status), not yet deduped against concurrent runs. */
+  events: PlanEvent[]
+  /** Rows to insert for this run besides the events (preopen's evening message and its setups, eod's summary). */
+  extraAlerts: AlertRow[]
+  /** Messages that do not depend on which events survive the dedupe (evening plan, eod summary). Sent only when the
+   * first extraAlert row is new. */
+  fixedMessages: string[]
+  /** Reply fields (index.ts adds `sent`, `events` after the dedupe). */
+  reply: Record<string, unknown>
+  watch: WatchHint[]
+  /** How messages show sizes and the app link (from the settings row). */
+  msg: MessageContext
+}
+
+const EMPTY = (reply: Record<string, unknown>, msg: MessageContext): RunResult => ({ day: null, upserts: [], events: [], extraAlerts: [], fixedMessages: [], reply, watch: [], msg })
+
+export interface PreopenInput {
+  now: number
+  /** Trading day of the newest daily_scan (null without one). */
+  scanDay: string | null
+  scan: readonly SignalRow[]
+  /** day_plan rows of the next session (from an earlier preopen run) and of the latest day before it. */
+  nextStored: readonly SignalRow[]
+  earlierStored: readonly SignalRow[]
+  earlierDay: string | null
+  sent: readonly SentAlert[]
+  ctx: RunContext
+}
+
+/** Scan candidates from daily_scan rows ({sources, bars, name?}). */
+export function scanCandidates(rows: readonly SignalRow[], day: string): ScanCandidate[] {
+  const out: ScanCandidate[] = []
+  for (const r of rows) {
+    const p = obj(r.payload)
+    if (!r.symbol || r.trading_day !== day || !Array.isArray(p.bars)) continue
+    out.push({ symbol: r.symbol, name: typeof p.name === 'string' ? p.name : null, sources: Array.isArray(p.sources) ? p.sources.filter((s): s is string => typeof s === 'string') : [], bars: p.bars })
+  }
+  return out
+}
+
+/** preopen: the evening plan for the session after the scan. Empty when the scan's day is not a session (holiday,
+ * weekend) or when its next session has already passed. Reply: {ok, scanDay, nextDay, plans, symbols:[{s,every}],
+ * keep}; index.ts adds `sent`. */
+export function runPreopen(i: PreopenInput): RunResult {
+  const today = etDay(i.now)
+  const empty = (reason: string) => EMPTY({ ok: true, scanDay: i.scanDay, nextDay: null, plans: 0, symbols: [], keep: [], reason }, i.ctx.msg)
+  if (!i.scanDay) return empty('no daily scan')
+  if (!sessionInfo(i.scanDay).open) return empty('the scan day is not a session')
+  const nextDay = nextSessionDay(i.scanDay)
+  if (nextDay < today) return empty('the scan is older than the last session')
+  const rows = sessionRowsFromScan(scanCandidates(i.scan, i.scanDay), null, nextDay)
+  const carried = carriedPlans(parseStored(i.nextStored, nextDay), i.earlierDay ? parseStored(i.earlierStored, i.earlierDay) : new Map(), nextDay)
+  const res = evaluateSession({ day: nextDay, now: i.now, rows, carried, settings: i.ctx.settings, tradesToday: 0 })
+  const listed = listedPlans(res.rows)
+  // The worker polls these symbols the next session: open plans first (5 for SCR/SCM, else 10), A: at most 14 kept by
+  // the worker (PLAN_CAP), so order matters.
+  const symbols: { s: string; every: 5 | 10 }[] = []
+  for (const { p } of listed) if (!symbols.some(x => x.s === p.symbol)) symbols.push({ s: p.symbol, every: p.strategy === 'scm' || p.strategy === 'scr' ? 5 : 10 })
+  const keep = [...new Set(res.plans.filter(p => strategyHorizon(p) === 'multi' && !isClosedStatus(p.status) && p.status !== 'near').map(p => p.symbol))].sort()
+  // The evening message is the setup of each order it lists: live runs do not alert them again.
+  const setups: AlertRow[] = listed.filter(({ p }) => (p.status === 'waiting' || p.status === 'triggered') && p.quality != null && p.stop != null)
+    .map(({ p }) => ({ plan_key: p.key, event: 'setup', trading_day: nextDay }))
+  return {
+    day: nextDay,
+    upserts: changedRows(res.rows, i.nextStored, nextDay),
+    events: [],
+    extraAlerts: [{ plan_key: `preopen:${nextDay}`, event: 'plan', trading_day: nextDay }, ...setups],
+    fixedMessages: preopenMessages(res.rows, { scanDay: i.scanDay, nextDay, ctx: i.ctx.msg }),
+    reply: { ok: true, scanDay: i.scanDay, nextDay, plans: listed.length, symbols, keep },
+    watch: [],
+    msg: i.ctx.msg,
+  }
+}
+
+export interface LiveInput {
+  mode: 'live' | 'eod'
+  now: number
+  /** session_bars rows of today (the requested symbols and SPY). */
+  bars: readonly SignalRow[]
+  /** The requested symbols (null: every row in `bars`). */
+  symbols: readonly string[] | null
+  /** Today's stored day_plan rows, and the latest earlier day's. */
+  todayStored: readonly SignalRow[]
+  earlierStored: readonly SignalRow[]
+  earlierDay: string | null
+  sent: readonly SentAlert[]
+  trades: readonly TradeRow[] | null
+  ctx: RunContext
+}
+
+/** live / eod: evaluate today's session bars, upsert the changed rows of the evaluated symbols, and the events.
+ * live reply: {ok, asOf, evaluated, upserted, watch}; eod reply: {ok, closed}; index.ts adds `events` and `sent`.
+ * A symbol evaluated without any plan keeps its stored row (A: a row with daily-only context missing would otherwise
+ * erase the evening plan). */
+export function runLive(i: LiveInput): RunResult {
+  const day = etDay(i.now)
+  const eod = i.mode === 'eod'
+  if (!sessionInfo(day).open) {
+    return EMPTY(eod ? { ok: true, closed: 0, reason: 'no session today' } : { ok: true, asOf: null, evaluated: 0, upserted: 0, watch: [], reason: 'no session today' }, i.ctx.msg)
+  }
+  const want = i.symbols ? new Set(i.symbols) : null
+  let spy: SessionRow | null = null
+  const rows: SessionRow[] = []
+  for (const r of i.bars) {
+    if (!r.symbol || r.trading_day !== day) continue
+    const row = parseSessionRow(r.symbol, day, r.payload)
+    if (!row) continue
+    if (row.symbol === 'SPY') spy = row
+    if (!want || want.has(row.symbol) || row.symbol === 'SPY') rows.push(row)
+  }
+  const todayRows = parseStored(i.todayStored, day)
+  const carried = carriedPlans(todayRows, i.earlierDay ? parseStored(i.earlierStored, i.earlierDay) : new Map(), day)
+  const trades = tradesOn(i.trades, day)
+  const res = evaluateSession({ day, now: i.now, rows, spy, carried, settings: i.ctx.settings, tradesToday: trades.n, takenToday: trades.taken, final: eod })
+  const evaluated = new Set(rows.map(r => r.symbol))
+  const next = res.rows.filter(r => evaluated.has(r.symbol))
+  const prev = next.map(r => todayRows.get(r.symbol)).filter((r): r is DayPlanRow => r != null)
+  const events = diffEvents(prev, next, { day, now: i.now, settings: i.ctx.settings, sent: i.sent })
+  const upserts = changedRows(next, i.todayStored, day)
+  if (eod) {
+    // The summary covers every row of the day: the fresh ones and the stored rows of symbols not evaluated now.
+    const all = [...next, ...[...todayRows.values()].filter(r => !evaluated.has(r.symbol))]
+    const closed = all.flatMap(r => r.plans).filter(p => p.status === 'stopped' || p.status === 'target' || p.status === 'eod' || p.status === 'expired').length
+    return {
+      day, upserts, events, extraAlerts: [{ plan_key: `eod:${day}`, event: 'summary', trading_day: day }],
+      fixedMessages: eodMessages(all, day, i.ctx.msg), reply: { ok: true, closed }, watch: res.watch, msg: i.ctx.msg,
+    }
+  }
+  return {
+    day, upserts, events, extraAlerts: [], fixedMessages: [],
+    reply: { ok: true, asOf: res.asOf, evaluated: rows.length, upserted: upserts.length, watch: res.watch }, watch: res.watch, msg: i.ctx.msg,
+  }
+}
+
+/** Messages for the events that survived the dedupe. */
+export const eventMessages = (events: readonly PlanEvent[], day: string, msg: MessageContext) => alertMessages(events, day, msg)
+
+/** A stored plan_alerts row. */
+export interface StoredAlert extends SentAlert { trading_day: string }
+/** plan_alerts rows are read back this many days, so carried multi-day plans keep their earlier setup alert (A). */
+export const SENT_LOOKBACK_DAYS = 20
+
+/** Messages already sent on `day` (the cap): plan_alerts rows with event 'msg'. */
+export const messagesSentOn = (sent: readonly StoredAlert[], day: string) => sent.filter(a => a.event === 'msg' && a.trading_day === day).length
+
+/** The calendar day `n` days before `day` ('YYYY-MM-DD'): the pruning cutoff and the plan_alerts lookback. */
+export function daysBefore(day: string, n: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10)
+}

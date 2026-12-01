@@ -116,6 +116,24 @@ reply) and `worker.log`.
 the schedule, the `DAY_PLAN=0` default, the gainers/losers filter, ORB, and a check that no source file calls an order
 function.
 
+## Deploy the day plan
+
+`DAY_PLAN=1` needs the database and the functions first (details in the root README, "Deploy the day plan"):
+
+1. Supabase SQL Editor → run `supabase/migrations/20261202020000_day_plan.sql` (before deploying `ingest`).
+2. `npm run sync:shared` in apps/web, then deploy the Edge Functions `ingest`, `scan-alert` and `day-plan`.
+   Secrets (names only): `INGEST_SECRET`; `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (scan-alert, day-plan);
+   optional `APP_URL`. `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` come with Supabase.
+3. Set `DAY_PLAN=1` in `.env` and restart the worker (`./run-local.sh`, or `docker compose up -d`).
+4. Test: `python worker.py --day-plan-test` should print "day-plan test: sent" and a test message arrives in Telegram.
+   The worker log shows `day-plan live: {"ok":true,…}` after each 5-minute cycle and `day-plan preopen` after the
+   after-close scan.
+
+The worker reads `nextDay`, `symbols` (`every` 5 or 10) and `keep` from the `preopen` reply (saved to
+`.next_symbols.json`) and `watch` (`every` 0, 5 or 10) from the `live` reply. If `day-plan` fails, `preopen` falls back to
+the scan-alert "close" message and the cycle keeps the plan symbols and SPY. Assumed (A): at most 30 Telegram messages
+a day; share counts only with a dollar risk unit in the app's settings.
+
 ## Telegram alerts
 
 After the after-close scan (16:30 ET) and once the first 30 minutes of the session are complete (≈10:16 ET with
