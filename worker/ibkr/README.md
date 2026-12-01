@@ -72,10 +72,10 @@ half days (13:00 close) the jobs tied to the close move with it.
 | 9:36–10:30, every 3 min | 16:36 | ORB (`ORB=1` only) | same |
 | every 5 min (boundary + 20 s) after the gap job, to 16:15 | 16:55–23:15 | **cycle** (`DAY_PLAN=1`): 5-min bars of the symbols in focus → `session_bars` → `day-plan live` → heartbeat | to 13:15 |
 | 9:45–15:30, every 10 min | 16:45–22:30 | **discovery** (`DAY_PLAN=1`): gainers/losers scan, ±8% movers join the focus for an hour | to 12:30 |
-| 9:50–16:05, every 10 min | 16:50–23:05 | hot-stocks snapshot | to 13:05 |
-| from 10:01, every 5 min until 11:30, once the 9:55 bar is complete (≈10:16) | ≈17:16 | `opening_bars` → scan-alert "open" | same |
-| 16:20:20 | 23:20 | **final sweep** (`DAY_PLAN=1`) → `day-plan eod` | 13:20:20 |
-| 16:30 (retries every 10 min until 20:00) | 23:30 | after-close scan → `daily_scan` → scan-alert "close" (with `DAY_PLAN=1`: `day-plan preopen`, falling back to "close") | 13:30 |
+| 9:50–16:05, every 10 min | 16:50–23:05 | hot-stocks snapshot (requests never wait; with `DAY_PLAN=1` bars the cycle fetched in the last 10 minutes are reused; it and discovery skip one run while the opening bars are due) | to 13:05 |
+| from 10:01, every 5 min until 11:30, once the 9:55 bar is complete (≈10:16) | ≈17:16 | `opening_bars` → scan-alert "open". Symbols without a request slot are fetched on the next try; "open" waits for them until the last try | same |
+| 16:20:20 (missing symbols retried every 5 min, up to 2 h) | 23:20 | **final sweep** (`DAY_PLAN=1`) → `day-plan eod` | 13:20:20 |
+| 16:30 (retries every 10 min until 20:00; missing symbols are fetched again first) | 23:30 | after-close scan → `daily_scan` → scan-alert "close" (with `DAY_PLAN=1`: `day-plan preopen`, falling back to "close" only when that call fails) | 13:30 |
 
 The **focus** is the list the cycle polls: the plan symbols from the last `preopen` reply (or, without one, QQQ, SPY,
 IWM, `DAILY_EXTRA` and the recent big movers; at most 14), SPY, the gap candidates, `day-plan`'s watch hints
@@ -85,12 +85,18 @@ renewed; if `day-plan` cannot be reached the worker keeps the plan symbols and S
 **Request budget** (`pacer.py`): at most `HIST_CAP_10M` historical requests in any 10 minutes, no identical request
 within 15 s, at most 5 per contract in 2 s. Priorities: the gap job and final sweep wait up to 60 s for a slot, plan
 symbols up to 30 s, candidates never wait (they move to the next cycle) and discovery pauses after a pacing error.
-The after-close scan and the opening bars (~90 symbols) let each request wait, so they can span two 10-minute windows.
+Requests that wait stand in one line, by priority and then arrival, so a batch is served in its own order and later
+requests cannot take the slots it waits for. The opening bars (P1) let each request wait 15 minutes; the after-close
+scan lets each wait 35 minutes (four windows, ~200 symbols) and fetches the index ETFs, `KEEP` and `WATCH` first.
+A symbol that still gets no slot is logged and fetched on the job's next try.
 
 **After-close scan symbols:** the four TWS scanners from $1 (TOP_PERC_GAIN, HOT_BY_VOLUME, MOST_ACTIVE,
 TOP_OPEN_PERC_GAIN), the lesson-3 gainers and losers (price > $10, volume > 500K, kept when the day moved at least 7%:
 `TOP_PERC_GAIN_10`, `TOP_PERC_LOSE`), QQQ, SPY and IWM (`INDEX`), `DAILY_EXTRA` (`WATCH`), big movers of the last 5
-days (`RECENT_MOVER`) and the day plan's open multi-day plans (`KEEP`).
+days (`RECENT_MOVER`, at most 30 not already in the scan, newest first) and the day plan's open multi-day plans (`KEEP`).
+
+**Reconnects:** while TWS is unreachable the worker tries again after 30 s, then twice as long each time, up to every
+5 minutes, and logs the first failure of a streak (or a new error) only.
 
 ## NYSE calendar
 

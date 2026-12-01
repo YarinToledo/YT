@@ -7,13 +7,17 @@ The schedule follows the NYSE calendar (nyse.py, nyse_calendar.json): no jobs on
 Always:
   - every 15 minutes, any day: a heartbeat (v2: phase, data lag, stale flag, request budget, focus, recent errors).
   - 09:50–16:05, every 10 minutes: a "hot stocks" snapshot from IBKR's scanners (plus today's ORB signals if ORB=1).
+    It waits (at most one extra interval) while the opening bars are due, so their requests go first.
   - from 10:01 (retrying every 5 minutes until 11:30), once the 09:55 bar is complete (IBKR data without a real-time
     API subscription is about 15 minutes late, so ≈10:16): the first 30 minutes (six 5-minute bars) of the last
-    after-close scan's symbols ("opening_bars"), then the `scan-alert` "open" Telegram message.
+    after-close scan's symbols ("opening_bars"), then the `scan-alert` "open" Telegram message. Symbols that got no
+    request slot are fetched on the next try; the message waits for them (until the last try before 11:30).
   - 16:30 (moved from 16:15 for the delay): the after-close scan. The TWS scanners from $1, the lesson-3 gainers and
-    losers (price > $10, volume > 500K, |change| ≥ 7%), QQQ/SPY/IWM, DAILY_EXTRA, recent big movers and the day plan's
-    `keep` symbols, each with a year of daily bars ("daily_scan"), then the "close" Telegram message.
+    losers (price > $10, volume > 500K, |change| ≥ 7%), QQQ/SPY/IWM, DAILY_EXTRA, recent big movers (at most
+    MOVERS_CAP new ones) and the day plan's `keep` symbols, each with a year of daily bars ("daily_scan"), then the
+    "close" Telegram message. The index ETFs go first; symbols without a request slot are fetched on the next try.
     `python worker.py --daily-scan` runs that step once and exits.
+  - while TWS is unreachable: a reconnect 30 s after the first failure, then less often (up to every 5 minutes).
 ORB=1 (default 0): the Opening Range Breakout at 09:36 (orb.py). It is not a course strategy.
 DAY_PLAN=1 (default 0, until the `day-plan` function and its migration are deployed):
   - 09:35:20 gap job: gap scanners, then every 60 s until the 09:30 bar is complete (≈09:50 with delayed data; gives up
@@ -21,9 +25,11 @@ DAY_PLAN=1 (default 0, until the `day-plan` function and its migration are deplo
   - every 5 minutes (boundary + 20 s) to 16:15: 5-minute bars of the symbols in focus (plan symbols, SPY, gap
     candidates, day-plan's watch hints, discovered movers) → "session_bars" → `day-plan live`, then a heartbeat.
   - every 10 minutes 09:45–15:30: discovery with the gainers/losers scan; movers of ±8% join the focus (Spring).
-  - 16:20:20 final sweep → `day-plan eod`; after the 16:30 scan `day-plan preopen` replaces the "close" message
-    (which stays the fallback) and its reply (next-session symbols, `keep`) is saved to .next_symbols.json.
-Every historical request goes through the pacer (pacer.py: HIST_CAP_10M requests per 10 minutes).
+  - 16:20:20 final sweep → `day-plan eod` (symbols without a request slot are fetched again every 5 minutes first);
+    after the 16:30 scan `day-plan preopen` replaces the "close" message (which is sent only when the preopen call
+    fails) and its reply (next-session symbols, `keep`) is saved to .next_symbols.json.
+Every historical request goes through the pacer (pacer.py: HIST_CAP_10M requests per 10 minutes; requests that wait
+are served by priority, then in arrival order).
 `python worker.py --alert-test` sends a Telegram test message; `--day-plan-test` asks day-plan for one (DAY_PLAN=1).
 """
 from __future__ import annotations
@@ -40,7 +46,7 @@ import urllib.request
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
-from typing import Awaitable, Callable, Mapping
+from typing import Awaitable, Callable, Iterable, Mapping
 from zoneinfo import ZoneInfo
 
 import certifi
@@ -120,12 +126,21 @@ HIST_TIMEOUT = 60     # seconds for one historical request (ib_async cancels it 
 SCAN_TIMEOUT = 45     # seconds for one TWS scanner answer
 JOB_TIMEOUT = 8 * 60  # seconds for one job, so one stuck request cannot stop it for good
 LONG_JOB_TIMEOUT = 40 * 60  # the after-close scan and the opening bars: ~90 symbols take two pacer windows (A)
-BATCH_WAIT = 15 * 60  # those batch jobs let each request wait this long for a pacer slot
+BATCH_WAIT = 15 * 60  # the opening bars and ORB let each request wait this long for a pacer slot
+SCAN_WAIT = 35 * 60   # the after-close scan's requests wait up to this long: four windows of 54, inside LONG_JOB_TIMEOUT
 TICK_S = 5
+RECONNECT_FIRST_S = 30   # TWS unreachable: the next attempt after 30 s, then twice as long each time …
+RECONNECT_MAX_S = 300    # … up to every 5 minutes
+HOT_EVERY = timedelta(minutes=10)
+OPENING_END = time(10, 0)  # the opening bars are 09:30–09:55: complete once the data clock passes 10:00
 DAILY_CANDIDATES = int(os.environ.get("DAILY_CANDIDATES", "40"))
 # Always included in the daily scan: the index ETFs (Bollinger lesson) plus any symbols you list.
 DAILY_EXTRA = [s.strip().upper() for s in os.environ.get("DAILY_EXTRA", "").split(",") if s.strip()]
 DAILY_ALWAYS = ["QQQ", "SPY", "IWM"]
+# The after-close scan fetches these sources first, so a pool larger than the request budget loses recent movers
+# rather than the index ETFs or the day plan's open plans.
+FETCH_FIRST = ("INDEX", "KEEP", "WATCH")
+MOVERS_CAP = 30  # recent big movers added to the after-close scan (newest first) beyond the symbols already in it (A)
 MOVERS_FILE = os.path.join(HERE, ".daily_movers.json")
 # Symbols of the last after-close scan: their first 30 minutes are fetched the next session.
 DAILY_SYMBOLS_FILE = os.path.join(HERE, ".daily_symbols.json")
@@ -145,7 +160,11 @@ DISCOVERY_MAX = 3     # new names checked per discovery run
 PIN_TTL = timedelta(hours=24)       # plan symbols and SPY: the whole day
 ENGINE_TTL = timedelta(minutes=30)  # day-plan watch hints and gap candidates lapse unless renewed (A)
 MOVER_TTL = timedelta(minutes=60)   # discovered movers lapse unless the scanner or day-plan renews them (A)
-RECHECK = timedelta(minutes=60)     # a discovered name that failed the filter is checked again after this (A)
+RECHECK = timedelta(minutes=60)     # a discovered name is checked again after this, unless it became a mover (A)
+HOT_HELD_AGE = timedelta(minutes=10)  # hot snapshot: bars the cycle fetched this recently need no new request
+FINAL_WINDOW = timedelta(hours=2)   # the final sweep retries until close + 20 min + this
+LIVE_SYMBOLS = 40                   # day-plan reads session_bars for up to 40 symbols (spec §2)
+SOURCE_RANK = {"plan": 2, "gap": 3, "mover": 4, "engine": 5}  # after SPY (0) and the plan symbols (1)
 DAY_PLAN_KINDS = frozenset({"session_bars", "day_plan"})
 SYMBOL = re.compile(r"^[A-Z][A-Z0-9.\-]{0,11}$")
 
@@ -232,7 +251,7 @@ async def day_plan(mode: str, symbols: list[str] | None = None, send: bool | Non
         return None
     body: dict = {"mode": mode, "send": CFG.alerts if send is None else send}
     if symbols:
-        body["symbols"] = symbols[:40]
+        body["symbols"] = symbols[:LIVE_SYMBOLS]  # callers rank them (ranked()), so the cut keeps the important ones
     try:
         out = await asyncio.to_thread(_post, None, "day-plan", body)
         reply = json.loads(out)
@@ -296,7 +315,9 @@ async def scan(ib: IB, spec: ScanSpec) -> list[Stock]:
     return out
 
 
-async def scan_many(ib: IB, scans: list[ScanSpec], limit: int) -> list[tuple[Stock, list[str]]]:
+async def scan_many(ib: IB, scans: list[ScanSpec], limit: int,
+                    failed: list[str] | None = None) -> list[tuple[Stock, list[str]]]:
+    """Symbols from several scanners (sources merged). The labels of scanners that failed go into `failed`."""
     seen: dict[str, tuple[Stock, list[str]]] = {}
     for spec in scans:
         try:
@@ -306,6 +327,8 @@ async def scan_many(ib: IB, scans: list[ScanSpec], limit: int) -> list[tuple[Sto
                     srcs.append(spec.label)
         except Exception as e:
             log.warning("scanner %s failed: %s", spec.label, e)
+            if failed is not None:
+                failed.append(spec.label)
     # Symbols that show up in several scanners first.
     return sorted(seen.values(), key=lambda x: -len(x[1]))[:limit]
 
@@ -495,6 +518,20 @@ def plan_symbols(today: date) -> list[tuple[str, int]]:
 
 
 @dataclass
+class DailyScan:
+    """One after-close scan, kept across its retries: the symbols and their sources, the fetch order, and the daily
+    bars fetched so far."""
+    pool: dict[str, tuple[Stock, list[str]]]
+    order: list[str]
+    bars: dict[str, list[list]] = field(default_factory=dict)  # symbols with enough daily bars (25)
+    answered: set[str] = field(default_factory=set)            # symbols fetched, with or without enough bars
+
+    def missing(self) -> list[str]:
+        """Symbols still to fetch: no request slot yet, or an index ETF without bars (the scan needs all three)."""
+        return [s for s in self.order if s not in self.answered or (s in DAILY_ALWAYS and s not in self.bars)]
+
+
+@dataclass
 class Day:
     """What the worker keeps for one ET day (a new one at midnight ET)."""
     day: date
@@ -517,7 +554,12 @@ class Day:
     sources: dict[str, list[str]] = field(default_factory=dict)
     held: dict[str, tuple[list[Bar], datetime]] = field(default_factory=dict)  # today's 5m bars, fetch time (naive ET)
     gap: list[str] | None = None                                 # gap candidates once scanned
-    rejected: dict[str, datetime] = field(default_factory=dict)  # discovered names that failed the filter
+    checked: dict[str, datetime] = field(default_factory=dict)   # discovered names and when they were checked
+    final_got: set[str] = field(default_factory=set)             # symbols the final sweep has fetched
+    # opening bars and the after-close scan, kept across their retries
+    opening_rows: dict[str, dict | None] = field(default_factory=dict)  # symbol → row (None: fetched, no bars yet)
+    opening_pushed: set[str] = field(default_factory=set)
+    scan: DailyScan | None = None
 
 
 CURRENT: dict[str, Day] = {}
@@ -622,18 +664,45 @@ async def run_orb(ib: IB, today: date) -> list[dict]:
     return rows
 
 
+def hot_item(today_bars: list[Bar], prev_close: float | None) -> dict:
+    """A hot-snapshot item's numbers from the day's bars so far (the forming bar included)."""
+    last = today_bars[-1].close
+    return {
+        "last": round(last, 4), "change_pct": None if not prev_close else round((last / prev_close - 1) * 100, 2),
+        "high": round(max(b.high for b in today_bars), 4), "low": round(min(b.low for b in today_bars), 4),
+        "volume": int(sum(b.volume for b in today_bars)),
+    }
+
+
+def held_item(d: Day, sym: str, now: datetime) -> dict | None:
+    """DAY_PLAN=1: the item from bars the cycle fetched in the last HOT_HELD_AGE, when the previous close is known."""
+    held, pc = d.held.get(sym), d.prev_close.get(sym)
+    if held is None or pc is None or not held[0] or now - held[1] > HOT_HELD_AGE:
+        return None
+    return hot_item(held[0], pc[0])
+
+
 async def run_hot(ib: IB, d: Day) -> list[dict]:
-    """Snapshot of IBKR's hot stocks plus intraday status of today's ORB signals."""
+    """Snapshot of IBKR's hot stocks plus intraday status of today's ORB signals. Its requests are P2: they never wait
+    and leave the request slots to the opening bars and the cycle; a name without a slot is left out this time."""
     today = d.day
-    prio = P2 if CFG.day_plan else P1  # with the day plan the cycle comes first; a full window skips names here
     out: list[dict] = []
+    deferred: list[str] = []
+    reused = 0
 
     hot = await scan_many(ib, specs(["TOP_PERC_GAIN", "HOT_BY_VOLUME"], 25), HOT_ROWS)
+    now = now_et()
 
     async def snap(c: Stock, sources: list[str]):
+        nonlocal reused
         try:
-            got = await hist(ib, c, "2 D", "5 mins", prio)
+            item = held_item(d, c.symbol, now)
+            if item is not None:
+                reused += 1
+                return {"symbol": c.symbol, "sources": sources, **item}
+            got = await hist(ib, c, "2 D", "5 mins", P2)
             if got is None:
+                deferred.append(c.symbol)
                 return None
             bars, at = got
             today_bars = todays(bars, today)
@@ -641,21 +710,16 @@ async def run_hot(ib: IB, d: Day) -> list[dict]:
             if not today_bars:
                 return None
             d.clock.observe(split_forming(today_bars, at.replace(tzinfo=None))[0], at.replace(tzinfo=None))
-            last = today_bars[-1].close
-            prev_close = prev[-1].close if prev else None
-            return {
-                "symbol": c.symbol, "sources": sources, "last": round(last, 4),
-                "change_pct": None if not prev_close else round((last / prev_close - 1) * 100, 2),
-                "high": round(max(b.high for b in today_bars), 4), "low": round(min(b.low for b in today_bars), 4),
-                "volume": int(sum(b.volume for b in today_bars)),
-            }
+            return {"symbol": c.symbol, "sources": sources, **hot_item(today_bars, prev[-1].close if prev else None)}
         except Exception as e:
             log.warning("hot %s: %s", c.symbol, e)
             return None
 
     items = [x for x in await asyncio.gather(*(snap(c, s) for c, s in hot)) if x]
     items.sort(key=lambda x: x["change_pct"] or 0, reverse=True)
-    log.info("hot snapshot: %d scanner candidates, %d with intraday data", len(hot), len(items))
+    log.info("hot snapshot: %d scanner candidates, %d with intraday data%s%s", len(hot), len(items),
+             f" ({reused} from bars already held)" if reused else "",
+             f"; {len(deferred)} without a request slot, left out this time" if deferred else "")
     out.append({"kind": "hot_snapshot", "trading_day": today.isoformat(), "symbol": None,
                 "payload": {"items": items, "at": wall_et().isoformat()}})
 
@@ -663,7 +727,7 @@ async def run_hot(ib: IB, d: Day) -> list[dict]:
     async def follow(row: dict):
         p = row["payload"]
         try:
-            bars = await bars_5m(ib, stock(row["symbol"]), "1 D", prio)
+            bars = await bars_5m(ib, stock(row["symbol"]), "1 D", P2)
             after_first = [b for b in bars if b.time.date() == today and b.time.time() >= time(9, 35)]
             p.update(track(p["entry"], p["stop"], after_first))
             p["updated"] = wall_et().isoformat()
@@ -677,11 +741,15 @@ async def run_hot(ib: IB, d: Day) -> list[dict]:
 
 
 async def spy_probe(ib: IB, d: Day, prio: int) -> Fetched | None:
-    """SPY's 5-minute bars today: one request tells how far the (delayed) data clock is, for every symbol."""
+    """SPY's 5-minute bars today: one request tells how far the (delayed) data clock is, for every symbol. The bars are
+    kept with the held bars, so the opening bars reuse them instead of asking for SPY again."""
     got = await hist(ib, stock("SPY"), "1 D", "5 mins", prio)
     if got is not None:
         naive = got[1].replace(tzinfo=None)
-        d.clock.observe(split_forming(todays(got[0], d.day), naive)[0], naive)
+        today_bars = todays(got[0], d.day)
+        d.clock.observe(split_forming(today_bars, naive)[0], naive)
+        if d.held.get("SPY", ([], datetime.min))[1] <= naive:
+            d.held["SPY"] = (today_bars, naive)
     return got
 
 
@@ -697,71 +765,121 @@ def data_past(got: tuple[list[Bar], datetime] | None, today: date, t: time) -> b
 
 async def opening_ready(ib: IB, d: Day) -> bool:
     """IBKR bars on an account without real-time API data arrive about 15 minutes late: at 10:01 only the bars up to
-    ~09:45 exist. Check SPY (one request, or the bars the cycle holds) until its 09:55 bar is complete."""
-    if data_past(d.held.get("SPY"), d.day, time(10, 0)):
+    ~09:45 exist. Check SPY (one request, or the bars already held) until its 09:55 bar is complete."""
+    if data_past(d.held.get("SPY"), d.day, OPENING_END):
         return True
-    return data_past(await spy_probe(ib, d, P1), d.day, time(10, 0))
+    return data_past(await spy_probe(ib, d, P1), d.day, OPENING_END)
 
 
-async def run_opening(ib: IB, d: Day) -> list[dict]:
-    """After 10:00 ET: today's first six 5-minute bars (the first 30 minutes) for the last after-close scan's
-    symbols. The app and the alert build the first 5- and 30-minute candles from them."""
+def opening_symbols(d: Day) -> list[str]:
+    """The last after-close scan's symbols in fetch order: SPY (its probe bars are reused), the symbols the day plan
+    watches (plan symbols first), then the rest in scan order."""
+    syms = load_daily_symbols(d.day)
+    first = ranked(d, (set(d.focus.hints) | {"SPY"}) & set(syms))
+    return list(dict.fromkeys(first + syms))
+
+
+def opening_row(today: date, sym: str, bars: list[Bar]) -> dict | None:
+    """The opening_bars row (the 09:30–09:55 bars), or None when there are none yet."""
+    first = [b for b in bars if b.time.date() == today and time(9, 30) <= b.time.time() < OPENING_END]
+    if not first:
+        return None
+    return {"kind": "opening_bars", "trading_day": today.isoformat(), "symbol": sym,
+            "payload": {"bars": [[b.time.strftime("%H:%M"), b.open, b.high, b.low, b.close, int(b.volume)] for b in first],
+                        "at": wall_et().isoformat()}}
+
+
+async def run_opening(ib: IB, d: Day, symbols: list[str]) -> list[str]:
+    """After 10:00 ET: today's first six 5-minute bars (the first 30 minutes) into d.opening_rows, for the symbols
+    without a row yet. Bars already held serve when their 09:55 bar is complete; the rest is one P1 request each, in
+    order, ahead of hot and discovery. With DAY_PLAN=1 the fetched bars of focus symbols also become session_bars
+    rows, so the cycle need not ask for them again. Returns the symbols that got no request slot."""
     today = d.day
-    symbols = load_daily_symbols(today)
-    if not symbols:
-        log.info("opening bars: no after-close scan from an earlier session")
-        return []
-    if not await opening_ready(ib, d):
-        log.info("opening bars: the 09:55 bar is not complete yet (delayed data); retrying in 5 minutes")
-        return []
-    prio = P2 if CFG.day_plan else P1
+    fresh: dict[str, Fetched] = {}
+    deferred: list[str] = []
 
-    async def one(sym: str):
+    async def one(sym: str) -> None:
         try:
             held = d.held.get(sym)
-            bars = held[0] if data_past(held, today, time(10, 0)) else await bars_5m(ib, stock(sym), "1 D", prio, BATCH_WAIT)
-            bars = [b for b in bars if b.time.date() == today and time(9, 30) <= b.time.time() < time(10, 0)]
-            if not bars:
-                return None
-            return {"kind": "opening_bars", "trading_day": today.isoformat(), "symbol": sym,
-                    "payload": {"bars": [[b.time.strftime("%H:%M"), b.open, b.high, b.low, b.close, int(b.volume)] for b in bars],
-                                "at": wall_et().isoformat()}}
+            if data_past(held, today, OPENING_END):
+                d.opening_rows[sym] = opening_row(today, sym, held[0])
+                return
+            got = await hist(ib, stock(sym), "1 D", "5 mins", P1, BATCH_WAIT)
+            if got is None:
+                deferred.append(sym)
+                return
+            fresh[sym] = got
+            d.opening_rows[sym] = opening_row(today, sym, got[0])
         except Exception as e:
             log.warning("opening %s: %s", sym, e)
-            return None
+            d.opening_rows[sym] = None
 
-    rows = [x for x in await asyncio.gather(*(one(s) for s in symbols)) if x]
-    log.info("opening bars: %d of %d symbols", len(rows), len(symbols))
-    return rows
+    await asyncio.gather(*(one(s) for s in symbols if d.opening_rows.get(s) is None))
+    focus = {s: g for s, g in fresh.items() if s in d.focus.hints}
+    if CFG.day_plan and focus:
+        await push(rows_from(d, focus), chunk=10)
+    return [s for s in symbols if s in deferred]
 
 
-async def run_daily_scan(ib: IB, today: date, keep: list[str] | None = None) -> list[dict]:
-    """After the close: TWS scanners (stocks from $1), the lesson-3 gainers and losers, the index ETFs, your extra
-    symbols, recent big movers and the day plan's `keep` symbols, each with a year of daily bars. One row per symbol;
-    the app's strategy scanner evaluates them."""
+def fetch_rank(sources: list[str]) -> int:
+    """Fetch order of an after-close scan symbol: INDEX, KEEP, WATCH, then the $1+ scanners' finds, the gainers/losers,
+    and last the recent movers."""
+    for i, tag in enumerate(FETCH_FIRST):
+        if tag in sources:
+            return i
+    if any(s not in GL_SIDES and s != "RECENT_MOVER" for s in sources):
+        return len(FETCH_FIRST)
+    return len(FETCH_FIRST) + (1 if any(s in GL_SIDES for s in sources) else 2)
+
+
+async def new_daily_scan(ib: IB, today: date, keep: list[str] | None = None) -> DailyScan:
+    """After the close: the symbols to fetch. TWS scanners (stocks from $1), the lesson-3 gainers and losers, the index
+    ETFs, your extra symbols, the day plan's `keep` symbols and recent big movers (at most MOVERS_CAP that no other
+    source brought in, newest first)."""
     found = await scan_many(ib, specs(["TOP_PERC_GAIN", "HOT_BY_VOLUME", "MOST_ACTIVE", "TOP_OPEN_PERC_GAIN"], 50, 1),
                             DAILY_CANDIDATES)
     movers = await scan_many(ib, GL_SCANS, 2 * GL_ROWS)
     pool: dict[str, tuple[Stock, list[str]]] = {}
     tagged = [(c, s) for c, src in found + movers for s in src]
     tagged += [(stock(s), "INDEX") for s in DAILY_ALWAYS] + [(stock(s), "WATCH") for s in DAILY_EXTRA]
-    tagged += [(stock(s), "RECENT_MOVER") for s in load_movers(today)] + [(stock(s), "KEEP") for s in keep or []]
+    known = {c.symbol for c, _ in tagged} | set(keep or [])
+    recent = load_movers(today)
+    extra = set([s for s in recent if s not in known][:MOVERS_CAP])
+    tagged += [(stock(s), "RECENT_MOVER") for s in recent if s in known or s in extra]
+    tagged += [(stock(s), "KEEP") for s in keep or []]
     for c, tag in tagged:
         srcs = pool.setdefault(c.symbol, (c, []))[1]
         if tag not in srcs:
             srcs.append(tag)
-    log.info("daily scan: %d symbols (%d from TWS scanners, %d from the gainers/losers scan)", len(pool), len(found),
-             len(movers))
+    log.info("daily scan: %d symbols (%d from TWS scanners, %d from the gainers/losers scan, %d of %d recent movers "
+             "added)", len(pool), len(found), len(movers), len(extra), len([s for s in recent if s not in known]))
+    order = sorted(pool, key=lambda s: fetch_rank(pool[s][1]))  # stable: scanner order within each rank
+    return DailyScan(pool, order)
 
-    async def one(c: Stock, sources: list[str]):
+
+async def fetch_daily_scan(ib: IB, scan: DailyScan) -> list[str]:
+    """A year of daily bars for each symbol still missing, in fetch order (P1, waiting up to SCAN_WAIT: the pacer
+    serves them in that order). Returns the symbols still missing afterwards."""
+    async def one(sym: str) -> None:
         try:
-            bars = await bars_daily(ib, c, P1, BATCH_WAIT)
-            return (c.symbol, sources, bars) if bars and len(bars) >= 25 else None
+            bars = await bars_daily(ib, scan.pool[sym][0], P1, SCAN_WAIT)
         except Exception as e:
-            log.warning("daily %s: %s", c.symbol, e)
-            return None
+            log.warning("daily %s: %s", sym, e)
+            bars = []
+        if bars is None:
+            return  # no request slot: missing
+        scan.answered.add(sym)
+        if len(bars) >= 25:
+            scan.bars[sym] = bars
 
-    results = [x for x in await asyncio.gather(*(one(c, s) for c, s in pool.values())) if x]
+    await asyncio.gather(*(one(s) for s in scan.missing()))
+    return scan.missing()
+
+
+def daily_scan_rows(today: date, scan: DailyScan) -> list[dict]:
+    """One daily_scan row per symbol with enough bars (the app's strategy scanner evaluates them); also saves the big
+    movers, the symbols for tomorrow's opening bars and the daily context."""
+    results = [(sym, src, scan.bars[sym]) for sym, (_, src) in scan.pool.items() if sym in scan.bars]
     dropped = [sym for sym, src, bars in results if not keep_scanned(src, bars)]
     results = [r for r in results if r[0] not in dropped]
     if dropped:
@@ -778,12 +896,22 @@ async def run_daily_scan(ib: IB, today: date, keep: list[str] | None = None) -> 
     return rows
 
 
+def log_missing(what: str, missing: list[str], total: int, then: str) -> None:
+    log.warning("%s: %d of %d symbols missing (no request slot%s): %s%s; %s", what, len(missing), total,
+                ", or an index ETF without bars" if what == "daily scan" else "", ", ".join(missing[:20]),
+                " …" if len(missing) > 20 else "", then)
+
+
 async def after_scan_message(send: bool = True) -> None:
     """DAY_PLAN=1: day-plan preopen (evening plan, next-session symbols), with the scan-alert close message as the
-    fallback. Otherwise the scan-alert close message, as before."""
+    fallback when that call fails. Otherwise the scan-alert close message, as before."""
     if CFG.day_plan:
         reply = await day_plan("preopen", send=send and CFG.alerts)
-        if reply is not None and save_next_symbols(reply):
+        if reply is not None:
+            # preopen answered (and sent its message): a second, "close" message would repeat the evening plan
+            if not save_next_symbols(reply):
+                log.warning("day-plan preopen: no usable next-session symbols in the reply; tomorrow's plan symbols "
+                            "fall back to the index ETFs, DAILY_EXTRA and recent movers")
             return
         log.warning("day-plan preopen failed%s", ": sending the scan-alert close message instead" if send else "")
     if send:
@@ -817,15 +945,34 @@ def rows_from(d: Day, got: dict[str, Fetched]) -> list[dict]:
     return rows
 
 
-async def fetch_many(ib: IB, wanted: list[tuple[str, int]], duration: str = "1 D") -> dict[str, Fetched]:
+async def fetch_many(ib: IB, wanted: list[tuple[str, int]], duration: str = "1 D") -> tuple[dict[str, Fetched], list[str]]:
+    """5-minute bars for (symbol, priority) pairs: the fetched ones, and the symbols that got no request slot."""
+    deferred: list[str] = []
+
     async def one(sym: str, prio: int):
         try:
-            return sym, await hist(ib, stock(sym), duration, "5 mins", prio)
+            got = await hist(ib, stock(sym), duration, "5 mins", prio)
+            if got is None:
+                deferred.append(sym)
+            return sym, got
         except Exception as e:
             log.warning("session bars %s: %s", sym, e)
             return sym, None
 
-    return {s: g for s, g in await asyncio.gather(*(one(s, p) for s, p in wanted)) if g is not None}
+    got = {s: g for s, g in await asyncio.gather(*(one(s, p) for s, p in wanted)) if g is not None}
+    return got, [s for s, _ in wanted if s in deferred]
+
+
+def ranked(d: Day, symbols: Iterable[str]) -> list[str]:
+    """Symbols by importance, so a cut keeps the right ones: SPY, the plan symbols (in plan order), then the gap
+    candidates, movers and the engine's other hints (by name within each)."""
+    def key(s: str) -> tuple[int, int, str]:
+        if s == "SPY":
+            return 0, 0, s
+        if s in d.plan:
+            return 1, d.plan.index(s), s
+        return SOURCE_RANK.get(d.focus.source(s) or "engine", SOURCE_RANK["engine"]), 0, s
+    return sorted(set(symbols), key=key)
 
 
 def apply_watch(d: Day, watch: object, now: datetime) -> int:
@@ -863,24 +1010,36 @@ def priority(d: Day, sym: str) -> int:
     return P1 if sym == "SPY" or sym in d.plan or d.focus.source(sym) == "gap" else P2
 
 
-async def gap_candidates(ib: IB) -> list[tuple[Stock, list[str]]]:
-    up = await scan_many(ib, GAP_UP_SCANS, GAP_PER_SIDE)
-    down = await scan_many(ib, GAP_DOWN_SCANS, GAP_PER_SIDE)
+async def gap_candidates(ib: IB, failed: list[str] | None = None) -> list[tuple[Stock, list[str]]]:
+    up = await scan_many(ib, GAP_UP_SCANS, GAP_PER_SIDE, failed)
+    down = await scan_many(ib, GAP_DOWN_SCANS, GAP_PER_SIDE, failed)
     seen: dict[str, tuple[Stock, list[str]]] = {}
     for c, src in up + down:
         seen.setdefault(c.symbol, (c, src))
     return list(seen.values())
 
 
+async def scan_gaps(ib: IB, d: Day) -> None:
+    """The gap scanners, into d.gap. The job calls this on every try while the list is empty: a scanner that failed
+    or came back empty at 09:35 gets another chance before the 09:30 bar is complete."""
+    failed: list[str] = []
+    found = await gap_candidates(ib, failed)
+    again = d.gap is not None
+    d.gap = [c.symbol for c, _ in found]
+    for c, src in found:
+        d.sources[c.symbol] = list(dict.fromkeys(d.sources.get(c.symbol, []) + src))
+    if d.gap:
+        log.info("gap job: %d candidates%s (%s)", len(d.gap), " on a new scan" if again else "", ", ".join(d.gap))
+    else:
+        why = "every gap scanner failed" if len(failed) == len(GAP_UP_SCANS) + len(GAP_DOWN_SCANS) else "scanners empty"
+        log.info("gap job: no candidates yet (%s); scanning again on the next try", why)
+
+
 async def job_gap(ib: IB, d: Day, now: datetime) -> None:
     """From 09:35:20 ET: gap candidates, then every 60 s until SPY's 09:30 bar is complete (≈09:50 with delayed data),
     then the first bars of the candidates (3 days, for the previous openings), the plan symbols and SPY."""
-    if d.gap is None:
-        found = await gap_candidates(ib)
-        d.gap = [c.symbol for c, _ in found]
-        for c, src in found:
-            d.sources[c.symbol] = list(dict.fromkeys(d.sources.get(c.symbol, []) + src))
-        log.info("gap job: %d candidates (%s)", len(d.gap), ", ".join(d.gap) or "none")
+    if not d.gap:  # not scanned yet, or nothing found so far: scan (again)
+        await scan_gaps(ib, d)
     spy = await spy_probe(ib, d, P0)
     if spy is None:
         log.info("gap job: no request slot for SPY; checking again in 60 s")
@@ -888,76 +1047,111 @@ async def job_gap(ib: IB, d: Day, now: datetime) -> None:
     if not data_past(spy, d.day, time(9, 35)):
         log.info("gap job: the 09:30 bar is not complete yet (IBKR data is about 15 minutes late); checking again in 60 s")
         return
-    names = d.gap
+    names = d.gap or []
+    if not names:
+        log.warning("gap job: no gap candidates today (the scanners found none by the time the 09:30 bar was complete)")
+        note_error(d, "gap job: no gap candidates")
     rest = [s for s in d.plan if s != "SPY" and s not in names]
-    got = await fetch_many(ib, [(s, P0) for s in names], "3 D")
+    got, deferred = await fetch_many(ib, [(s, P0) for s in names], "3 D")
     for sym, (b, _) in got.items():
         prev, first5 = previous_sessions(b, d.day)
         d.prev_first5[sym] = first5
         if prev is not None and sym not in d.prev_close:
             d.prev_close[sym] = (prev, "m5")
-    got.update(await fetch_many(ib, [(s, P0) for s in rest]))
+    more, deferred_plan = await fetch_many(ib, [(s, P0) for s in rest])
+    got.update(more)
     got["SPY"] = spy
     rows = rows_from(d, got)
     await push(rows, chunk=10)
     for s in names:
         if s not in d.plan:
             d.focus.set(s, 10, now, ENGINE_TTL, "gap")
-    await live_call(d, "live", sorted(got), now)
+    await live_call(d, "live", ranked(d, got)[:LIVE_SYMBOLS], now)
     d.done.add("gap")
     if d.times is not None:  # these bars are fresh: the cycle starts at the next 5-minute boundary
         d.last_slot = cycle_slot(now_et(), d.times)
     record(d, "gap", len(names))
-    log.info("gap job: %d rows (%d gap candidates)", len(rows), len(names))
+    late = deferred + deferred_plan
+    log.info("gap job: %d rows (%d gap candidates)%s", len(rows), len(names),
+             f"; {len(late)} without a request slot, left to the cycle: {', '.join(late)}" if late else "")
 
 
-async def job_cycle(ib: IB, d: Day, now: datetime, final: bool = False) -> None:
-    """Every 5 minutes: the focus symbols that are due (all of them in the final sweep) → session_bars → day-plan."""
+async def job_cycle(ib: IB, d: Day, now: datetime) -> None:
+    """Every 5 minutes: the focus symbols that are due → session_bars → day-plan live."""
     d.focus.expire(now)
     if "SPY" not in d.focus.hints:
         d.focus.set("SPY", 10, now, PIN_TTL, "plan")
-    syms = list(d.focus.active(now)) if final else d.focus.due(now)
-    wanted = sorted(((s, P0 if final else priority(d, s)) for s in syms), key=lambda x: (x[1], x[0] != "SPY"))
-    if not final:
-        wanted = wanted[:CYCLE_MAX]
-    got = await fetch_many(ib, wanted)
+    wanted = sorted(((s, priority(d, s)) for s in d.focus.due(now)), key=lambda x: (x[1], x[0] != "SPY"))[:CYCLE_MAX]
+    got, deferred = await fetch_many(ib, wanted)
     rows = rows_from(d, got)
     await push(rows, chunk=10)
-    await live_call(d, "eod" if final else "live", sorted(set(got) | set(d.focus.active(now)))[:40], now)
-    record(d, "final" if final else "cycle", len(rows))
-    if final:
-        d.done.add("final")
-    log.info("%s: %d of %d symbols fetched, data as of %s", "final sweep" if final else "cycle", len(rows), len(wanted),
+    await live_call(d, "live", ranked(d, set(got) | set(d.focus.active(now)))[:LIVE_SYMBOLS], now)
+    record(d, "cycle", len(rows))
+    log.info("cycle: %d of %d symbols fetched%s, data as of %s", len(rows), len(wanted),
+             f" ({len(deferred)} without a request slot, next cycle)" if deferred else "",
+             d.clock.as_of.strftime("%H:%M") if d.clock.as_of else "-")
+
+
+def eod_symbols(d: Day, now: datetime) -> list[str]:
+    """day-plan eod: SPY, every plan symbol, then the rest of the focus and what the final sweep fetched."""
+    return ranked(d, set(d.focus.active(now)) | d.final_got | set(d.plan) | {"SPY"})[:LIVE_SYMBOLS]
+
+
+async def job_final(ib: IB, d: Day, now: datetime) -> None:
+    """After the close: SPY, the plan symbols and the focus once more at P0 (the day's last bars) → session_bars →
+    day-plan eod. A symbol that got no request slot is fetched on the next try (every 5 minutes); eod waits for it
+    until the last try of the window."""
+    d.focus.expire(now)
+    wanted = [s for s in ranked(d, set(d.focus.active(now)) | set(d.plan) | {"SPY"}) if s not in d.final_got]
+    got, deferred = await fetch_many(ib, [(s, P0) for s in wanted])
+    rows = rows_from(d, got)
+    if await push(rows, chunk=10):
+        d.final_got.update(got)
+    else:
+        deferred = [s for s in wanted if s not in d.final_got]
+    record(d, "final", len(d.final_got))
+    last = d.times is None or now + timedelta(minutes=5) >= d.times.final_at + FINAL_WINDOW
+    if deferred and not last:
+        log_missing("final sweep", deferred, len(wanted), "trying them again in 5 minutes, then day-plan eod")
+        return
+    if deferred:
+        log_missing("final sweep", deferred, len(wanted), "last try: day-plan eod without them")
+    await live_call(d, "eod", eod_symbols(d, now), now)
+    d.done.add("final")
+    log.info("final sweep: %d symbols, data as of %s", len(d.final_got),
              d.clock.as_of.strftime("%H:%M") if d.clock.as_of else "-")
 
 
 async def job_discovery(ib: IB, d: Day, now: datetime) -> None:
     """Every 10 minutes: the gainers/losers scan (lesson3 §4.10). New names get one row; movers of ±8% from the
-    previous close (Spring, Reversal) join the focus for an hour, renewed while the scanner still lists them."""
+    previous close (Spring, Reversal) join the focus for an hour, renewed while the scanner still lists them. Every
+    checked name waits RECHECK before it is checked again, so names that pass 7% but not 8% do not take every run."""
     found = await scan_many(ib, GL_SCANS, 2 * GL_ROWS)
     for c, _ in found:
         if d.focus.source(c.symbol) == "mover":
             d.focus.extend(c.symbol, now, MOVER_TTL)
     new = [(c, src) for c, src in found if c.symbol not in d.focus.hints
-           and now - d.rejected.get(c.symbol, datetime.min) >= RECHECK][:DISCOVERY_MAX]
-    rows, added = [], 0
+           and now - d.checked.get(c.symbol, datetime.min) >= RECHECK][:DISCOVERY_MAX]
+    rows, added, deferred = [], 0, []
     for c, src in new:
         sym = c.symbol
         if sym not in d.daily:
             daily = await bars_daily(ib, c, P3, duration="4 M")
             if daily is None:
-                continue  # window full: try again next run
+                deferred.append(sym)
+                continue  # window full: checked on a later run
             d.daily[sym], prev = daily_context(daily, d.day, d.prev_session)
             if prev is not None:
                 d.prev_close[sym] = (prev, "daily")
         got = await hist(ib, c, "1 D", "5 mins", P3)
         if got is None:
+            deferred.append(sym)
             continue
+        d.checked[sym] = now
         st = day_stats(todays(got[0], d.day))
         prev = d.prev_close.get(sym, (None, ""))[0]
         side = max((GL_SIDES.get(s, 0) for s in src), key=abs, default=0)
         if st is None or not passes_gainers_losers(prev, st[0], None, side):
-            d.rejected[sym] = now
             continue
         d.sources[sym] = list(dict.fromkeys(d.sources.get(sym, []) + src))
         rows += rows_from(d, {sym: got})
@@ -966,7 +1160,8 @@ async def job_discovery(ib: IB, d: Day, now: datetime) -> None:
             added += 1
     await push(rows, chunk=10)
     record(d, "discovery", added)
-    log.info("discovery: %d listed, %d checked, %d movers added", len(found), len(new), added)
+    log.info("discovery: %d listed, %d checked, %d without a request slot, %d movers added", len(found),
+             len(new) - len(deferred), len(deferred), added)
 
 
 # --------------------------------------------------------------------------- job wrappers and the schedule
@@ -992,33 +1187,66 @@ async def job_hot(ib: IB, d: Day, now: datetime) -> None:
 
 
 async def job_opening(ib: IB, d: Day, now: datetime) -> None:
-    if not load_daily_symbols(d.day):
+    """The opening bars, pushed as they come. The "open" message goes once every symbol has had its request (or at
+    the last try before 11:30), so it never reads a partial set while more is on the way."""
+    symbols = opening_symbols(d)
+    if not symbols:
         log.info("opening bars: no after-close scan from an earlier session; nothing to fetch today")
         d.done.add("opening")
         return
-    rows = await run_opening(ib, d)
-    if not rows:
-        return  # run_opening logged why; the loop retries in 5 minutes until 11:30
-    if await push(rows, chunk=20):
-        d.done.add("opening")
-        record(d, "opening", len(rows))
+    if not await opening_ready(ib, d):
+        log.info("opening bars: the 09:55 bar is not complete yet (delayed data); retrying in 5 minutes")
+        return
+    deferred = await run_opening(ib, d, symbols)
+    rows = [r for s, r in d.opening_rows.items() if r is not None and s not in d.opening_pushed]
+    if rows:
+        if not await push(rows, chunk=20):
+            log.warning("opening bars: push failed; retrying in 5 minutes until 11:30")
+            return
+        d.opening_pushed.update(r["symbol"] for r in rows)
+    have = len(d.opening_pushed)
+    last = d.times is None or now + timedelta(minutes=5) >= d.times.opening[1]
+    if deferred and not last:
+        log_missing("opening bars", deferred, len(symbols),
+                    f"{have} pushed so far; the rest in 5 minutes, then the 'open' message")
+        return
+    if not have and not last:
+        log.info("opening bars: no bars yet; retrying in 5 minutes until 11:30")
+        return
+    if deferred:
+        log_missing("opening bars", deferred, len(symbols), "last try: the 'open' message goes without them")
+    empty = [s for s in symbols if d.opening_rows.get(s) is None and s not in deferred]
+    log.info("opening bars: %d of %d symbols%s", have, len(symbols),
+             f" ({len(empty)} without bars from 09:30–10:00: {', '.join(empty[:10])})" if empty else "")
+    d.done.add("opening")
+    record(d, "opening", have)
+    if have:
         await alert("open")
-    else:
-        log.warning("opening bars: push failed; retrying in 5 minutes until 11:30")
 
 
 async def job_daily(ib: IB, d: Day, now: datetime) -> None:
-    rows = await run_daily_scan(ib, d.day, load_keep(d.day))
-    if rows and await push(rows, chunk=10):
+    """The after-close scan. Symbols that got no request slot (or an index ETF without bars) are fetched on the next
+    try, 10 minutes later; the rows and the evening message wait for them until the last try before the window ends."""
+    if d.scan is None:
+        d.scan = await new_daily_scan(ib, d.day, load_keep(d.day))
+    missing = await fetch_daily_scan(ib, d.scan)
+    last = d.times is None or now + timedelta(minutes=10) >= d.times.scan[1]
+    if missing and not last:
+        log_missing("daily scan", missing, len(d.scan.order), "trying them again in 10 minutes")
+        return
+    if missing:
+        log_missing("daily scan", missing, len(d.scan.order), "last try: pushing the rest")
+    rows = daily_scan_rows(d.day, d.scan)
+    if not rows:
+        log.warning("daily scan: no symbol with daily bars; scanning again in 10 minutes")
+        d.scan = None
+        return
+    if await push(rows, chunk=10):
         d.done.add("daily")
         record(d, "daily", len(rows))
         await after_scan_message()
     else:
-        log.warning("daily scan: nothing pushed; retrying in 10 minutes")
-
-
-async def job_final(ib: IB, d: Day, now: datetime) -> None:
-    await job_cycle(ib, d, now, final=True)
+        log.warning("daily scan: push failed; retrying in 10 minutes")
 
 
 JOB_FUNCS: dict[str, Callable[[IB, Day, datetime], Awaitable[None]]] = {
@@ -1026,6 +1254,15 @@ JOB_FUNCS: dict[str, Callable[[IB, Day, datetime], Awaitable[None]]] = {
     "gap": job_gap, "cycle": job_cycle, "discovery": job_discovery, "final": job_final,
 }
 JOB_TIMEOUTS = {"opening": LONG_JOB_TIMEOUT, "daily": LONG_JOB_TIMEOUT}
+
+
+def opening_first(d: Day, now: datetime, busy: Callable[[str], bool]) -> bool:
+    """The opening bars are being fetched, or will be within one hot interval: the data clock is past 09:50 and their
+    09:55 bar completes when it reaches 10:00. Hot and discovery wait meanwhile, so the request slots go to them."""
+    jt = d.times
+    if jt is None or "opening" in d.done or not jt.opening[0] <= now < jt.opening[1]:
+        return False
+    return busy("opening") or (d.clock.as_of is not None and d.clock.as_of >= jt.open + timedelta(minutes=20))
 
 
 def due_jobs(now: datetime, d: Day, cfg: Settings, busy: Callable[[str], bool] = lambda name: False) -> list[str]:
@@ -1040,10 +1277,14 @@ def due_jobs(now: datetime, d: Day, cfg: Settings, busy: Callable[[str], bool] =
     def inside(w: tuple[datetime, datetime]) -> bool:
         return w[0] <= now < w[1]
 
+    def waits(name: str, every: timedelta) -> bool:
+        """Hot and discovery give way to the opening bars, but skip at most one run."""
+        return opening_first(d, now, busy) and not since(name, 2 * every)
+
     out = []
     if cfg.orb and "orb" not in d.done and inside(jt.orb) and since("orb", timedelta(minutes=3)):
         out.append("orb")
-    if jt.hot[0] <= now <= jt.hot[1] and since("hot", timedelta(minutes=10)):
+    if jt.hot[0] <= now <= jt.hot[1] and since("hot", HOT_EVERY) and not waits("hot", HOT_EVERY):
         out.append("hot")
     if "opening" not in d.done and inside(jt.opening) and since("opening", timedelta(minutes=5)):
         out.append("opening")
@@ -1057,9 +1298,10 @@ def due_jobs(now: datetime, d: Day, cfg: Settings, busy: Callable[[str], bool] =
             slot = cycle_slot(now, jt)
             if slot is not None and slot != d.last_slot:
                 out.append("cycle")
-            if inside(jt.discovery) and since("discovery", timedelta(minutes=10)):
+            every = timedelta(minutes=10)
+            if inside(jt.discovery) and since("discovery", every) and not waits("discovery", every):
                 out.append("discovery")
-        if ("final" not in d.done and inside((jt.final_at, jt.final_at + timedelta(hours=2))) and not busy("cycle")
+        if ("final" not in d.done and inside((jt.final_at, jt.final_at + FINAL_WINDOW)) and not busy("cycle")
                 and since("final", timedelta(minutes=5))):
             out.append("final")
     return [n for n in out if not busy(n)]
@@ -1106,17 +1348,58 @@ class Jobs:
 # --------------------------------------------------------------------------- main loop
 
 
-async def ensure_connected(ib: IB) -> bool:
+class Backoff:
+    """Reconnecting while TWS is unreachable: the next attempt RECONNECT_FIRST_S after a failure, then twice as long
+    after each further failure, up to RECONNECT_MAX_S. Only the first failure of a streak (or a new error) is logged."""
+
+    def __init__(self, first_s: float = RECONNECT_FIRST_S, max_s: float = RECONNECT_MAX_S) -> None:
+        self.first_s, self.max_s = first_s, max_s
+        self.failures = 0
+        self.next_at = float("-inf")
+        self.delay_s = 0.0
+        self.error = ""
+
+    def due(self, now: float) -> bool:
+        return now >= self.next_at
+
+    def failed(self, now: float, error: str) -> bool:
+        """Note a failed attempt. True when it is worth a log line: the first of a streak, or a different error."""
+        self.failures += 1
+        self.delay_s = min(self.max_s, self.first_s * 2 ** min(self.failures - 1, 20))
+        self.next_at = now + self.delay_s
+        worth = self.failures == 1 or error != self.error
+        self.error = error
+        return worth
+
+    def succeeded(self) -> int:
+        """Start over after a connect. Returns how many attempts had failed before it."""
+        n, self.failures, self.next_at, self.error = self.failures, 0, float("-inf"), ""
+        return n
+
+
+async def ensure_connected(ib: IB, backoff: Backoff | None = None) -> bool:
+    """Connected to TWS / IB Gateway (read-only), connecting when needed. With `backoff` (the main loop), attempts are
+    spaced out while it stays unreachable."""
     if ib.isConnected():
         return True
+    loop = asyncio.get_running_loop()
+    if backoff is not None and not backoff.due(loop.time()):
+        return False
     try:
         await ib.connectAsync(IB_HOST, IB_PORT, clientId=CLIENT_ID, timeout=20, readonly=True)
-        LINK["ok"] = True
-        log.info("connected to IB Gateway at %s:%s", IB_HOST, IB_PORT)
-        return True
     except Exception as e:
-        log.warning("connect failed: %s", e)
+        err = str(e) or type(e).__name__
+        if backoff is None:
+            log.warning("connect failed: %s", err)
+        elif backoff.failed(loop.time(), err):
+            log.warning("connect failed: %s; trying again in %d s, then less often (up to every %d minutes) until it "
+                        "connects", err, backoff.delay_s, backoff.max_s // 60)
         return False
+    LINK["ok"] = True
+    failures = backoff.succeeded() if backoff is not None else 0
+    log.info("connected to IB Gateway at %s:%s%s", IB_HOST, IB_PORT,
+             f" after {failures} failed attempts" if failures else "")
+    return True
 
 
 def setup_logging(to_file: bool = False) -> None:
@@ -1137,6 +1420,7 @@ async def main() -> None:
     ib = IB()
     ib.errorEvent += on_ib_error
     jobs = Jobs()
+    backoff = Backoff()
     d: Day | None = None
     last_beat = datetime.min
 
@@ -1145,7 +1429,7 @@ async def main() -> None:
         if d is None or d.day != now.date():
             d = new_day(now.date(), cal, now)
             CURRENT["day"] = d
-        connected = await ensure_connected(ib)
+        connected = await ensure_connected(ib, backoff)
 
         if now - last_beat >= timedelta(minutes=15):
             await push([heartbeat_row(connected and LINK["ok"], d, now)])
@@ -1178,9 +1462,13 @@ async def daily_once() -> None:
         sys.exit("Could not connect to IB Gateway / TWS")
     try:
         today = now_et().date()
-        rows = await run_daily_scan(ib, today, load_keep(today))
-        ok = await push(rows, chunk=10)
-        print(f"daily scan: {len(rows)} symbols pushed" if ok else "daily scan: push failed (see the log)")
+        scan = await new_daily_scan(ib, today, load_keep(today))
+        missing = await fetch_daily_scan(ib, scan)
+        if missing:
+            log_missing("daily scan", missing, len(scan.order), "pushing the rest")
+        rows = daily_scan_rows(today, scan)
+        ok = bool(rows) and await push(rows, chunk=10)
+        print(f"daily scan: {len(rows)} symbols pushed" if ok else "daily scan: nothing pushed (see the log)")
         if ok:
             await after_scan_message(send="--no-alert" not in sys.argv)
     finally:

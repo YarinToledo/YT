@@ -11,6 +11,10 @@ Priorities:
   P1  plan symbols (and the batch jobs, which pass a longer wait): waits up to 30 s (A).
   P2  candidates: never waits, keeps 4 slots free for P0/P1, so it slips to the next cycle when the window is full (A).
   P3  discovery: never waits, keeps 10 slots free and pauses after a pacing error (A).
+Requests that wait stand in one line, ordered by priority and then by arrival. A freed slot goes to the first in line,
+and a request may take a slot only when the requests in line before it still leave one free. So a batch that waits (the
+opening bars, the after-close scan) is served in its own order, and later or lower-priority requests cannot take the
+slots it waits for. A request that could not get a slot within its wait is refused at once.
 Pure apart from the sleep in acquire(): the clock and the sleep are injected, so the tests need no TWS.
 """
 from __future__ import annotations
@@ -36,9 +40,12 @@ def is_pacing_error(code: int, message: str = "") -> bool:
     return not m or "pacing" in m
 
 
+Ticket = tuple[int, int]  # a request waiting in line: (priority, arrival number)
+
+
 class Pacer:
     def __init__(self, cap_10m: int = 54, window_s: float = 600.0, repeat_s: float = 15.0, per_contract: int = 5,
-                 per_contract_s: float = 2.0, penalty_s: float = 600.0,
+                 per_contract_s: float = 2.0, penalty_s: float = 600.0, poll_s: float = 5.0,
                  clock: Callable[[], float] = _time.monotonic) -> None:
         self.base_cap = max(1, int(cap_10m))
         self.window_s = window_s
@@ -46,12 +53,15 @@ class Pacer:
         self.per_contract = per_contract
         self.per_contract_s = per_contract_s
         self.penalty_s = penalty_s
+        self.poll_s = poll_s  # a waiting request checks again at least this often (a request before it may leave)
         self.clock = clock
         self._sent: deque[float] = deque()                    # times of granted requests, oldest first
         self._last_key: dict[str, float] = {}                 # identical-request guard
         self._by_contract: dict[str, deque[float]] = {}
         self._penalty_until = float("-inf")
         self._deferred: deque[tuple[float, str]] = deque(maxlen=50)
+        self._line: list[Ticket] = []                         # requests waiting for a slot
+        self._arrivals = 0
 
     # ------------------------------------------------------------------ state
 
@@ -90,9 +100,29 @@ class Pacer:
         deferred = sorted({s for t, s in self._deferred if now - t < self.window_s})
         return {"used_10m": self.used(), "cap_10m": self.cap(), "deferred": deferred[:20]}
 
+    def waiting(self) -> int:
+        return len(self._line)
+
     # ------------------------------------------------------------------ requests
 
-    def wait_time(self, key: str, contract: str, priority: int = P1) -> float | None:
+    def _place(self, priority: int, ticket: Ticket | None) -> int:
+        """This request's place in line (1 = next): after every waiting request with a better priority, or the same
+        priority and an earlier arrival. A request not in line yet comes after all of its own priority."""
+        if ticket is None:
+            return 1 + sum(1 for p, _ in self._line if p <= priority)
+        return 1 + sum(1 for t in self._line if t < ticket)
+
+    def _slot_at(self, place: int, free_now: int, now: float) -> float:
+        """When the request at `place` gets a slot, if each request before it takes one as soon as it frees. A slot frees
+        when a request leaves the window, and the requests granted meanwhile leave it one window after their grant."""
+        if place <= free_now:
+            return now
+        k = place - free_now  # the k-th request to leave the window frees this request's slot
+        if k <= len(self._sent):
+            return self._sent[k - 1] + self.window_s
+        return self._slot_at(k - len(self._sent), free_now, now) + self.window_s
+
+    def wait_time(self, key: str, contract: str, priority: int = P1, ticket: Ticket | None = None) -> float | None:
         """Seconds until this request may go (0 = now), or None when it may not go at all for now."""
         now = self.clock()
         self._prune(now)
@@ -101,10 +131,7 @@ class Pacer:
         limit = self.cap() - RESERVE.get(priority, 0)
         if limit <= 0:
             return None
-        waits = [0.0]
-        if len(self._sent) >= limit:
-            # the request that has to leave the window before one more fits under `limit`
-            waits.append(self._sent[len(self._sent) - limit] + self.window_s - now)
+        waits = [0.0, self._slot_at(self._place(priority, ticket), limit - len(self._sent), now) - now]
         last = self._last_key.get(key)
         if last is not None:
             waits.append(last + self.repeat_s - now)
@@ -123,7 +150,8 @@ class Pacer:
         self._deferred.append((self.clock(), contract))
 
     def try_acquire(self, key: str, contract: str, priority: int = P1) -> bool:
-        """Take a slot now, or refuse (window full, identical request within 15 s, contract burst, P3 paused)."""
+        """Take a slot now, or refuse (window full, slots kept for the requests in line, identical request within 15 s,
+        contract burst, P3 paused)."""
         w = self.wait_time(key, contract, priority)
         if w is None or w > 0:
             self._defer(contract)
@@ -133,15 +161,25 @@ class Pacer:
 
     async def acquire(self, key: str, contract: str, priority: int = P1, max_wait: float | None = None,
                       sleep: Callable[[float], Awaitable[object]] = asyncio.sleep) -> bool:
-        """Wait for a slot up to the priority's limit (or `max_wait`). False: deferred, the caller skips the request."""
+        """Wait in line for a slot up to the priority's limit (or `max_wait`). False: deferred, the caller skips the
+        request. A request whose slot would come after its wait is refused at once, so it does not hold a place."""
         budget = MAX_WAIT.get(priority, 0.0) if max_wait is None else max_wait
         start = self.clock()
-        while True:
-            w = self.wait_time(key, contract, priority)
-            if w is None or (w > 0 and self.clock() + w - start > budget):
-                self._defer(contract)
-                return False
-            if w <= 0:
-                self._record(key, contract)
-                return True
-            await sleep(w + 0.01)  # another task may take the slot first: check again
+        ticket: Ticket | None = None
+        try:
+            while True:
+                w = self.wait_time(key, contract, priority, ticket)
+                if w is None or (w > 0 and self.clock() + w - start > budget):
+                    self._defer(contract)
+                    return False
+                if w <= 0:
+                    self._record(key, contract)
+                    return True
+                if ticket is None:
+                    self._arrivals += 1
+                    ticket = (priority, self._arrivals)
+                    self._line.append(ticket)
+                await sleep(min(w, self.poll_s) + 0.01)  # check again: a request before this one may have left
+        finally:
+            if ticket is not None:
+                self._line.remove(ticket)

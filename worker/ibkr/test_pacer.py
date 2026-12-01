@@ -1,4 +1,5 @@
 import asyncio
+import heapq
 import random
 import unittest
 
@@ -17,6 +18,36 @@ class FakeClock:
 
     async def sleep(self, s: float) -> None:
         self.t += s
+
+
+class VirtualTime:
+    """Many tasks sharing one fake clock: a sleep wakes when the clock reaches it, and the clock jumps to the next wake
+    once every task is asleep. So concurrent waiters race for freed slots the way they do in the worker."""
+
+    def __init__(self, t: float = 1_000.0) -> None:
+        self.t = t
+        self._wakes: list[tuple[float, int, asyncio.Future]] = []
+        self._seq = 0
+
+    def __call__(self) -> float:
+        return self.t
+
+    async def sleep(self, s: float) -> None:
+        fut = asyncio.get_running_loop().create_future()
+        self._seq += 1
+        heapq.heappush(self._wakes, (self.t + max(0.0, s), self._seq, fut))
+        await fut
+
+    async def run(self, *coros) -> list:
+        tasks = [asyncio.ensure_future(c) for c in coros]
+        while True:
+            for _ in range(20):
+                await asyncio.sleep(0)
+            if all(t.done() for t in tasks):
+                return [t.result() for t in tasks]
+            when, _, fut = heapq.heappop(self._wakes)
+            self.t = max(self.t, when)
+            fut.set_result(None)
 
 
 def key(sym: str, duration: str = "1 D") -> str:
@@ -152,6 +183,100 @@ class PacerTests(unittest.TestCase):
         self.assertEqual(p.budget(), {"used_10m": 1, "cap_10m": 54, "deferred": ["A"]})
         c.advance(600)
         self.assertEqual(p.budget(), {"used_10m": 0, "cap_10m": 54, "deferred": []})
+
+
+class WaitingLineTests(unittest.TestCase):
+    """Requests that wait are served by priority, then in arrival order (review findings 1-3)."""
+
+    def test_a_waiting_batch_keeps_its_slots_from_later_requests(self):
+        """The opening bars (46 symbols, P1, 15 minutes each) are not overtaken by the hot snapshot's requests that
+        arrive while they wait: with no line, both slept to the same freed slots and hot won about half of them."""
+        vt = VirtualTime()
+        p = Pacer(54, clock=vt)
+        for i in range(20):  # the earlier hot snapshot and cycle, one a second: they leave the window at t0+600 … +619
+            p.try_acquire(key(f"OLD{i}"), f"OLD{i}")
+            vt.t += 1
+        vt.t += 300
+        granted: list[tuple[str, float]] = []
+
+        async def req(sym: str, prio: int, wait: float | None, delay: float = 0.0) -> bool:
+            if delay:
+                await vt.sleep(delay)
+            ok = await p.acquire(key(sym), sym, prio, max_wait=wait, sleep=vt.sleep)
+            if ok:
+                granted.append((sym, vt.t))
+            return ok
+
+        opening = [req(f"OPEN{i}", P1, 900) for i in range(46)]
+        # hot (P1, 30 s) arrives between two freed slots, so with no line it woke before the opening's waiters
+        hot = [req(f"HOT{i}", P1, None, delay=280.5) for i in range(15)]
+        cand = [req(f"CAND{i}", P2, None, delay=281) for i in range(5)]           # P2 never waits
+        results = asyncio.run(vt.run(*opening, *hot, *cand))
+        self.assertTrue(all(results[:46]), "every opening request gets a slot")
+        names = [s for s, _ in granted]
+        # 34 slots at once, the other 12 in the first 12 slots the old requests free (t0 + 600 … 611) …
+        self.assertLessEqual(max(t for s, t in granted if s.startswith("OPEN")), 1_000 + 611 + 1)
+        self.assertEqual([s for s in names if s.startswith("OPEN")], [f"OPEN{i}" for i in range(46)])  # in order
+        # … and hot gets only what is left of those 20 slots; the candidates (P2, 4 kept) get none
+        self.assertEqual(sum(1 for s in names if s.startswith("HOT")), 20 - 12)
+        self.assertFalse(any(s.startswith("CAND") for s in names))
+
+    def test_a_long_after_close_scan_is_served_in_its_order(self):
+        """183 symbols, each allowed SCAN_WAIT (35 min): all of them get a slot, the index ETFs first. With the
+        15-minute wait, everything past two windows (108) was refused at once, index ETFs included."""
+        vt = VirtualTime()
+        p = Pacer(54, clock=vt)
+        order = ["QQQ", "SPY", "IWM"] + [f"S{i}" for i in range(180)]
+        granted: list[str] = []
+
+        async def req(sym: str, wait: float) -> bool:
+            ok = await p.acquire(key(sym, "1 Y"), sym, P1, max_wait=wait, sleep=vt.sleep)
+            if ok:
+                granted.append(sym)
+            return ok
+
+        self.assertTrue(all(asyncio.run(vt.run(*(req(s, 35 * 60) for s in order)))))
+        self.assertEqual(granted, order)
+
+        vt2 = VirtualTime()
+        p = Pacer(54, clock=vt2)
+        vt = vt2
+        granted.clear()
+        results = asyncio.run(vt.run(*(req(s, 15 * 60) for s in order)))
+        self.assertEqual(sum(results), 108)
+        self.assertEqual(granted, order[:108])  # the refused ones are the last in order, never the index ETFs
+
+    def test_a_p0_request_goes_before_waiting_p1_requests(self):
+        vt = VirtualTime()
+        p = Pacer(54, clock=vt)
+        for i in range(54):
+            p.try_acquire(key(f"S{i}"), f"S{i}")
+            vt.t += 1
+        granted: list[str] = []
+
+        async def req(sym: str, prio: int, wait: float | None, delay: float = 0.0) -> None:
+            if delay:
+                await vt.sleep(delay)
+            if await p.acquire(key(sym), sym, prio, max_wait=wait, sleep=vt.sleep):
+                granted.append(sym)
+
+        asyncio.run(vt.run(*(req(f"B{i}", P1, 900) for i in range(5)), req("GAP", P0, None, delay=500)))
+        self.assertEqual(granted[0], "GAP")
+        self.assertEqual(granted[1:], [f"B{i}" for i in range(5)])
+        self.assertEqual(p.waiting(), 0)
+
+    def test_candidates_do_not_take_slots_a_waiting_request_needs(self):
+        c = FakeClock()
+        p = Pacer(54, clock=c)
+        for i in range(54):
+            p.try_acquire(key(f"S{i}"), f"S{i}")
+        p._line.append((P1, 1))  # a batch request waiting for the next slot
+        c.advance(600)            # every slot frees
+        self.assertTrue(p.try_acquire(key("P"), "P", P2))   # 54 free: one for the waiter, plenty left
+        for i in range(48):
+            p.try_acquire(key(f"T{i}"), f"T{i}", P2)
+        self.assertEqual(p.used(), 49)
+        self.assertFalse(p.try_acquire(key("X"), "X", P2))  # 50 is P2's limit (4 kept): no more
 
 
 if __name__ == "__main__":
