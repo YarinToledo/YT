@@ -60,6 +60,8 @@ INGEST_SECRET = os.environ["INGEST_SECRET"]
 ORB_CANDIDATES = int(os.environ.get("ORB_CANDIDATES", "40"))
 HOT_ROWS = int(os.environ.get("HOT_ROWS", "15"))
 HIST_CONCURRENCY = 3  # stay well inside IBKR's historical-data pacing (60 requests / 10 min)
+SCAN_TIMEOUT = 45  # seconds for one TWS scanner answer
+JOB_TIMEOUT = 8 * 60  # seconds for one whole job (ORB, hot, daily scan, opening), so one stuck request cannot stop the loop
 DAILY_CANDIDATES = int(os.environ.get("DAILY_CANDIDATES", "40"))
 # Always included in the daily scan: the index ETFs (Bollinger lesson) plus any symbols you list.
 DAILY_EXTRA = [s.strip().upper() for s in os.environ.get("DAILY_EXTRA", "").split(",") if s.strip()]
@@ -129,7 +131,17 @@ async def alert(mode: str) -> bool:
 async def scan(ib: IB, code: str, rows: int, min_price: float = 5) -> list[Stock]:
     sub = ScannerSubscription(instrument="STK", locationCode="STK.US.MAJOR", scanCode=code, numberOfRows=rows)
     tags = [TagValue("priceAbove", str(min_price)), TagValue("volumeAbove", "200000")]
-    data = await ib.reqScannerDataAsync(sub, [], tags)
+    # ib.reqScannerDataAsync has no timeout: a scan sent while TWS lost its link to IBKR never finished and froze
+    # the whole loop (1 Dec 2026). Same request, with a timeout; the subscription is cancelled either way.
+    data = ib.reqScannerSubscription(sub, [], tags)
+    future = ib.wrapper.startReq(data.reqId, container=data)
+    try:
+        data = await asyncio.wait_for(future, SCAN_TIMEOUT)
+    except asyncio.TimeoutError:
+        ib.wrapper._endReq(data.reqId)  # drop the pending entry; a late answer is then ignored
+        raise TimeoutError(f"no answer in {SCAN_TIMEOUT}s")
+    finally:
+        ib.cancelScannerSubscription(data)
     out = []
     for d in data:
         c = d.contractDetails.contract
@@ -426,7 +438,7 @@ async def main() -> None:
             if orb_day != today and time(9, 36) <= t < time(10, 30) and now - last_orb_try >= timedelta(minutes=3):
                 last_orb_try = now
                 try:
-                    rows = await run_orb(ib, today)
+                    rows = await asyncio.wait_for(run_orb(ib, today), JOB_TIMEOUT)
                     if rows:
                         orb_rows = rows
                         await push(orb_rows)
@@ -437,7 +449,7 @@ async def main() -> None:
                     log.warning("ORB run failed: %s", e)
             if time(9, 50) <= t <= time(16, 5) and now - last_hot >= timedelta(minutes=10):
                 try:
-                    rows = await run_hot(ib, today, orb_rows if orb_day == today else [])
+                    rows = await asyncio.wait_for(run_hot(ib, today, orb_rows if orb_day == today else []), JOB_TIMEOUT)
                     await push(rows)
                 except Exception as e:
                     log.warning("hot run failed: %s", e)
@@ -445,7 +457,7 @@ async def main() -> None:
             if daily_day != today and time(16, 15) <= t < time(20, 0) and now - last_daily_try >= timedelta(minutes=10):
                 last_daily_try = now
                 try:
-                    rows = await run_daily_scan(ib, today)
+                    rows = await asyncio.wait_for(run_daily_scan(ib, today), JOB_TIMEOUT)
                     if rows and await push(rows, chunk=10):
                         daily_day = today
                         await alert("close")
@@ -454,7 +466,7 @@ async def main() -> None:
             if open_day != today and time(10, 1) <= t < time(11, 30) and now - last_open_try >= timedelta(minutes=5):
                 last_open_try = now
                 try:
-                    rows = await run_opening(ib, today)
+                    rows = await asyncio.wait_for(run_opening(ib, today), JOB_TIMEOUT)
                     if not load_daily_symbols(today):
                         open_day = today  # nothing to fetch today
                     elif not rows:
