@@ -3,7 +3,7 @@
  * list at about 5% each, at most 6–7% in one stock and 2.5–3% in a small cap, spread across sectors.
  * Every number is editable; this measures the gap to the user's chosen rules and recommends nothing. */
 import type { Trade } from './types'
-import { companyKey } from './top10'
+import { companyKey } from './shareClass'
 
 export interface CoreSlot { symbol: string; pct: number }
 export interface AllocModel {
@@ -20,12 +20,20 @@ export interface AllocModel {
   smallCapUnder: number
   /** Cap on one sector across the individual stocks. */
   maxSectorPct: number
+  /** Number of single-stock slots (lesson: 10). Optional: models saved before the long-term planner lack it. */
+  slots?: number
+  /** Weight of a high-conviction stock (lesson: 6–7%; default 6.5). */
+  convictionPct?: number
+  /** Options sleeve taken out of the single stocks (lesson: optional, 15–20%; default 0). */
+  optionsPct?: number
 }
 
 export const LESSON_MODEL: AllocModel = {
   basePct: 75,
   core: [{ symbol: 'QQQ', pct: 15 }, { symbol: 'SPY', pct: 15 }, { symbol: 'IWM', pct: 10 }, { symbol: 'SMH', pct: 10 }],
-  stockPct: 5, maxStockPct: 7, smallCapPct: 3, smallCapUnder: 2e9, maxSectorPct: 30,
+  // Small company: under $1B (risk-diversification@02:54–03:11); saved models keep their own line.
+  stockPct: 5, maxStockPct: 7, smallCapPct: 3, smallCapUnder: 1e9, maxSectorPct: 30,
+  slots: 10, convictionPct: 6.5, optionsPct: 0,
 }
 
 const SYMBOL_RE = /^[A-Z0-9.\-]{1,12}$/
@@ -34,7 +42,9 @@ export function isAllocModel(v: unknown): v is AllocModel {
   const m = v as AllocModel | null
   return !!m && pctOk(m.basePct) && m.basePct > 0 && pctOk(m.stockPct) && pctOk(m.maxStockPct) && pctOk(m.smallCapPct) && pctOk(m.maxSectorPct) &&
     typeof m.smallCapUnder === 'number' && m.smallCapUnder >= 0 && Array.isArray(m.core) && m.core.length <= 12 &&
-    m.core.every(c => c && typeof c.symbol === 'string' && SYMBOL_RE.test(c.symbol) && pctOk(c.pct))
+    m.core.every(c => c && typeof c.symbol === 'string' && SYMBOL_RE.test(c.symbol) && pctOk(c.pct)) &&
+    (m.slots === undefined || (Number.isInteger(m.slots) && m.slots >= 0 && m.slots <= 50)) &&
+    (m.convictionPct === undefined || pctOk(m.convictionPct)) && (m.optionsPct === undefined || pctOk(m.optionsPct))
 }
 
 export interface Held { symbol: string; quantity: number; value: number; price: number | null }
@@ -84,14 +94,21 @@ export interface PlanInput {
   fractional?: boolean
   /** Share of the base within which a weight counts as on target (0.01 = 1 percentage point). */
   tolerance?: number
+  /** Stock slots and their target % of the base (ltPlan.proposeSlots). When set, they replace the Top 10 list at
+   * stockPct each. */
+  stockTargets?: Record<string, number>
 }
 
 export interface Plan {
   base: number
   rows: PlanRow[]
   plannedPct: number
+  /** Options sleeve, % of the base (model.optionsPct; not modeled per position). Only with stockTargets: the Top 10 path
+   * sizes its stocks at stockPct without room for a sleeve, so it reports 0 there. */
+  optionsPct: number
   heldTotal: number
-  /** Planned cash / unallocated share of the base (negative when the model adds up to more than 100%). */
+  /** Planned cash / unallocated share of the base after the options sleeve (negative when the model adds up to more
+   * than 100%). */
   unplannedPct: number
   sectors: { sector: string; pct: number; over: boolean }[]
   /** Individual stocks whose sector or size is unknown (company data not loaded). */
@@ -130,20 +147,30 @@ export function buildPlan(p: PlanInput): Plan {
   }
 
   const rows: PlanRow[] = model.core.map(c => row(c.symbol, 'core', c.pct))
-  for (const s of p.top10) {
-    if (used.has(companyKey(s)) || coreKeys.has(companyKey(s))) continue
-    rows.push(row(s, 'stock', isSmall(s) ? Math.min(model.stockPct, model.smallCapPct) : model.stockPct))
+  if (p.stockTargets) {
+    for (const [s, pct] of Object.entries(p.stockTargets)) {
+      if (used.has(companyKey(s)) || coreKeys.has(companyKey(s)) || !Number.isFinite(pct)) continue
+      rows.push(row(s, 'stock', pct))
+    }
+  } else {
+    for (const s of p.top10) {
+      if (used.has(companyKey(s)) || coreKeys.has(companyKey(s))) continue
+      rows.push(row(s, 'stock', isSmall(s) ? Math.min(model.stockPct, model.smallCapPct) : model.stockPct))
+    }
   }
   for (const [k, h] of [...p.holdings.entries()].sort((a, b) => b[1].value - a[1].value)) if (!used.has(k)) rows.push(row(h.symbol, 'other', null))
 
   const plannedPct = rows.reduce((s, r) => s + (r.targetPct ?? 0), 0)
+  // A: the options sleeve (risk-diversification@04:34–05:21) is part of the long-term plan, whose slots (proposeSlots) leave
+  // room for it. The Top 10 path (Research Desk builder) has no options field and no room for it, so it leaves it out.
+  const optionsPct = p.stockTargets ? model.optionsPct ?? 0 : 0
   const stocks = rows.filter(r => r.kind !== 'core' && r.held > 0)
   const bySector = new Map<string, number>()
   for (const r of stocks) if (r.sector) bySector.set(r.sector, (bySector.get(r.sector) ?? 0) + r.heldPct)
   return {
-    base, rows, plannedPct,
+    base, rows, plannedPct, optionsPct,
     heldTotal: rows.reduce((s, r) => s + r.held, 0),
-    unplannedPct: 100 - plannedPct,
+    unplannedPct: 100 - plannedPct - optionsPct,
     sectors: [...bySector.entries()].sort((a, b) => b[1] - a[1]).map(([sector, pct]) => ({ sector, pct, over: pct > model.maxSectorPct / 100 + 1e-9 })),
     unknownProfiles: stocks.filter(r => !prof(r.symbol)).length,
   }

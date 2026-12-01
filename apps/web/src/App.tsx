@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import { isDemo, supabase } from './lib/data'
@@ -19,6 +19,15 @@ import Research from './pages/Research'
 import Agents from './pages/Agents'
 import { useT } from './lib/i18n'
 
+// The two plan pages carry the rule engines; load them on first visit so the main bundle stays small.
+const TodayPlan = lazy(() => import('./pages/TodayPlan'))
+const LongTerm = lazy(() => import('./pages/LongTerm'))
+
+function Lazy({ children }: { children: ReactNode }) {
+  const t = useT()
+  return <Suspense fallback={<div className="subtle">{t('Loading…')}</div>}>{children}</Suspense>
+}
+
 function Shell({ email }: { email: string | null }) {
   return (
     <StoreProvider>
@@ -33,6 +42,8 @@ function Shell({ email }: { email: string | null }) {
           <Route path="scanner" element={<Scanner />} />
           <Route path="research" element={<Research />} />
           <Route path="agents" element={<Agents />} />
+          <Route path="plan" element={<Lazy><TodayPlan /></Lazy>} />
+          <Route path="long-term" element={<Lazy><LongTerm /></Lazy>} />
           <Route path="risk" element={<Risk />} />
           <Route path="analytics" element={<Analytics />} />
           <Route path="settings" element={<Settings email={email} />} />

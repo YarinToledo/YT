@@ -21,7 +21,7 @@ export const ALLOCATION_HE: Record<string, string> = {
   'Model amount': 'סכום במודל',
   'Held': 'מוחזק',
   'Weight': 'משקל',
-  'Gap': 'פער',
+  'Gap to model': 'פער מהמודל',
   '≈ shares to model': '≈ מניות עד המודל',
   'Index ETF': 'תעודת סל',
   'Other holding': 'אחזקה אחרת',

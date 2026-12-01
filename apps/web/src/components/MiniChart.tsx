@@ -1,15 +1,20 @@
 import type { Bar } from '../lib/indicators'
 import { useT } from '../lib/i18n'
 
-interface Plan { entry: number; stop: number; target: number }
+/** Plan lines. A missing or null stop/target is not drawn (e.g. a limit plan whose stop is set at the fill day's close). */
+interface Plan { entry: number; stop?: number | null; target?: number | null }
+/** Optional names for the plan lines (default: the short E / S / T). */
+export interface PlanLineLabels { entry?: string; stop?: string; target?: string }
 
-/** Small daily candle chart (last ~3 months) with the trade plan's entry, stop and target lines. */
-export default function MiniChart({ bars, plan, days = 60 }: { bars: Bar[]; plan?: Plan | null; days?: number }) {
+/** Small candle chart (default: daily, last ~3 months) with the trade plan's entry, stop and target lines.
+ * `label` replaces the chart's accessible name (e.g. for 5-minute bars); `labels` names the plan lines. */
+export default function MiniChart({ bars, plan, days = 60, label, labels }: { bars: Bar[]; plan?: Plan | null; days?: number; label?: string; labels?: PlanLineLabels }) {
   const t = useT()
   const data = bars.slice(-days)
   if (data.length < 2) return null
   const W = 600, H = 220, padR = 118, padY = 10
-  const levels = plan ? [plan.entry, plan.stop, plan.target] : []
+  const ok = (v: number | null | undefined): v is number => v != null && Number.isFinite(v) && v > 0
+  const levels = plan ? [plan.entry, plan.stop, plan.target].filter(ok) : []
   const lo = Math.min(...data.map(b => b.low), ...levels)
   const hi = Math.max(...data.map(b => b.high), ...levels)
   const span = hi - lo || 1
@@ -26,7 +31,7 @@ export default function MiniChart({ bars, plan, days = 60 }: { bars: Bar[]; plan
 
   return (
     <svg className="mini-chart" viewBox={`0 0 ${W} ${H}`} role="img"
-      aria-label={t('Daily chart, last {n} sessions', { n: data.length })}>
+      aria-label={label ?? t('Daily chart, last {n} sessions', { n: data.length })}>
       {data.map((b, i) => {
         const x = i * step + step / 2
         const up = b.close >= b.open
@@ -38,9 +43,9 @@ export default function MiniChart({ bars, plan, days = 60 }: { bars: Bar[]; plan
           </g>
         )
       })}
-      {plan && line(plan.target, 'target', t('T'))}
-      {plan && line(plan.entry, 'entry', t('E'))}
-      {plan && line(plan.stop, 'stop', t('S'))}
+      {plan && ok(plan.target) && line(plan.target, 'target', labels?.target ?? t('T'))}
+      {plan && ok(plan.entry) && line(plan.entry, 'entry', labels?.entry ?? t('E'))}
+      {plan && ok(plan.stop) && line(plan.stop, 'stop', labels?.stop ?? t('S'))}
     </svg>
   )
 }

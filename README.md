@@ -19,6 +19,8 @@ design/      original HTML prototype
 - **Analytics**: profit factor, expectancy, average R, breakdowns by symbol, setup and direction
 - **Market watch**: watchlist with notes and a "plan trade" shortcut
 - **Settings**: starting capital, fractional shares, risk limits
+- **Today's trading plan** (`/plan`): the course's day-trading rules checked against today's session, with order levels and statuses
+- **Long-term plan** (`/long-term`): the course's long-term portfolio rules, fair-value calculator, Top 10 review and tracking against QQQ and SPY
 
 ## Run locally
 
@@ -142,3 +144,49 @@ All allocation weights use recent quote values only when every open long holding
 Estimated cash equals recorded starting capital plus net closed-trade gains minus open long entry costs and recorded open fees. Estimated value adds open long quoted values. This assumes no further deposits, withdrawals or missing trades. Recorded starting capital is not described as a deposit ledger. There is no return calculation adjusted for external cash flows.
 
 Validation: 97 tests and production build pass, including fee reconciliation, partial prices, quote expiry, unclassified allocations, planned/closed trade exclusion and open-short handling.
+
+## Today's trading plan
+
+**Today's trading plan** (`/plan`, second link in the menu) checks the course's day-trading rules against the next NYSE
+session: SC Swing, Day after, Bollinger (options 1 and 2), Gap, SCR, SCM, Reversal, Spring and the two IPO setups. Each row
+shows the rule's order (type, entry, stop, target, time in force), the share count at your risk unit, every rule check
+with its lesson citation (`lesson@mm:ss`) and the assumptions marked **A**. Rows are grouped into Act now, Before the
+open, At the open, Live, Closed today and Near misses. "Plan trade" hands the levels and the direction to the trade
+planner; the daily limit of two trades from the lessons blocks further plans.
+
+- **Built in the browser for now.** Until live tracking ships, the page builds the plan from the evening `daily_scan`
+  and the `opening_bars` (through the 09:55 ET bar) that the IBKR worker already writes to `market_signals`, and says so in
+  a banner. Statuses on that path are as of 10:00 ET at most. The same engine (`planEngine.ts`) is synced to
+  `supabase/functions/_shared/scan` for the server.
+- **Data delay.** IBKR API market data on the paper account is about 15 minutes delayed, and the page always shows
+  "as of" in New York and Israel time. Real-time data needs an IBKR real-time API market-data subscription on the live
+  account, shared with the paper account (Settings → Paper Trading Account in the IBKR portal).
+- **Calendar.** `marketClock.ts` holds the NYSE holidays and 13:00 early closes for 2026–2027 and converts times with
+  the US and Israeli daylight-saving rules (09:30 NY is 15:30 or 16:30 in Israel). Other years fall back to weekdays
+  with a warning. `npm run sync:shared` also writes the calendar to `worker/ibkr/nyse_calendar.json` (Node 22.18+).
+- **Settings** are stored in `account_settings.prefs.plan`; no migration is needed for this page.
+- Demo mode shows a fictional day with made-up `DEMO*` symbols and prices.
+
+## Long-term plan
+
+**Long-term plan** (`/long-term`, also linked from the Research Desk's portfolio builder) applies the course's
+long-term rules. Tabs: Plan (index ETFs, ten stock slots, conviction and small-cap weights, sector cap, cash left by the
+caps), Shortlist (companies that pass the rule gates), Stock (lesson-order checklist and the fair-value calculator:
+EPS × (1 + growth)^5 × exit P/E, discounted at WACC, with a 40% margin rule), Top 10 (the yearly QQQ Top 10 review on the
+first session of the year), Tracking (your lots against QQQ and SPY) and Rules (criteria version 1 with a citation
+or an **A** for every value).
+
+- **Migration:** run `supabase/migrations/20261202000000_long_term.sql`. Until it is applied the page says which file to
+  run. The shared `lt_*` tables are read-only for signed-in users; your calculator inputs and criteria are owner-scoped
+  by RLS. The tables fill once the long-term data jobs run; until then the page shows a building state and uses the
+  existing market-data snapshot for EPS and quotes for prices.
+- Demo mode uses eight fictional companies and stores calculator inputs in this browser only.
+
+Validation: `cd apps/web && npm test` (40 files, 369 tests), `npx tsc --noEmit -p tsconfig.json` and `npm run build` pass.
+`sharedSync.test.ts` fails while `_shared/scan` or `worker/ibkr/nyse_calendar.json` is stale; the synced copies also
+type-check without DOM types. Both pages were checked in demo mode at 375 px in Hebrew. The live paths (worker rows in
+`market_signals`, the `lt_*` tables) were not exercised.
+
+**Not a recommendation.** Both pages are rule checks from the course lessons. They do not pick, rank or recommend stocks,
+give personal advice or place orders; every status describes what the rule's order would have done, not your fills. Each
+page shows that disclaimer.

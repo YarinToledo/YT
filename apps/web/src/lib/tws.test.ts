@@ -1,5 +1,16 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { describe, expect, it } from 'vitest'
-import { parseTws, toOpening } from './tws'
+import { fetchTwsScan, parseTws, toOpening, TWS_SCAN_KINDS } from './tws'
+
+/** A PostgREST query stub that records the chain and resolves to `result`. */
+function stubDb(result: { data: unknown; error: unknown }) {
+  const calls: [string, unknown[]][] = []
+  const q: Record<string, unknown> = {}
+  for (const m of ['select', 'in', 'eq', 'gte', 'gt', 'order', 'limit']) q[m] = (...args: unknown[]) => { calls.push([m, args]); return q }
+  q.then = (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve(result).then(ok, bad)
+  const db = { from: (table: string) => { calls.push(['from', [table]]); return q } } as unknown as Pick<SupabaseClient, 'from'>
+  return { db, calls }
+}
 
 describe('TWS scanner symbols', () => {
   it('takes the newest snapshot first, adds ORB candidates and skips bad symbols', () => {
@@ -37,5 +48,28 @@ describe('opening bars', () => {
     const o = toOpening('2026-12-01', [{ symbol: 'AAA', payload: { bars } }, { symbol: null, payload: { bars } }, { symbol: 'BBB', payload: {} }])
     expect([...o.candles.keys()]).toEqual(['AAA'])
     expect(o.candles.get('AAA')!.first30).toEqual({ open: 10, high: 11.2, low: 9.5, close: 10.95 })
+  })
+})
+
+describe('loadTwsScan query', () => {
+  it('asks only for the kinds parseTws reads, so per-symbol rows cannot crowd out the snapshots', async () => {
+    const { db, calls } = stubDb({ data: [{ kind: 'hot_snapshot', trading_day: '2026-11-30', symbol: null, payload: { items: [{ symbol: 'ABCD' }] }, created_at: '2026-11-30T19:50:00Z' }], error: null })
+    const s = await fetchTwsScan(db, 5, new Date('2026-12-01T12:00:00Z'))
+    expect(calls).toEqual([
+      ['from', ['market_signals']], ['select', ['kind, trading_day, symbol, payload, created_at']], ['in', ['kind', ['hot_snapshot', 'orb', 'heartbeat']]],
+      ['gte', ['trading_day', '2026-11-26']], ['order', ['created_at', { ascending: false }]], ['limit', [200]],
+    ])
+    expect(s!.picks.map(p => p.symbol)).toEqual(['ABCD'])
+    expect([...TWS_SCAN_KINDS]).toEqual(['hot_snapshot', 'orb', 'heartbeat'])
+  })
+
+  it('ignores other kinds if they arrive anyway, and returns null on an error', async () => {
+    const s = parseTws([
+      { kind: 'day_plan', trading_day: '2026-12-01', symbol: 'ZZZ', payload: {}, created_at: '2026-12-01T15:00:00Z' },
+      { kind: 'session_bars', trading_day: '2026-12-01', symbol: 'YYY', payload: {}, created_at: '2026-12-01T15:00:00Z' },
+      { kind: 'daily_scan', trading_day: '2026-11-30', symbol: 'XXX', payload: {}, created_at: '2026-11-30T21:30:00Z' },
+    ])
+    expect(s).toEqual({ picks: [], at: null, lastBeat: null })
+    expect(await fetchTwsScan(stubDb({ data: null, error: { message: 'boom' } }).db)).toBeNull()
   })
 })

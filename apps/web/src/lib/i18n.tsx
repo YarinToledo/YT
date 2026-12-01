@@ -6,6 +6,8 @@ import { CASHFLOWS_HE } from './cashflows-he'
 import { SWEEP_HE } from './sweep-he'
 import { ALLOCATION_HE } from './allocation-he'
 import { STRATEGYSCAN_HE } from './strategyscan-he'
+import { TODAYPLAN_HE } from './todayplan-he'
+import { LONGTERM_HE } from './longterm-he'
 
 export type Lang = 'en' | 'he'
 const KEY = 'tradepilot-lang'
@@ -22,6 +24,8 @@ const HE: Record<string, string> = {
   ...SWEEP_HE,
   ...ALLOCATION_HE,
   ...STRATEGYSCAN_HE,
+  ...TODAYPLAN_HE,
+  ...LONGTERM_HE,
   "Unrealized P&L": "רווח והפסד לא ממומש",
   "Estimated portfolio value": "שווי תיק משוער",
   "Based on recorded capital and trades \u00b7 USD": "לפי ההון והעסקאות שנרשמו · דולר",
@@ -61,6 +65,10 @@ const HE: Record<string, string> = {
   'Explore GOOGL example': 'פתיחת דוגמת GOOGL',
   'AI research needs a connected account and market data. This example does not run AI.': 'מחקר AI דורש חשבון מחובר ונתוני שוק. ההדגמה אינה מפעילה AI.',
   'My portfolio': 'התיק שלי',
+  // Navigation for the two plan pages ("Today's plan" and 'Long-term plan' come from TODAYPLAN_HE and LONGTERM_HE)
+  'Long-term portfolio plan': 'תוכנית תיק לטווח ארוך',
+  'The long-term plan page builds on this model: the lesson checklist, the fair-value calculator, the Top 10 review and tracking.': 'דף התוכנית לטווח ארוך מרחיב את המודל הזה: רשימת הבדיקות מהשיעורים, מחשבון השווי ההוגן, סקירת ה-Top 10 ומעקב.',
+  'Open the long-term plan': 'פתיחת התוכנית לטווח ארוך',
   'Main navigation': 'ניווט ראשי',
   'More tools': 'כלים נוספים',
   'Analysis map': 'מפת הניתוח',

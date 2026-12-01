@@ -51,6 +51,41 @@ describe('long-term allocation model', () => {
     expect(tight.unknownProfiles).toBe(1) // GOOG has no profile here
   })
 
+  it('stockTargets override', () => {
+    const p = buildPlan({
+      model: { ...LESSON_MODEL, optionsPct: 15 }, equity: 100_000, top10: ['AAPL', 'MSFT', 'GOOGL'], holdings: longTermHoldings(trades, prices), prices,
+      stockTargets: { MSFT: 6.5, GOOGL: 4.625, QQQ: 5 }, profiles: { TINY: { sector: 'Technology', marketCap: 5e8 } },
+    })
+    expect(p.rows.filter(x => x.kind === 'stock').map(x => [x.symbol, x.targetPct])).toEqual([['MSFT', 6.5], ['GOOG', 4.625]])
+    expect(p.rows.find(x => x.symbol === 'AAPL')).toMatchObject({ kind: 'other', targetPct: null })   // the Top 10 list is ignored
+    expect(p.rows.filter(x => x.symbol === 'QQQ')).toHaveLength(1)                                     // a core ETF stays core
+    expect(p.plannedPct).toBe(50 + 6.5 + 4.625)
+    expect(p.optionsPct).toBe(15)
+    expect(p.unplannedPct).toBeCloseTo(100 - 61.125 - 15, 12)
+  })
+
+  it('leaves the options sleeve out of the Top 10 path, whose stocks do not make room for it', () => {
+    // The long-term page saves optionsPct into the shared model; the Research Desk builder (no stockTargets) has no
+    // options field and sizes 10 names at stockPct 5%, so it must not report −15% unplanned.
+    const top10 = ['NVDA', 'MSFT', 'AAPL', 'AMZN', 'GOOGL', 'META', 'AVGO', 'TSLA', 'COST', 'NFLX']
+    const p = buildPlan({ model: { ...LESSON_MODEL, optionsPct: 15 }, equity: 100_000, top10, holdings: new Map(), prices: {} })
+    expect(p.plannedPct).toBe(100)
+    expect(p.optionsPct).toBe(0)
+    expect(p.unplannedPct).toBe(0)
+  })
+
+  it('old model valid', () => {
+    const old = { basePct: 75, core: LESSON_MODEL.core, stockPct: 5, maxStockPct: 7, smallCapPct: 3, smallCapUnder: 2e9, maxSectorPct: 30 }
+    expect(isAllocModel(old)).toBe(true)
+    const p = buildPlan({ model: old, equity: 100_000, top10: ['AAPL'], holdings: new Map(), prices: {}, profiles: { AAPL: { sector: 'Technology', marketCap: 1.5e9 } } })
+    expect(p.optionsPct).toBe(0)
+    expect(p.rows.find(x => x.symbol === 'AAPL')).toMatchObject({ targetPct: 3, smallCap: true })    // the saved model keeps its $2B line
+    expect(p.unplannedPct).toBe(100 - 53)
+    expect(LESSON_MODEL).toMatchObject({ smallCapUnder: 1e9, slots: 10, convictionPct: 6.5, optionsPct: 0 })
+    expect(isAllocModel({ ...LESSON_MODEL, slots: 2.5 })).toBe(false)
+    expect(isAllocModel({ ...LESSON_MODEL, optionsPct: 120 })).toBe(false)
+  })
+
   it('validates a stored model', () => {
     expect(isAllocModel(LESSON_MODEL)).toBe(true)
     expect(isAllocModel({ ...LESSON_MODEL, basePct: 0 })).toBe(false)

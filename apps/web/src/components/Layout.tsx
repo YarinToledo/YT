@@ -7,6 +7,8 @@ import Icon from './Icon'
 
 export const PAGES = [
   { path: '/', label: 'My portfolio', title: 'My portfolio', ico: 'overview', group: 'WORKSPACE' },
+  { path: '/plan', label: "Today's plan", title: "Today's trading plan", ico: 'plan', group: 'WORKSPACE' },
+  { path: '/long-term', label: 'Long-term plan', title: 'Long-term portfolio plan', ico: 'analytics', group: 'WORKSPACE' },
   { path: '/positions', label: 'Open Positions', title: 'Open Positions', ico: 'positions', group: 'WORKSPACE' },
   { path: '/journal', label: 'Trade Journal', title: 'Trade Journal', ico: 'journal', group: 'WORKSPACE' },
   { path: '/watch', label: 'Market Watch', title: 'Market Watch', ico: 'watch', group: 'WORKSPACE' },
@@ -21,7 +23,7 @@ export const PAGES = [
 ] as const
 
 /** Always-visible links; the rest sit under "More tools". */
-const PRIMARY: string[] = ['/', '/journal', '/scanner', '/watch', '/analyze']
+const PRIMARY: string[] = ['/', '/plan', '/long-term', '/journal', '/scanner', '/watch', '/analyze']
 
 export function Brand() {
   const t = useT()

@@ -78,7 +78,7 @@ export default function PortfolioBuilder() {
           <table>
             <thead><tr>
               <th>{t('Symbol')}</th><th>{t('Type')}</th><th className="num">{t('Model')}</th><th className="num">{t('Model amount')}</th>
-              <th className="num">{t('Held')}</th><th className="num">{t('Weight')}</th><th className="num">{t('Gap')}</th><th className="num">{t('≈ shares to model')}</th><th>{t('Status')}</th>
+              <th className="num">{t('Held')}</th><th className="num">{t('Weight')}</th><th className="num">{t('Gap to model')}</th><th className="num">{t('≈ shares to model')}</th><th>{t('Status')}</th>
             </tr></thead>
             <tbody>{plan.rows.map(r => (
               <tr key={r.symbol}>
@@ -127,7 +127,8 @@ function ModelSettings({ model, onSave }: { model: AllocModel; onSave(m: AllocMo
 
   function save() {
     const core = f.core.toUpperCase().split(/[,;\n]+/).map(s => s.trim()).filter(Boolean).map(s => { const [symbol, p] = s.split(/\s+/); return { symbol, pct: Number(p) } })
-    const next: AllocModel = { basePct: Number(f.base), core, stockPct: Number(f.stock), maxStockPct: Number(f.max), smallCapPct: Number(f.small), smallCapUnder: Number(f.smallUnder) * 1e9, maxSectorPct: Number(f.sector) }
+    // ...model keeps the fields this form does not show (slots, convictionPct, optionsPct from the long-term page)
+    const next: AllocModel = { ...model, basePct: Number(f.base), core, stockPct: Number(f.stock), maxStockPct: Number(f.max), smallCapPct: Number(f.small), smallCapUnder: Number(f.smallUnder) * 1e9, maxSectorPct: Number(f.sector) }
     if (!isAllocModel(next)) { setError(t('Check the values: percentages between 0 and 100, and ETFs written as "SYMBOL percent", separated by commas.')); return }
     setError(null); onSave(next)
   }

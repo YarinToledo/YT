@@ -42,15 +42,17 @@ const TradePlanner = forwardRef<HTMLElement>(function TradePlanner(_, ref) {
     if (s) {
       setSymbol(s)
       const e = params.get('entry'), st = params.get('stop'), tg = params.get('target')
-      if (e) { setEntry(e); setDirection('LONG') }
+      // `direction=short` from the day plan (short setups); anything else, or none, is a long.
+      const dir: Direction = /^short$/i.test(params.get('direction') ?? '') ? 'SHORT' : 'LONG'
+      if (e) { setEntry(e); setDirection(dir) }
       if (st) setStop(st)
       if (tg) { setTarget(tg); setRr('') }
       const su = params.get('setup')
       if (su) setSetup(t(su))
       // From the scanner with a tag but no levels yet (they come from a candle on the day): clear the sample prices
       // instead of leaving numbers that belong to another stock.
-      if (su && !e) { setEntry(''); setStop(''); setTarget(''); setDirection('LONG') }
-      for (const k of ['symbol', 'entry', 'stop', 'target', 'setup']) params.delete(k)
+      if (su && !e) { setEntry(''); setStop(''); setTarget(''); setDirection(dir) }
+      for (const k of ['symbol', 'entry', 'stop', 'target', 'setup', 'direction']) params.delete(k)
       setParams(params, { replace: true })
       if (e || su) (ref as React.RefObject<HTMLElement> | null)?.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }

@@ -1,0 +1,210 @@
+import { useMemo } from 'react'
+import { useT } from '../../lib/i18n'
+import { compact } from '../../lib/format'
+import { criteriaDiff, CRITERIA_SOURCES, getPath, isAssumptionSource, leafPaths, LT_CRITERIA_BASED_ON, LT_CRITERIA_V1 } from '../../lib/ltCriteria'
+import type { LtCtx } from '../../pages/LongTerm'
+
+const GROUP_TEXT: Record<string, string> = {
+  v: 'Format version',
+  cap: 'Company size',
+  profit: 'Profit',
+  prof: 'Profitability grade',
+  growth: 'Growth grade',
+  val: 'Valuation grade',
+  quant: 'Quant rating',
+  signals: 'Signals the lessons ignore',
+  sector: 'Against the sector',
+  fwd: 'Forward earnings',
+  peVsSector: 'P/E against the sector',
+  debt: 'Debt',
+  ocfNi: 'Cash flow against profit',
+  current: 'Current ratio',
+  quick: 'Quick ratio',
+  trend: 'Multi-year trend',
+  value: 'Course calculator',
+  analysts: 'Analyst coverage',
+  articles: 'Analyses to read',
+  thesis: 'Economic thesis',
+  guidance: 'Company guidance',
+  ratingSites: 'Rating sites',
+  dividend: 'Dividend',
+  stats: 'Sector statistics',
+  portfolio: 'Portfolio',
+  options: 'Options',
+  review: 'Review',
+}
+/** Leaf labels by their last path segment. */
+const LEAF_TEXT: Record<string, string> = {
+  v: 'Format version',
+  mode: 'Level',
+  min: 'Minimum',
+  minGrade: 'Minimum grade',
+  keys: 'Measures',
+  weights: 'Weights',
+  preferredMin: 'Preferred minimum',
+  preferredMode: 'Level of the preferred minimum',
+  smallUnder: 'Small company under',
+  maxUnprofitableWeightPct: 'Most plan weight in unprofitable names (%)',
+  momentum: 'Momentum',
+  epsRevisions: 'EPS revisions',
+  benchmark: 'Benchmark',
+  minShareAboveMedian: 'Share of measures above the median',
+  maxPeerSizeRatio: 'Largest peer size ratio',
+  consensusOnly: 'Consensus estimates only',
+  preferNonGaap: 'Prefer non-GAAP EPS',
+  allowPremiumIfGrowthAbove: 'Allow a premium for higher growth',
+  maxDebtToCap: 'Debt ÷ market cap at most',
+  flagNetDebtAboveCap: 'Flag net debt above the market cap',
+  flagAbove: 'Flag above',
+  period: 'Period',
+  minYears: 'Years of history',
+  maxRevenueDownYears: 'Years of falling revenue, at most',
+  flagMarginDropPts: 'Flag a margin drop of (points)',
+  flagYoYJumpPct: 'Flag a yearly jump of (%)',
+  positiveNetCashChange: 'Net cash change above 0',
+  buybacksArePlus: 'Buybacks count as a plus',
+  years: 'Years ahead',
+  minMarginPct: 'Minimum margin (%)',
+  preferredMarginPct: 'Preferred margin (%)',
+  checkAt: 'Checked at',
+  exitPe: 'Exit P/E',
+  conservativeDeltas: 'Conservative multiples (lower by)',
+  epsBasis: 'EPS basis',
+  growthBasis: 'Growth basis',
+  discountBasis: 'Discount rate',
+  marginDefinition: 'Margin',
+  fallbackWaccPct: 'WACC when none is entered (%)',
+  warnUnder: 'Fewer analysts than this fails',
+  cautionUnder: 'Fewer analysts than this is a caution',
+  cautionMode: 'Level of the caution',
+  ignoreSingle: 'Ignore a year with one analyst',
+  minTotal: 'Analyses, at least',
+  minBullish: 'For, at least',
+  minBearish: 'Against, at least',
+  minSectorN: 'Companies needed for a sector median',
+  peMax: 'Highest P/E counted',
+  maxPriceAgeSessions: 'Oldest price counted (sessions)',
+  scale: 'Grade scale',
+  saMedianMaxDays: 'Oldest Seeking Alpha median (days)',
+  etfs: 'Index ETFs (%)',
+  slots: 'Stock slots',
+  stockPct: 'Weight per stock (%)',
+  convictionPctMin: 'Conviction weight from (%)',
+  convictionPctMax: 'Conviction weight to (%)',
+  smallCapPctMin: 'Small-company weight from (%)',
+  smallCapPctMax: 'Small-company weight to (%)',
+  maxSectorPct: 'Cap on one sector (%)',
+  requireSectorSpread: 'Spread across sectors',
+  optionsPctMin: 'Options sleeve from (%)',
+  optionsPctMax: 'Options sleeve to (%)',
+  stockSleevePctOfTotal: 'Stocks as a share of all savings (%)',
+  cashPct: 'Cash (%)',
+  type: 'Option type',
+  moneyness: 'Strike',
+  preferFartherExpiry: 'Prefer a farther expiry',
+  minConvictionMovePct: 'Only for an expected move of at least (%)',
+  enabled: 'Top 10 review on',
+  monthDay: 'Review date (month-day)',
+  sourceEtf: 'Source ETF',
+  count: 'Names',
+  weighting: 'Weighting',
+  mergeShareClasses: 'Merge share classes',
+  minHoldingYears: 'Minimum holding (years)',
+  recheckEstimates: 'Re-check the estimates',
+  cadenceDays: 'Review every (days)',
+  stopLossPct: 'Stop loss (%)',
+  sellAtFairValue: 'Sell at fair value',
+}
+const VALUE_TEXT: Record<string, string> = {
+  gate: 'Must',
+  score: 'Should',
+  info: 'Info',
+  off: 'Off',
+  true: 'Yes',
+  false: 'No',
+  low: 'low',
+  mid: 'middle',
+  high: 'high',
+  midpoint_trailing_forward: 'middle of today’s and the forward P/E',
+  gaap_ttm: 'GAAP, last 12 months',
+  adjusted_if_given: 'adjusted when entered',
+  sa_eps_fwd_long_term_3_5y_cagr: 'Seeking Alpha long-term EPS growth (3–5 years)',
+  wacc: 'WACC',
+  fair_over_price_minus_one: 'fair value ÷ price − 1',
+  sector_median: 'sector median',
+  annual_plus_ttm: 'annual years plus the last 12 months',
+  even13: '13 even steps',
+  call: 'call',
+  put: 'put',
+  slightly_otm: 'slightly out of the money',
+  atm: 'at the money',
+  itm: 'in the money',
+  equal: 'equal weights',
+  cap: 'by market cap',
+}
+
+/** Rules tab (spec §5): the active rule set, every value with its lesson citation or an "Assumption" badge, and the
+ * difference from version 1. Read-only for now: the editor ("Save as version N") and Seeking Alpha medians come later. */
+export default function RulesTab({ ctx }: { ctx: LtCtx }) {
+  const t = useT()
+  const paths = useMemo(() => leafPaths(ctx.criteria), [ctx.criteria])
+  const groups = useMemo(() => {
+    const m = new Map<string, string[]>()
+    for (const p of paths) { const g = p.split('.')[0]; m.set(g, [...(m.get(g) ?? []), p]) }
+    return [...m.entries()]
+  }, [paths])
+  const diff = useMemo(() => criteriaDiff(LT_CRITERIA_V1, ctx.criteria), [ctx.criteria])
+  const assumptions = paths.filter(p => isAssumptionSource(CRITERIA_SOURCES[p])).length
+
+  const show = (path: string, v: unknown): string => {
+    if (v === null || v === undefined) return t('not set')
+    if (typeof v === 'boolean') return t(VALUE_TEXT[String(v)])
+    if (typeof v === 'number') return /^cap\./.test(path) && v >= 1e6 ? `$${compact(v)}` : String(v)
+    if (typeof v === 'string') return VALUE_TEXT[v] ? t(VALUE_TEXT[v]) : v
+    if (Array.isArray(v)) return v.map(x => (x && typeof x === 'object' ? `${(x as { symbol: string }).symbol} ${(x as { pct: number }).pct}` : String(x))).join(', ')
+    return JSON.stringify(v)
+  }
+
+  return (
+    <div className="stack lt-tab">
+      <article className="card">
+        <h2 className="card-title">{t('Rules')}</h2>
+        <p className="subtle">{ctx.criteriaVersion == null ? t('Active: version 1, built in.') : t('Active: your version {n}.', { n: ctx.criteriaVersion })} {t('{n} values; {a} are assumptions to re-check after the workshops.', { n: paths.length, a: assumptions })}</p>
+        <p className="hint" dir="ltr">{LT_CRITERIA_BASED_ON}</p>
+        {ctx.criteriaSkipped.length > 0 && <p className="warning">{t('Saved versions that fail the range checks were skipped: {list}', { list: ctx.criteriaSkipped.join(', ') })}</p>}
+        {diff.length > 0 && (
+          <div className="lt-diff">
+            <div className="ai-sub">{t('Changed from version 1 ({n})', { n: diff.length })}</div>
+            <ul className="lt-list">{diff.map(d => <li key={d.path}><span dir="ltr" className="lt-src">{d.path}</span> {show(d.path, d.from)} → {show(d.path, d.to)}</li>)}</ul>
+          </div>
+        )}
+        <p className="hint">{t('Editing the rules (saved as a new version and re-checked in this browser) and Seeking Alpha sector medians come later. For now the rules are read-only.')}</p>
+      </article>
+
+      {groups.map(([g, ps]) => {
+        const mode = getPath(ctx.criteria, `${g}.mode`)
+        return (
+          <details key={g} className="card lt-details-card lt-rule-group" open={g === 'value' || undefined}>
+            <summary className="card-title">{t(GROUP_TEXT[g] ?? g)}{typeof mode === 'string' && <span className="subtle"> · {t(VALUE_TEXT[mode] ?? mode)}</span>}</summary>
+            <dl className="lt-leaves">{ps.map(p => {
+              const src = CRITERIA_SOURCES[p] ?? ''
+              const parts = src.split(/;\s*/).filter(Boolean)
+              const seg = p.split('.').pop() ?? p
+              return (
+                <div key={p} className="lt-leaf">
+                  <dt>{t(LEAF_TEXT[seg] ?? seg)} <span className="lt-path" dir="ltr">{p}</span></dt>
+                  <dd>
+                    <b>{show(p, getPath(ctx.criteria, p))}</b>
+                    <span className="lt-sources">{parts.map((x, i) => /^A(:|$)/.test(x)
+                      ? <span key={i} className="lt-badge-a" title={x.replace(/^A:?\s*/, '')}>{t('Assumption')}{x.length > 2 && <span className="lt-src" dir="ltr"> {x.replace(/^A:?\s*/, '')}</span>}</span>
+                      : <span key={i} className="lt-src" dir="ltr">{x}</span>)}</span>
+                  </dd>
+                </div>
+              )
+            })}</dl>
+          </details>
+        )
+      })}
+    </div>
+  )
+}

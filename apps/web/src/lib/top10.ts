@@ -2,13 +2,17 @@
  * then at the start of the next year replace names that left the ten. The list is entered by the user from a holdings
  * page; nothing here recommends a purchase. */
 import type { Trade } from './types'
+import { companyKey } from './shareClass'
 
-export interface Top10List { symbols: string[]; asOf: string }
+/** Share classes of one company count as one name (the lesson keeps only one of GOOGL/GOOG). */
+export { companyKey }
+
+/** Where a saved list came from: typed by hand, or taken from the QQQ N-PORT filing (accession number). */
+export interface Top10Source { kind: 'manual' | 'nport'; asOf: string; accession?: string }
+export interface Top10List { symbols: string[]; asOf: string; source?: Top10Source }
 
 const SYMBOL_RE = /^[A-Z0-9.\-]{1,12}$/
-/** Share classes of one company count as one name (the lesson keeps only one of GOOGL/GOOG). */
-const SAME_COMPANY: Record<string, string> = { GOOG: 'GOOGL', 'BRK.A': 'BRK.B', 'BRK-A': 'BRK.B', 'BRK-B': 'BRK.B', FOX: 'FOXA', NWS: 'NWSA' }
-export const companyKey = (s: string) => SAME_COMPANY[s] ?? s
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
 
 /** Parse a pasted list (commas, spaces or new lines). Returns the symbols or an error message key. */
 export function parseTop10(text: string): { symbols: string[]; error: string | null; vars?: Record<string, string> } {
@@ -48,5 +52,11 @@ export function reviewDue(asOf: string, now = new Date()): boolean {
 export function isTop10List(v: unknown): v is Top10List {
   const o = v as Top10List | null
   return !!o && Array.isArray(o.symbols) && o.symbols.length <= 10 && o.symbols.every(s => typeof s === 'string' && SYMBOL_RE.test(s)) &&
-    typeof o.asOf === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.asOf)
+    typeof o.asOf === 'string' && DAY_RE.test(o.asOf) && (o.source === undefined || isTop10Source(o.source))
+}
+
+const isTop10Source = (v: unknown): v is Top10Source => {
+  const s = v as Top10Source | null
+  return !!s && (s.kind === 'manual' || s.kind === 'nport') && typeof s.asOf === 'string' && DAY_RE.test(s.asOf) &&
+    (s.accession === undefined || (typeof s.accession === 'string' && /^\d{10}-\d{2}-\d{6}$/.test(s.accession)))
 }

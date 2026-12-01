@@ -192,7 +192,7 @@ export default function Agents() {
       {selected.id === 'backtest' && <StrategyTester />}
       {selected.id === 'risk' && <PortfolioRisk />}
       {selected.id === 'journal' && <JournalReview />}
-      {selected.id === 'portfolio' && <PortfolioBuilder />}
+      {selected.id === 'portfolio' && <><p className="desk-context">{t('The long-term plan page builds on this model: the lesson checklist, the fair-value calculator, the Top 10 review and tracking.')} <Link to="/long-term">{t('Open the long-term plan')}</Link></p><PortfolioBuilder /></>}
     </section>
   </div>
 }
