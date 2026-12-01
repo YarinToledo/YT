@@ -145,7 +145,7 @@ export interface MessageContext {
 const money = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? '—' : n >= 1 ? n.toFixed(2) : n.toFixed(4))
 const perShare = (n: number) => (n >= 0.01 ? n.toFixed(2) : n.toFixed(4))
 const side = (p: Plan) => (p.side === 'long' ? '▲ לונג' : '▼ שורט')
-const buy = (p: Plan) => (p.side === 'long' ? 'קנייה' : 'מכירה בחסר')
+const buy = (p: Plan) => (p.side === 'long' ? 'קנייה' : 'מכירה בשורט')
 const bothTimes = (day: string, et: string) => {
   try { return `${et} ניו יורק / ${israelTime(day, et)} ישראל` } catch { return `${et} ניו יורק` }
 }
@@ -171,9 +171,12 @@ export function sizeLine(p: Plan, ctx: MessageContext): string {
   return `1R = ${perShare(p.risk)} למניה · להצגת כמות מניות הגדר יחידת סיכון ב-$ בעמוד התוכנית`
 }
 
+/** The rule's market exit, side-aware as in the app (todayplan-he): longs sell, shorts buy back. */
+const marketExit = (p: Pick<Plan, 'side'>) => (p.side === 'long' ? 'הכלל מוכר במחיר שוק' : 'הכלל קונה בחזרה במחיר שוק')
+
 function exitLine(p: Plan, day: string): string {
   if (!p.exitBy || PLAN_STRATEGIES[p.strategy].horizon !== 'day') return ''
-  return `אם לא הגיע לסטופ או ליעד: יציאה במרקט עד ${bothTimes(day, p.exitBy)}`
+  return `אם לא נגעו לא בסטופ ולא ביעד: ${marketExit(p)} עד ${bothTimes(day, p.exitBy)}`
 }
 
 const head = (p: Plan) => `<b>${esc(p.symbol)}</b> · ${STRATEGY_HE[p.strategy]} ${side(p)}`
@@ -181,8 +184,14 @@ const indent = (lines: string[]) => lines.filter(Boolean).map(l => `   ${l}`).jo
 
 const STATUS_TEXT: Record<'triggered' | 'stopped' | 'target' | 'eod' | 'expired', string> = {
   triggered: 'הפקודה של הכלל הייתה מתמלאת', stopped: 'הפקודה של הכלל הייתה נעצרת בסטופ', target: 'הפקודה של הכלל הייתה מגיעה ליעד',
-  eod: 'הפקודה של הכלל הייתה נסגרת בסוף היום', expired: 'הפקודה של הכלל פגה בלי להתמלא',
+  eod: 'הפקודה של הכלל הייתה נסגרת בסוף היום', expired: 'הפקודה של הכלל פקעה בלי להתמלא',
 }
+/** A multi-day plan closed at its hold limit has status 'eod' with exit reason 'hold' (planTrack); the app labels it
+ * apart ("Closed at the hold limit"), and so do the alerts. */
+const atHoldLimit = (p: Plan) => p.status === 'eod' && p.exit?.reason === 'hold'
+/** Right-to-left mark: lines that start with a Latin ticker and end in Hebrew with a parenthesis would otherwise be
+ * laid out left to right by clients that pick the direction from the first strong character. */
+const RLM = '\u200F'
 const rText = (r: number | null | undefined) => (r == null || !Number.isFinite(r) ? '' : ` (${r >= 0 ? '+' : ''}${(Math.round(r * 100) / 100).toFixed(2)}R)`)
 
 /** One event as a message block. */
@@ -190,9 +199,9 @@ export function eventBlock(e: PlanEvent, day: string, ctx: MessageContext): stri
   const p = e.plan
   switch (e.kind) {
     case 'setup': {
-      const filled = p.status === 'triggered' && p.fill ? `הפקודה של הכלל כבר הייתה מתמלאת ב-${money(p.fill.price)}${p.triggeredAt ? ` (${p.triggeredAt} ניו יורק)` : ''}` : ''
+      const filled = p.status === 'triggered' && p.fill ? `הפקודה של הכלל כבר הייתה מתמלאת ב-${money(p.fill.price)}${p.triggeredAt ? ` (${bothTimes(day, p.triggeredAt)})` : ''}` : ''
       const delayed = e.row.delayed && (p.order.type === 'STP' || p.order.type === 'STP LMT') && p.status === 'waiting'
-        ? 'הנתונים מושהים: אם המחיר ב-TWS כבר מעבר לכניסה, פקודת סטופ תתמלא מיד' : ''
+        ? 'הנתונים מתעכבים: אם המחיר ב-TWS כבר מעבר לכניסה, פקודת סטופ תתמלא מיד' : ''
       const short = p.side === 'short' ? 'שורט: בדוק ב-TWS זמינות מניות להשאלה וכלל SSR' : ''
       return `🟢 ${head(p)}${p.quality ? ` · איכות ${p.quality}` : ''}\n${indent([orderLine(p), sizeLine(p, ctx), filled, exitLine(p, day), delayed, short])}`
     }
@@ -201,19 +210,20 @@ export function eventBlock(e: PlanEvent, day: string, ctx: MessageContext): stri
     case 'limit':
       return `⛔ ${head(p)}\n${indent(['כבר נפתחו היום 2 עסקאות (המגבלה מהשיעור): לפי הכללים אין עסקה חדשה היום'])}`
     default: {
-      const t = e.kind === 'triggered' && p.fill ? ` ב-${money(p.fill.price)}${p.triggeredAt ? ` (${p.triggeredAt} ניו יורק)` : ''}` : ''
+      const t = e.kind === 'triggered' && p.fill ? ` ב-${money(p.fill.price)}${p.triggeredAt ? `, ${bothTimes(day, p.triggeredAt)}` : ''}` : ''
       const x = e.kind !== 'triggered' && e.kind !== 'expired' && p.exit ? ` ב-${money(p.exit.price)}${rText(p.exit.r)}` : ''
-      return `• ${head(p)}: ${STATUS_TEXT[e.kind]}${t}${x}`
+      const what = e.kind === 'eod' && atHoldLimit(p) ? 'הפקודה של הכלל הייתה נסגרת בסוף תקופת ההחזקה' : STATUS_TEXT[e.kind]
+      return `${RLM}• ${head(p)}: ${what}${t}${x}`
     }
   }
 }
 
-/** "⏳ נתוני IBKR מושהים · נכון ל-10:05 ניו יורק / 17:05 ישראל" when any row is delayed. */
+/** "⏳ נתוני IBKR מתעכבים · נכון ל-10:05 ניו יורק / 17:05 ישראל" when any row is delayed. */
 export function delayTag(rows: readonly Pick<DayPlanRow, 'delayed' | 'as_of'>[], day: string): string {
   const d = rows.filter(r => r.delayed)
   if (!d.length) return ''
   const asOf = d.map(r => r.as_of).filter((x): x is string => !!x).sort().pop()
-  return `⏳ נתוני IBKR מושהים${asOf ? ` · נכון ל-${bothTimes(day, asOf)}` : ''}`
+  return `⏳ נתוני IBKR מתעכבים${asOf ? ` · נכון ל-${bothTimes(day, asOf)}` : ''}`
 }
 
 function footer(ctx: MessageContext): string {
@@ -242,6 +252,7 @@ export function pack(header: string, blocks: readonly string[], ctx: MessageCont
 /** One event on one line, for runs with many events (A): order, stop, target and the size. */
 export function compactBlock(e: PlanEvent, ctx: MessageContext): string {
   const p = e.plan
+  if (e.kind === 'limit') return `⛔ ${head(p)}: חסומה, מגבלת 2 עסקאות ביום מהשיעור`
   if (e.kind !== 'setup' && e.kind !== 'update') return eventBlock(e, '', ctx).split('\n')[0]
   const icon = e.kind === 'setup' ? '🟢' : '✏️'
   const o = p.order
@@ -268,9 +279,9 @@ export function alertMessages(events: readonly PlanEvent[], day: string, ctx: Me
   if (full.length <= 1) return full
   const setups = events.filter(e => e.kind === 'setup' || e.kind === 'update')
   const notes = [
-    setups.some(e => e.row.delayed && e.plan.status === 'waiting') ? 'הנתונים מושהים: אם המחיר ב-TWS כבר מעבר לכניסה, פקודת סטופ תתמלא מיד' : '',
+    setups.some(e => e.row.delayed && e.plan.status === 'waiting') ? 'הנתונים מתעכבים: אם המחיר ב-TWS כבר מעבר לכניסה, פקודת סטופ תתמלא מיד' : '',
     setups.some(e => e.plan.side === 'short') ? 'שורט: בדוק ב-TWS זמינות מניות להשאלה וכלל SSR' : '',
-    setups.some(e => e.plan.exitBy && PLAN_STRATEGIES[e.plan.strategy].horizon === 'day') ? `תוכניות יום: יציאה במרקט עד ${bothTimes(day, setups.find(e => e.plan.exitBy)!.plan.exitBy!)} אם לא הגיעו לסטופ או ליעד` : '',
+    setups.some(e => e.plan.exitBy && PLAN_STRATEGIES[e.plan.strategy].horizon === 'day') ? `תוכניות יום: אם לא נגעו לא בסטופ ולא ביעד, הכלל יוצא במחיר שוק (מוכר בלונג, קונה בחזרה בשורט) עד ${bothTimes(day, setups.find(e => e.plan.exitBy)!.plan.exitBy!)}` : '',
     setups.length && !(ctx.riskUnit === 'usd' && ctx.riskUsd) ? 'להצגת כמות מניות הגדר יחידת סיכון ב-$ בעמוד התוכנית' : '',
   ].filter(Boolean)
   const compactHeader = notes.length ? `${header}\n${notes.join('\n')}` : header
@@ -310,7 +321,15 @@ export function preopenMessages(rows: readonly DayPlanRow[], o: { scanDay: strin
 }
 
 const RESULT_HE: Partial<Record<PlanStatus, string>> = {
-  triggered: 'פתוחה', stopped: 'סטופ', target: 'יעד', eod: 'סגירה בסוף היום', expired: 'פגה בלי להתמלא', blocked: 'חסומה (מגבלת 2 עסקאות)',
+  triggered: 'הופעלה', stopped: 'נעצרה בסטופ', target: 'הגיעה ליעד', eod: 'נסגרה בסוף היום', expired: 'פקעה בלי להתמלא', blocked: 'חסומה (מגבלת 2 עסקאות)',
+}
+
+/** A plan's result in the summary. A plan still waiting at the close is a multi-day order still working (GTC, option 2
+ * limit), or a same-day plan whose row this eod call did not evaluate (A: no final bars for it). */
+function resultHe(p: Plan): string {
+  if (atHoldLimit(p)) return 'נסגרה בסוף תקופת ההחזקה'
+  if (p.status === 'waiting') return PLAN_STRATEGIES[p.strategy].horizon === 'multi' ? 'פקודה פתוחה, עדיין לא התמלאה' : 'לא עודכנה בסוף היום (אין נתונים אחרונים)'
+  return RESULT_HE[p.status] ?? p.status
 }
 
 /** The end-of-day summary: what each rule's order would have done today. Labelled "not your fills". */
@@ -320,10 +339,14 @@ export function eodMessages(rows: readonly DayPlanRow[], day: string, ctx: Messa
   if (!plans.length) return pack(header, ['לא היו היום תוכניות שעמדו בכללים. אפס הוא תוצאה רגילה.'], ctx)
   const lines = plans.map(p => {
     const r = p.exit ? rText(p.exit.r) : p.status === 'triggered' ? rText(p.rNow) : ''
-    return `• ${head(p)}: ${RESULT_HE[p.status] ?? p.status}${r}`
+    return `${RLM}• ${head(p)}: ${resultHe(p)}${r}`
   })
-  const filled = plans.filter(p => p.fill != null && p.status !== 'blocked').length
-  return pack(header, [lines.join('\n'), `${filled} מתוך ${plans.length} פקודות היו מתמלאות.`], ctx)
+  // Orders still waiting at the close are not over: they are listed but not counted.
+  const counted = plans.filter(p => p.status !== 'waiting')
+  const filled = counted.filter(p => p.fill != null && p.status !== 'blocked').length
+  const open = plans.length - counted.length
+  const tally = `${filled} מתוך ${counted.length} פקודות היו מתמלאות.${open ? ` ${open} עדיין בלי תוצאה סופית.` : ''}`
+  return pack(header, [lines.join('\n'), tally], ctx)
 }
 
 /** The `test` mode message. */

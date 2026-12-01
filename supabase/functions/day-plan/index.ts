@@ -14,11 +14,15 @@ import { nextSessionDay, sessionInfo, etDay } from '../_shared/scan/marketClock.
 import { TEST_MESSAGE } from '../_shared/scan/planAlerts.ts'
 import { sendTelegram } from '../_shared/telegram.ts'
 import {
-  contextFrom, DAILY_MESSAGE_CAP, daysBefore, etMidnightIso, eventMessages, KEEP_DAYS, messagesSentOn, parseRequest, runLive, runPreopen,
-  SENT_LOOKBACK_DAYS, type AlertRow, type RunResult, type SettingsRow, type SignalRow, type StoredAlert, type TradeRow,
+  alertRowsAfterHead, contextFrom, daysBefore, etMidnightIso, eventMessages, freeMsgSlots, KEEP_DAYS, parseRequest, runLive, runPreopen,
+  SENT_LOOKBACK_DAYS, splitUpserts, upsertBatches, type AlertRow, type RunResult, type SettingsRow, type SignalRow, type StoredAlert,
+  type TradeRow,
 } from './run.ts'
 
 const MAX_BODY = 20_000
+/** Sends stop this long after the request started (A: the Edge Function wall-clock limit is about 150 s; a run killed
+ * there runs no cleanup, so its alert rows would stay for messages never sent). */
+const SEND_BUDGET_MS = 90_000
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -71,9 +75,8 @@ const loadSent = (today: string) =>
   select<StoredAlert>(`plan_alerts?select=plan_key,event,trading_day&trading_day=gte.${daysBefore(today, SENT_LOOKBACK_DAYS)}&limit=10000`)
 
 async function upsertPlans(rows: RunResult['upserts']): Promise<void> {
-  const at = new Date().toISOString()   // the column default applies on insert only
-  for (let i = 0; i < rows.length; i += 50) {
-    const part = rows.slice(i, i + 50).map(r => ({ ...r, updated_at: at }))
+  // updated_at is set here (the column default applies on insert only), strictly later for each batch
+  for (const part of upsertBatches(rows, Date.now)) {
     await check(await db('market_signals?on_conflict=kind,trading_day,symbol', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: part }))
   }
 }
@@ -83,6 +86,19 @@ async function insertAlerts(rows: AlertRow[]): Promise<AlertRow[]> {
   if (!rows.length) return []
   const r = await check(await db('plan_alerts?on_conflict=plan_key,event', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=representation', body: rows }))
   return (await r.json()) as AlertRow[]
+}
+
+/** Reserve message slots (the daily cap) before sending: the slot rows that come back are this run's. Slots a
+ * concurrent run took first are skipped. */
+async function reserveSlots(free: readonly string[], n: number, day: string): Promise<AlertRow[]> {
+  const got: AlertRow[] = []
+  let i = 0
+  while (got.length < n && i < free.length) {
+    const want = free.slice(i, i + (n - got.length))
+    i += want.length
+    got.push(...await insertAlerts(want.map(k => ({ plan_key: k, event: 'msg', trading_day: day }))))
+  }
+  return got
 }
 
 /** Remove a run's alert rows after a failed send, so the next run retries them (Dedupe step 4). Errors are ignored. */
@@ -144,37 +160,54 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, sent: send })
     }
     const now = Date.now()
+    const deadline = now + SEND_BUDGET_MS
     const { res, sent } = await load(mode, symbols, now, appUrl)
-    await upsertPlans(res.upserts)
 
     let messagesSent = 0
     let fixedSent = false
     let kept = res.events
     let capped = false
-    if (send && res.day) {
-      const left = DAILY_MESSAGE_CAP - messagesSentOn(sent, res.day)
-      if (left <= 0) {
-        capped = true
-      } else {
-        const fresh = await insertAlerts([...res.extraAlerts, ...res.events.map(e => ({ plan_key: e.key, event: e.event, trading_day: res.day! }))])
+    const free = send && res.day ? freeMsgSlots(sent, res.day) : []
+    if (send && res.day && free.length === 0) capped = true
+    if (!send || !res.day || capped) {
+      // A: nothing is sent, so nothing waits for a send (a capped run drops its messages, send:false records none)
+      await upsertPlans(res.upserts)
+    } else {
+      // Rows whose update event is not sent yet are stored only after the sends succeed (the update is found against
+      // the stored entry, so the next run must still see the old one to retry it).
+      const ups = splitUpserts(res.upserts, res.events)
+      await upsertPlans(ups.now)
+      const fresh: AlertRow[] = []
+      let slots: AlertRow[] = []
+      let fixed: string[] = []
+      try {
+        const head = res.extraAlerts[0]
+        const headNew = head ? (await insertAlerts([head])).length > 0 : false
+        if (headNew) fresh.push(head)
+        fresh.push(...await insertAlerts(alertRowsAfterHead(res, headNew)))
         const isNew = new Set(fresh.map(a => `${a.plan_key}\u0000${a.event}`))
         kept = res.events.filter(e => isNew.has(`${e.key}\u0000${e.event}`))
-        const head = res.extraAlerts[0]
-        const fixed = head && isNew.has(`${head.plan_key}\u0000${head.event}`) ? res.fixedMessages : []
+        fixed = headNew ? res.fixedMessages : []
+        const messages = [...fixed, ...eventMessages(kept, res.day, res.msg)]
         // A: once the daily cap is reached the rest of this run's messages are dropped (their events stay recorded)
-        const messages = [...fixed, ...eventMessages(kept, res.day, res.msg)].slice(0, left)
-        try {
-          for (const m of messages) {
-            await sendTelegram(m, telegram)
-            messagesSent++
-            await insertAlerts([{ plan_key: `msg:${new Date().toISOString()}:${messagesSent}`, event: 'msg', trading_day: res.day }]).catch(() => [])
-          }
-          fixedSent = fixed.length > 0 && messagesSent >= fixed.length
-        } catch (e) {
-          await deleteAlerts(fresh)
-          throw e
+        slots = await reserveSlots(free, messages.length, res.day)
+        for (const m of messages.slice(0, slots.length)) {
+          await sendTelegram(m, telegram, { deadline })
+          messagesSent++
         }
+        fixedSent = fixed.length > 0 && messagesSent >= fixed.length
+      } catch (e) {
+        // the slots of messages not sent, and the alert rows: all of them, or only the events' once the evening
+        // message or summary is out (so it is not sent twice)
+        const keepFixed = fixed.length > 0 && messagesSent >= fixed.length
+        await deleteAlerts([
+          ...slots.slice(messagesSent),
+          ...(keepFixed ? fresh.filter(a => !res.extraAlerts.some(x => x.plan_key === a.plan_key && x.event === a.event)) : fresh),
+        ])
+        throw e
       }
+      await deleteAlerts(slots.slice(messagesSent))
+      await upsertPlans(ups.afterSend)
     }
 
     if (mode === 'eod' && res.day) {

@@ -116,6 +116,25 @@ describe('evaluateSession', () => {
     expect(withRow.plans.some(p => p.key === blockedFill.key)).toBe(false)
   })
 
+  it('a carried order the rule fills today after the limit is tracked again on later runs, as a run from yesterday’s plan tracks it', () => {
+    const yesterday = addSessions(DAY, -1)
+    const base = scSwingPlan({ symbol: 'SCSW', daily: scDaily(addSessions(DAY, -2)), day: yesterday, settings: S, stockType: 'COMMON' })!
+    const daily = [...scDaily(addSessions(DAY, -2)), { date: yesterday, open: 3.2, high: 3.3, low: 3.1, close: 3.2, volume: 1e6 }]
+    const m5 = [b5(0, 3.2, 3.25, 3.15, 3.2), b5(1, 3.3, 3.45, 3.3, 3.42), ...Array.from({ length: 20 }, (_, i) => b5(2 + i, 3.42, 3.5 + 0.05 * i, 3.4, 3.45 + 0.05 * i))]
+    const scRow = (n: number) => row('SCSW', { prevClose: 3.2, daily, m5: m5.slice(0, n) })
+    const first = evaluateSession({ day: DAY, now: at('09:45'), rows: [scRow(3)], carried: [base], settings: S, tradesToday: 2 })
+    const p1 = first.plans.find(p => p.key === base.key)!
+    expect([p1.status, p1.fill?.day, p1.track?.status]).toEqual(['blocked', DAY, 'triggered'])
+    // the next run reads it back from today's own stored row: it is not dropped, and its track moves on
+    const later = evaluateSession({ day: DAY, now: at('11:20'), rows: [scRow(22)], carried: [JSON.parse(JSON.stringify(p1))], settings: S, tradesToday: 2 })
+    const fromYesterday = evaluateSession({ day: DAY, now: at('11:20'), rows: [scRow(22)], carried: [base], settings: S, tradesToday: 2 })
+    const p2 = later.plans.find(p => p.key === base.key)!
+    expect(p2.status).toBe('blocked')
+    expect(p2.track?.through).not.toBe(p1.track?.through)
+    expect([p2.track, p2.rNow, p2.exit]).toEqual((({ track, rNow, exit }) => [track, rNow, exit])(fromYesterday.plans.find(p => p.key === base.key)!))
+    expect(later.rows.find(r => r.symbol === 'SCSW')!.as_of).toBe(fromYesterday.rows.find(r => r.symbol === 'SCSW')!.as_of)
+  })
+
   it('an ETF gets no Gap plan and no near miss, also without a stock type (lesson3@1:28:57-1:29:10)', () => {
     const etf = evaluateSession({ day: DAY, now: at('09:36'), rows: [{ ...gapRow(), symbol: 'TQQQ', stockType: null }], settings: S })
     expect(etf.plans).toEqual([])

@@ -20,12 +20,13 @@ export const LIVE_SYMBOLS = 40
 export const DAILY_MESSAGE_CAP = 30
 /** day_plan and plan_alerts rows are kept this many days (spec §2 retention). */
 export const KEEP_DAYS = 30
-export const SYMBOL = /^[A-Z][A-Z0-9.\-]{0,11}$/
+/** As ingest checks symbols (without the space): a symbol ingest stored is never refused here. */
+export const SYMBOL = /^[A-Z0-9.\-]{1,12}$/
 
 export interface DayPlanRequest { mode: Mode; symbols: string[] | null; send: boolean }
 
-/** The request body: `{mode, symbols?, send?}`. Symbols are upper-cased, checked and cut to LIVE_SYMBOLS; send
- * defaults to true. */
+/** The request body: `{mode, symbols?, send?}`. Symbols are upper-cased, checked and deduped; more than LIVE_SYMBOLS
+ * (SPY included) is refused rather than cut silently. send defaults to true. */
 export function parseRequest(body: unknown): { ok: true; req: DayPlanRequest } | { ok: false; error: string } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'Expected a JSON object' }
   const b = body as Record<string, unknown>
@@ -33,10 +34,11 @@ export function parseRequest(body: unknown): { ok: true; req: DayPlanRequest } |
   if (b.send !== undefined && typeof b.send !== 'boolean') return { ok: false, error: 'send must be a boolean' }
   let symbols: string[] | null = null
   if (b.symbols !== undefined && b.symbols !== null) {
-    if (!Array.isArray(b.symbols) || b.symbols.length > 200) return { ok: false, error: 'symbols must be a list of up to 200 symbols' }
+    if (!Array.isArray(b.symbols) || b.symbols.length > 200) return { ok: false, error: `symbols must be a list of up to ${LIVE_SYMBOLS} symbols` }
     const up = b.symbols.map(s => (typeof s === 'string' ? s.trim().toUpperCase() : ''))
     if (up.some(s => !SYMBOL.test(s))) return { ok: false, error: 'Invalid symbol' }
-    symbols = [...new Set(up)].slice(0, LIVE_SYMBOLS)
+    symbols = [...new Set(up)]
+    if (symbols.length > LIVE_SYMBOLS) return { ok: false, error: `symbols must be a list of up to ${LIVE_SYMBOLS} symbols` }
   }
   return { ok: true, req: { mode: b.mode as Mode, symbols, send: b.send !== false } }
 }
@@ -242,7 +244,9 @@ export interface LiveInput {
 /** live / eod: evaluate today's session bars, upsert the changed rows of the evaluated symbols, and the events.
  * live reply: {ok, asOf, evaluated, upserted, watch}; eod reply: {ok, closed}; index.ts adds `events` and `sent`.
  * A symbol evaluated without any plan keeps its stored row (A: a row with daily-only context missing would otherwise
- * erase the evening plan). */
+ * erase the evening plan). A symbol not polled today whose open multi-day plans were carried from an earlier day gets
+ * today's row when it has none yet (for example after a missed evening preopen): earlier() reads only the latest
+ * day_plan day, so without it the plan would be gone from the next evening on. */
 export function runLive(i: LiveInput): RunResult {
   const day = etDay(i.now)
   const eod = i.mode === 'eod'
@@ -264,7 +268,7 @@ export function runLive(i: LiveInput): RunResult {
   const trades = tradesOn(i.trades, day)
   const res = evaluateSession({ day, now: i.now, rows, spy, carried, settings: i.ctx.settings, tradesToday: trades.n, takenToday: trades.taken, final: eod })
   const evaluated = new Set(rows.map(r => r.symbol))
-  const next = res.rows.filter(r => evaluated.has(r.symbol))
+  const next = res.rows.filter(r => evaluated.has(r.symbol) || !todayRows.has(r.symbol))
   const prev = next.map(r => todayRows.get(r.symbol)).filter((r): r is DayPlanRow => r != null)
   const events = diffEvents(prev, next, { day, now: i.now, settings: i.ctx.settings, sent: i.sent })
   const upserts = changedRows(next, i.todayStored, day)
@@ -297,4 +301,48 @@ export const messagesSentOn = (sent: readonly StoredAlert[], day: string) => sen
 /** The calendar day `n` days before `day` ('YYYY-MM-DD'): the pruning cutoff and the plan_alerts lookback. */
 export function daysBefore(day: string, n: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10)
+}
+
+/** The rows to upsert before sending, and the rows of symbols with an `update` event, upserted only after the sends
+ * succeed. An update is found by comparing the stored row's entry with the new one, so storing the new entry before a
+ * send that then fails would lose the update for good (Dedupe step 4: the next run retries). */
+export function splitUpserts(upserts: readonly Upsert[], events: readonly Pick<PlanEvent, 'kind' | 'symbol'>[]): { now: Upsert[]; afterSend: Upsert[] } {
+  const later = new Set(events.filter(e => e.kind === 'update').map(e => e.symbol))
+  return { now: upserts.filter(u => !later.has(u.symbol)), afterSend: upserts.filter(u => later.has(u.symbol)) }
+}
+
+/** Upsert batches of at most `size` rows, each stamped with a strictly later `updated_at` than the one before: the app
+ * polls with `updated_at > newest seen`, so a poll between two batches must not skip the later one. */
+export function upsertBatches(rows: readonly Upsert[], clock: () => number, size = 50): (Upsert & { updated_at: string })[][] {
+  const out: (Upsert & { updated_at: string })[][] = []
+  let last = 0
+  for (let i = 0; i < rows.length; i += size) {
+    last = Math.max(clock(), last + 1)
+    const at = new Date(last).toISOString()
+    out.push(rows.slice(i, i + size).map(r => ({ ...r, updated_at: at })))
+  }
+  return out
+}
+
+/** The plan_alerts rows to insert once the run's head row (preopen:<day> or eod:<day>) is known to be new or not. The
+ * evening message is the setup of each order it lists, so those setup rows are recorded only when that message goes
+ * out: on a rerun for the same day (head not new) new plans keep no setup row, and live alerts them as usual. */
+export function alertRowsAfterHead(res: Pick<RunResult, 'extraAlerts' | 'events' | 'day'>, headNew: boolean): AlertRow[] {
+  return [...(headNew ? res.extraAlerts.slice(1) : []), ...res.events.map(e => ({ plan_key: e.key, event: e.event, trading_day: res.day! }))]
+}
+
+/** The key of message slot `n` of `day` (a plan_alerts 'msg' row). Slots are reserved before sending, with
+ * ignore-duplicates, so overlapping runs cannot both use the same part of the daily cap. */
+export const msgSlotKey = (day: string, n: number) => `msg:${day}:${n}`
+
+/** Slot keys not yet taken on `day`, at most the messages left under the cap. */
+export function freeMsgSlots(sent: readonly StoredAlert[], day: string, cap = DAILY_MESSAGE_CAP): string[] {
+  const taken = new Set(sent.filter(a => a.event === 'msg' && a.trading_day === day).map(a => a.plan_key))
+  const left = cap - messagesSentOn(sent, day)
+  const out: string[] = []
+  for (let n = 1; n <= cap && out.length < left; n++) {
+    const k = msgSlotKey(day, n)
+    if (!taken.has(k)) out.push(k)
+  }
+  return out
 }

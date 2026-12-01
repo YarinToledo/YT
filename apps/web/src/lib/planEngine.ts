@@ -100,8 +100,9 @@ const OPEN: readonly PlanStatus[] = ['waiting', 'triggered', 'forming', 'blocked
 const isOpen = (p: Plan) => OPEN.includes(p.status)
 
 /** A carried plan the rule filled after an earlier session's daily limit: not taken, so it ends with its session (A)
- * and is dropped before tracking (its snapshot would otherwise bring it back as a held position). */
-const blockedFill = (p: Plan) => p.status === 'blocked' && p.fill != null
+ * and is dropped before tracking (its snapshot would otherwise bring it back as a held position). A fill blocked by
+ * today's limit (`day`, read back from today's own stored row) is not dropped: it is tracked again and re-blocked. */
+const blockedFill = (p: Plan, day: string) => p.status === 'blocked' && p.fill != null && p.fill.day < day
 
 /** A carried plan blocked by an earlier session's daily limit: the limit is per day, so an order that had not filled
  * resumes from its tracker snapshot. */
@@ -214,7 +215,7 @@ export function evaluateSession(input: EngineInput): EngineResult {
   const spy = input.spy ? clipRow(input.spy, now) : null
   const rows = input.rows.filter(r => r.day === day).map(r => clipRow(r, now))
   const bySym = new Map(rows.map(r => [r.symbol, r]))
-  const carried = (input.carried ?? []).filter(p => p.entryDay < day && strategyHorizon(p) === 'multi' && !blockedFill(p)).map(resumeBlocked)
+  const carried = (input.carried ?? []).filter(p => p.entryDay < day && strategyHorizon(p) === 'multi' && !blockedFill(p, day)).map(resumeBlocked)
   const all: Plan[] = []
   const syms = new Set<string>([...bySym.keys(), ...carried.map(p => p.symbol)])
   for (const s of syms) {

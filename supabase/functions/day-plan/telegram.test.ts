@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitTelegram, sendTelegram, TELEGRAM_MAX } from '../_shared/telegram.ts'
+import { fitTelegram, REQUEST_TIMEOUT_MS, sendTelegram, TELEGRAM_MAX } from '../_shared/telegram.ts'
 
 const TOKEN = '123456:SECRET-token-value'
 const cfg = { token: TOKEN, chatId: '42' }
@@ -28,6 +28,28 @@ describe('_shared/telegram (used by scan-alert and day-plan)', () => {
     expect(err.message).toContain('<token>')
     expect(err.message).not.toContain(TOKEN)
     await expect(sendTelegram('x', { token: undefined, chatId: '1' })).rejects.toThrow('TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID')
+  })
+
+  it('aborts a stalled request after the timeout, without the token in the error', async () => {
+    expect(REQUEST_TIMEOUT_MS).toBeLessThanOrEqual(10_000)
+    const stalled = ((_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      init.signal!.addEventListener('abort', () => reject(new Error(`aborted ${_url}`)))
+    })) as unknown as typeof fetch
+    const err = await sendTelegram('x', cfg, { fetch: stalled, timeoutMs: 20 }).catch(e => e as Error)
+    expect(err.message).toMatch(/timed out after 20 ms/)
+    expect(err.message).not.toContain(TOKEN)
+  })
+
+  it('does not wait out a 429 past the run’s deadline, and sends nothing once the budget is used up', async () => {
+    let t = 1_000_000
+    const waits: number[] = []
+    let n = 0
+    const f = (async () => { n++; return reply(429, { ok: false, parameters: { retry_after: 15 } }) }) as unknown as typeof fetch
+    await expect(sendTelegram('x', cfg, { fetch: f, now: () => t, deadline: t + 10_000, sleep: async ms => { waits.push(ms); t += ms } })).rejects.toThrow(/^Telegram 429/)
+    expect([n, waits]).toEqual([1, []])
+    n = 0
+    await expect(sendTelegram('x', cfg, { fetch: f, now: () => t, deadline: t - 1 })).rejects.toThrow(/time budget/)
+    expect(n).toBe(0)
   })
 
   it('cuts long texts at a line break, as scan-alert did', () => {

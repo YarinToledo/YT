@@ -97,7 +97,7 @@ describe('messages', () => {
     expect(msg).not.toContain('A&B<')
     expect(msg).toContain(FOOTER)
     expect(msg).toContain('לא המלצה')
-    expect(msg).toContain('נתוני IBKR מושהים · נכון ל-10:05 ניו יורק / 17:05 ישראל')
+    expect(msg).toContain('נתוני IBKR מתעכבים · נכון ל-10:05 ניו יורק / 17:05 ישראל')
     expect(msg).toContain('פקודת סטופ תתמלא מיד')
     expect(msg).toContain('https://app.example/plan')
   })
@@ -110,7 +110,7 @@ describe('messages', () => {
     expect(pct).toContain('1R = 0.52 למניה')
     expect(pct).toContain('יחידת סיכון ב-$')
     expect(pct).toContain('קנייה STP 13.51 · סטופ 12.99 · יעד 2R 14.55')
-    expect(pct).toContain('יציאה במרקט עד 15:55 ניו יורק / 22:55 ישראל')
+    expect(pct).toContain('אם לא נגעו לא בסטופ ולא ביעד: הכלל מוכר במחיר שוק עד 15:55 ניו יורק / 22:55 ישראל')
   })
 
   it('40 events fit under 4,000 characters per message, every one of them sent, each message with the footer', () => {
@@ -144,6 +144,47 @@ describe('messages', () => {
     expect(m).toContain('לא הביצועים שלך')
     expect(m).toContain('יעד (+2.00R)')
     expect(m).toContain('1 מתוך 1')
+  })
+
+  it('the summary labels orders still working at the close and hold-limit exits, and does not count open orders', () => {
+    const sc = makePlan({ symbol: 'SWG', strategy: 'scSwing', side: 'long', entryDay: DAY, order: { type: 'STP LMT', entry: 20, limit: 20.4, tif: 'GTC' }, stop: 19, target: 23, targetR: 3, risk: 1, quality: 'A' })
+    const held = makePlan({ ...sc, symbol: 'HLD', key: undefined, entryDay: '2026-11-25', status: 'eod', fill: { price: 20, day: '2026-11-25', time: null }, exit: { price: 21, day: DAY, time: '15:55', reason: 'hold', r: 1 } })
+    const same = gap('STALE')
+    const [m] = eodMessages([row([sc]), row([held]), row([same])], DAY, R)
+    expect(m).not.toMatch(/: waiting/)
+    expect(m).toContain('<b>SWG</b> · SC Swing ▲ לונג: פקודה פתוחה, עדיין לא התמלאה')
+    expect(m).toContain('<b>HLD</b> · SC Swing ▲ לונג: נסגרה בסוף תקופת ההחזקה (+1.00R)')
+    expect(m).toContain('<b>STALE</b> · גאפ ▲ לונג: לא עודכנה בסוף היום')
+    expect(m).toContain('1 מתוך 1 פקודות היו מתמלאות. 2 עדיין בלי תוצאה סופית.')
+    const holdEvent = diffEvents([], [row([held])], { day: DAY, now: at('16:10'), settings: { ...S, statusAlerts: true }, sent: [{ plan_key: held.key, event: 'setup' }] })
+    expect(alertMessages(holdEvent, DAY, R)[0]).toContain('הייתה נסגרת בסוף תקופת ההחזקה')
+  })
+
+  it('status lines start with a right-to-left mark and give the fill time in New York and Israel', () => {
+    const filled = gap('ABC', 13.5, { status: 'triggered', fill: { price: 13.5, day: DAY, time: '10:05' }, triggeredAt: '10:05' })
+    const e = diffEvents([], [row([filled], { as_of: '10:05' })], { day: DAY, now: at('10:06'), settings: { ...S, statusAlerts: true }, sent: [{ plan_key: filled.key, event: 'setup' }] })
+    const [m] = alertMessages(e, DAY, R)
+    expect(m).toContain('\u200F• <b>ABC</b> · גאפ ▲ לונג: הפקודה של הכלל הייתה מתמלאת ב-13.50, 10:05 ניו יורק / 17:05 ישראל')
+    const setup = alertMessages(diffEvents([], [row([filled], { as_of: '10:05' })], { day: DAY, now: at('10:06'), settings: S }), DAY, R)[0]
+    expect(setup).toContain('כבר הייתה מתמלאת ב-13.50 (10:05 ניו יורק / 17:05 ישראל)')
+  })
+
+  it('uses the app’s words: short sale, delayed data, the side-aware market exit', () => {
+    const [m] = alertMessages(evs([row([gap('SHT', 10, { side: 'short', stop: 10.52, target: 8.96 })], { delayed: true, as_of: '10:05' })]), DAY, R)
+    expect(m).toContain('מכירה בשורט STP 10.00')
+    expect(m).toContain('הכלל קונה בחזרה במחיר שוק עד 15:55')
+    expect(m).toContain('נתוני IBKR מתעכבים')
+    expect(m).not.toContain('מושהים')
+  })
+
+  it('a limit alert in compact mode still says the daily trade limit blocked it', () => {
+    const rows = Array.from({ length: 20 }, (_, i) => row([gap(`G${String(i).padStart(2, '0')}`, 10 + i)]))
+    const p = gap('BLK', 30, { status: 'blocked' })
+    const blocked = { ...p, track: { through: null, status: 'waiting' as const, stop: p.stop, target: p.target, risk: p.risk, fill: null, triggeredAt: null, exit: null, best: null, rMax: null, rNow: null, partial: null, sessionsHeld: 0, notes: [] } }
+    const e = diffEvents([], [...rows, row([blocked])], { day: DAY, now: at('10:21'), settings: S })
+    const msgs = alertMessages(e, DAY, R)
+    expect(msgs).toHaveLength(1)
+    expect(msgs[0]).toContain('⛔ <b>BLK</b> · גאפ ▲ לונג: חסומה, מגבלת 2 עסקאות ביום מהשיעור')
   })
 
   it('more events than one message holds are split, every message under the limit with the footer', () => {
