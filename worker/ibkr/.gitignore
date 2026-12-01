@@ -4,3 +4,6 @@ __pycache__/
 worker.log
 .daily_movers.json
 .daily_symbols.json
+.daily_context.json
+.next_symbols.json
+*.tmp

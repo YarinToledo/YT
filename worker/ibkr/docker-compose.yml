@@ -27,3 +27,7 @@ services:
       SUPABASE_URL: ${SUPABASE_URL}
       SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
       INGEST_SECRET: ${INGEST_SECRET}
+      DAY_PLAN: ${DAY_PLAN:-0}          # 1 once the day-plan migration and function are deployed
+      ORB: ${ORB:-0}
+      HIST_CAP_10M: ${HIST_CAP_10M:-54}
+      ALERTS: ${ALERTS:-1}
