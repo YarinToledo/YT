@@ -1,0 +1,514 @@
+"""Worker settings and schedule, without TWS or network: DAY_PLAN=0 is the default and keeps today's behaviour."""
+import asyncio
+import json
+import os
+import tempfile
+import unittest
+from datetime import date, datetime, timedelta
+from unittest import mock
+
+import worker
+from nyse import NyseCalendar
+from session import Bar
+from test_nyse import FIXTURE
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DAY_PLAN_JOBS = {"gap", "cycle", "discovery", "final"}
+
+
+def at(d: date, hhmmss: str) -> datetime:
+    return datetime.combine(d, datetime.strptime(hhmmss, "%H:%M:%S").time())
+
+
+def calendar() -> NyseCalendar:
+    tmp = tempfile.TemporaryDirectory()
+    path = os.path.join(tmp.name, "nyse_calendar.json")
+    with open(path, "w") as fh:
+        json.dump(FIXTURE, fh)
+    cal = NyseCalendar.load(path)
+    tmp.cleanup()
+    return cal
+
+
+def simulate(day: date, cfg: worker.Settings, gap_ready: str = "09:50:20", opening_ready: str = "10:16:00") -> dict[str, list[str]]:
+    """Run due_jobs every 5 s over one ET day the way the main loop does; jobs finish at once. job → start times.
+    The gap job succeeds from `gap_ready` (the 09:30 bar complete), the opening job from `opening_ready`."""
+    d = worker.new_day(day, calendar(), at(day, "00:00:00"), day_plan_on=False)
+    starts: dict[str, list[str]] = {}
+    t = at(day, "00:00:00")
+    while t.date() == day:
+        worker.give_up(d, t, cfg)
+        for name in worker.due_jobs(t, d, cfg):
+            starts.setdefault(name, []).append(t.strftime("%H:%M:%S"))
+            d.last_try[name] = t
+            if name == "cycle":
+                d.last_slot = worker.cycle_slot(t, d.times)
+            if name == "gap" and t >= at(day, gap_ready):
+                d.last_slot = worker.cycle_slot(t, d.times)  # as job_gap does on success
+            if name in ("orb", "daily", "final") or (name == "gap" and t >= at(day, gap_ready)) \
+                    or (name == "opening" and t >= at(day, opening_ready)):
+                d.done.add(name)
+        t += timedelta(seconds=5)
+    return starts
+
+
+class SettingsTests(unittest.TestCase):
+    def test_defaults_day_plan_and_orb_off(self):
+        s = worker.settings_from_env({})
+        self.assertEqual(s, worker.Settings(orb=False, day_plan=False, hist_cap_10m=54, alerts=True))
+
+    def test_flags(self):
+        s = worker.settings_from_env({"DAY_PLAN": "1", "ORB": "1", "HIST_CAP_10M": "40", "ALERTS": "0"})
+        self.assertEqual((s.day_plan, s.orb, s.hist_cap_10m, s.alerts), (True, True, 40, False))
+        s = worker.settings_from_env({"DAY_PLAN": "0", "ORB": "", "HIST_CAP_10M": "lots"})
+        self.assertEqual((s.day_plan, s.orb, s.hist_cap_10m), (False, False, 54))
+
+    def test_env_example_ships_day_plan_off(self):
+        with open(os.path.join(HERE, ".env.example")) as fh:
+            text = fh.read()
+        for line in ("DAY_PLAN=0", "ORB=0", "HIST_CAP_10M=54"):
+            self.assertIn(line, text.splitlines())
+
+
+class GainersLosersScanTests(unittest.TestCase):
+    """lesson3 §4.10: gainers and losers with price > $10 and volume > 500K."""
+
+    def test_scanner_settings(self):
+        by_code = {s.code: s for s in worker.GL_SCANS}
+        self.assertEqual(set(by_code), {"TOP_PERC_GAIN", "TOP_PERC_LOSE"})
+        for s in worker.GL_SCANS:
+            self.assertEqual((s.min_price, s.min_volume), (10, 500_000))
+        self.assertEqual({s.label for s in worker.GL_SCANS}, set(worker.GL_SIDES))
+
+
+class ScheduleTests(unittest.TestCase):
+    def test_day_plan_off_keeps_todays_jobs_only(self):
+        starts = simulate(date(2026, 12, 1), worker.Settings())
+        self.assertEqual(set(starts), {"hot", "opening", "daily"})
+        self.assertEqual(starts["hot"][0], "09:50:00")
+        self.assertEqual(starts["hot"][-1], "16:00:00")
+        self.assertEqual(starts["opening"], ["10:01:00", "10:06:00", "10:11:00", "10:16:00"])
+        self.assertEqual(starts["daily"], ["16:30:00"])
+
+    def test_orb_only_when_asked(self):
+        self.assertEqual(simulate(date(2026, 12, 1), worker.Settings(orb=True))["orb"], ["09:36:00"])
+
+    def test_day_plan_on(self):
+        starts = simulate(date(2026, 12, 1), worker.Settings(day_plan=True))
+        self.assertEqual(starts["gap"][0], "09:35:20")
+        self.assertEqual(starts["gap"][-1], "09:50:20")
+        self.assertEqual(len(starts["gap"]), 16)                    # every 60 s until the 09:30 bar is complete
+        self.assertEqual(starts["cycle"][0], "09:55:20")            # the first boundary after the gap job
+        self.assertEqual(starts["cycle"][-1], "16:15:20")
+        self.assertEqual(len(starts["cycle"]), 77)                  # 09:55 … 16:15, every 5 minutes
+        self.assertEqual(starts["discovery"][0], "09:50:25")
+        self.assertLess(starts["discovery"][-1], "15:30:00")
+        self.assertEqual(starts["final"], ["16:20:20"])
+        self.assertEqual(starts["daily"], ["16:30:00"])
+
+    def test_gap_job_gives_up_at_1030(self):
+        starts = simulate(date(2026, 12, 1), worker.Settings(day_plan=True), gap_ready="23:00:00")
+        self.assertEqual(starts["gap"][-1], "10:29:20")
+        self.assertEqual(starts["cycle"][0], "10:30:20")
+
+    def test_half_day(self):
+        starts = simulate(date(2026, 11, 27), worker.Settings(day_plan=True))
+        self.assertEqual(starts["hot"][-1], "13:00:00")
+        self.assertEqual(starts["cycle"][-1], "13:15:20")
+        self.assertEqual(starts["final"], ["13:20:20"])
+        self.assertEqual(starts["daily"], ["13:30:00"])
+
+    def test_weekend_is_idle(self):
+        self.assertEqual(simulate(date(2026, 12, 5), worker.Settings(orb=True, day_plan=True)), {})
+
+
+class DayPlanOffTests(unittest.TestCase):
+    """With DAY_PLAN=0 nothing new reaches Supabase: no session_bars rows and no day-plan calls."""
+
+    def setUp(self):
+        self.calls: list[tuple] = []
+        self.patches = [mock.patch.object(worker, "CFG", worker.Settings()),
+                        mock.patch.object(worker, "_post", side_effect=lambda *a, **k: self.calls.append(a) or '{"ok":true}')]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_push_holds_back_new_kinds(self):
+        rows = [{"kind": "session_bars", "trading_day": "2026-12-01", "symbol": "SPY", "payload": {}},
+                {"kind": "heartbeat", "trading_day": "2026-12-01", "symbol": None, "payload": {}}]
+        self.assertTrue(asyncio.run(worker.push(rows)))
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual([r["kind"] for r in self.calls[0][0]], ["heartbeat"])
+
+    def test_day_plan_function_is_never_called(self):
+        self.assertIsNone(asyncio.run(worker.day_plan("live", ["SPY"])))
+        self.assertEqual(self.calls, [])
+
+    def test_after_scan_sends_the_close_alert(self):
+        asyncio.run(worker.after_scan_message())
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.calls[0][1:], ("scan-alert", {"mode": "close"}))
+
+    def test_heartbeat_v2_keeps_the_v1_fields(self):
+        day = date(2026, 12, 1)
+        d = worker.new_day(day, calendar(), at(day, "10:00:00"), day_plan_on=False)
+        p = worker.heartbeat_row(True, d, at(day, "10:00:00"))["payload"]
+        self.assertEqual((p["v"], p["connected"], p["phase"], p["day_plan"], p["focus"]), (2, True, "open", False, {}))
+        for k in ("at", "lag_s", "delayed", "stale", "budget", "jobs", "errors", "calendar"):
+            self.assertIn(k, p)
+
+
+class DayPlanOnTests(unittest.TestCase):
+    def test_after_scan_falls_back_to_the_close_alert(self):
+        calls = []
+
+        def post(rows=None, function="ingest", body=None):
+            calls.append((function, body))
+            if function == "day-plan":
+                raise OSError("not deployed")
+            return '{"ok":true}'
+
+        with mock.patch.object(worker, "CFG", worker.Settings(day_plan=True)), mock.patch.object(worker, "_post", post):
+            asyncio.run(worker.after_scan_message())
+        self.assertEqual([c[0] for c in calls], ["day-plan", "scan-alert"])
+        self.assertEqual(calls[0][1], {"mode": "preopen", "send": True})
+
+    def test_watch_hints(self):
+        day = date(2026, 12, 1)
+        now = at(day, "10:05:20")
+        d = worker.new_day(day, calendar(), now, day_plan_on=False)
+        d.plan = ["SPY", "ABC"]
+        d.focus.set("OLD", 10, now, worker.ENGINE_TTL, "engine")
+        n = worker.apply_watch(d, [{"s": "ABC", "every": 10}, {"s": "XYZ", "every": 5}, {"s": "OLD", "every": 0},
+                                   {"s": "bad symbol!", "every": 5}, "junk"], now)
+        self.assertEqual(n, 3)
+        self.assertEqual(d.focus.active(now), {"ABC": 10, "XYZ": 5})
+        self.assertEqual(worker.priority(d, "ABC"), worker.P1)
+        self.assertEqual(worker.priority(d, "XYZ"), worker.P2)
+        self.assertFalse(d.focus.active(now + timedelta(minutes=31)))
+
+    def test_plan_symbols_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(worker, "NEXT_FILE", os.path.join(tmp, "next.json")), \
+                mock.patch.object(worker, "MOVERS_FILE", os.path.join(tmp, "movers.json")):
+            syms = worker.plan_symbols(date(2026, 12, 2))
+            self.assertEqual([s for s, _ in syms][:3], ["SPY", "QQQ", "IWM"])
+            self.assertTrue(worker.save_next_symbols({"ok": True, "nextDay": "2026-12-02", "keep": ["def"],
+                                                      "symbols": [{"s": "abc", "every": 5}, {"s": "SPY", "every": 10}]}))
+            self.assertEqual(worker.plan_symbols(date(2026, 12, 2)), [("SPY", 10), ("ABC", 5)])
+            self.assertEqual(worker.load_keep(date(2026, 12, 2)), ["DEF"])
+            self.assertEqual(worker.plan_symbols(date(2026, 12, 3))[:3], [("SPY", 10), ("QQQ", 10), ("IWM", 10)])
+
+
+# --------------------------------------------------------------------------- review fixes (worker-d1-fix)
+
+DAY = date(2026, 12, 1)
+
+
+def m5(day: date, until: str, close: float = 100.0, high: float | None = None, low: float | None = None) -> list[Bar]:
+    """5-minute bars from 09:30 up to and including the bar starting at `until`."""
+    out, t = [], at(day, "09:30:00")
+    end = at(day, until + ":00")
+    while t <= end:
+        out.append(Bar(t, close, high or close, low or close, close, 1000.0))
+        t += timedelta(minutes=5)
+    return out
+
+
+def fetched(day: date, until: str, **kw) -> tuple[list[Bar], datetime]:
+    """Bars up to `until` (the newest one forming), fetched one minute after it started (aware ET)."""
+    bars = m5(day, until, **kw)
+    return bars, (bars[-1].time + timedelta(minutes=1)).replace(tzinfo=worker.ET)
+
+
+class FakeHist:
+    """Stands in for worker.hist: bars for every symbol except those in `refuse` (no request slot: None)."""
+
+    def __init__(self, until: str = "10:10", refuse: set[str] | None = None, **kw) -> None:
+        self.until, self.refuse, self.kw = until, set(refuse or ()), kw
+        self.calls: list[tuple[str, str, int]] = []
+
+    async def __call__(self, ib, contract, duration, bar_size="5 mins", prio=worker.P1, max_wait=None):
+        self.calls.append((contract.symbol, duration, prio))
+        if contract.symbol in self.refuse:
+            return None
+        return fetched(DAY, self.until, **self.kw)
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+class ReviewFixTests(unittest.TestCase):
+    def setUp(self):
+        self.push = mock.AsyncMock(return_value=True)
+        self.alert = mock.AsyncMock(return_value=True)
+        self.patches = [mock.patch.object(worker, "CFG", worker.Settings()),
+                        mock.patch.object(worker, "push", self.push),
+                        mock.patch.object(worker, "alert", self.alert),
+                        mock.patch.object(worker, "wall_et", lambda: at(DAY, "10:20:00").replace(tzinfo=worker.ET))]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def day(self, now: str = "10:00:00") -> worker.Day:
+        return worker.new_day(DAY, calendar(), at(DAY, now), day_plan_on=False)
+
+    # 1, 2: the "open" message waits for every symbol, and missing ones are retried
+
+    def test_opening_retries_missing_symbols_before_the_open_message(self):
+        d = self.day()
+        d.held["SPY"] = (m5(DAY, "10:10"), at(DAY, "10:11:00"))  # the 09:55 bar is complete
+        fake = FakeHist(refuse={"CCC"})
+        with mock.patch.object(worker, "load_daily_symbols", return_value=["AAA", "BBB", "CCC", "SPY"]), \
+                mock.patch.object(worker, "hist", fake):
+            run(worker.job_opening(None, d, at(DAY, "10:16:00")))
+            self.assertNotIn("opening", d.done)
+            self.alert.assert_not_called()
+            self.assertEqual({r["symbol"] for r in self.push.call_args.args[0]}, {"SPY", "AAA", "BBB"})
+            fake.refuse.clear()
+            run(worker.job_opening(None, d, at(DAY, "10:21:00")))
+        self.assertIn("opening", d.done)
+        self.alert.assert_called_once_with("open")
+        self.assertEqual([r["symbol"] for r in self.push.call_args.args[0]], ["CCC"])  # only the missing one
+        self.assertEqual([c[0] for c in fake.calls], ["AAA", "BBB", "CCC", "CCC"])     # SPY from the held bars
+        self.assertTrue(all(c[2] == worker.P1 for c in fake.calls))                    # P1 in both modes
+
+    def test_opening_sends_on_the_last_try_even_with_symbols_missing(self):
+        d = self.day()
+        d.held["SPY"] = (m5(DAY, "10:10"), at(DAY, "10:11:00"))
+        with mock.patch.object(worker, "load_daily_symbols", return_value=["AAA", "CCC"]), \
+                mock.patch.object(worker, "hist", FakeHist(refuse={"CCC"})):
+            run(worker.job_opening(None, d, at(DAY, "11:26:00")))
+        self.assertIn("opening", d.done)
+        self.alert.assert_called_once_with("open")
+
+    def test_hot_and_discovery_give_way_to_the_opening_bars(self):
+        cfg = worker.Settings(day_plan=True)
+        d = self.day()
+        d.done.add("gap")
+        d.clock.as_of = at(DAY, "10:05:00")
+        d.last_try["hot"] = d.last_try["discovery"] = at(DAY, "10:10:00")
+        opening_busy = lambda name: name == "opening"  # noqa: E731
+        due = worker.due_jobs(at(DAY, "10:20:00"), d, cfg, opening_busy)
+        self.assertNotIn("hot", due)
+        self.assertNotIn("discovery", due)
+        due = worker.due_jobs(at(DAY, "10:30:00"), d, cfg, opening_busy)  # at most one run skipped
+        self.assertIn("hot", due)
+        d.done.add("opening")
+        self.assertIn("hot", worker.due_jobs(at(DAY, "10:20:00"), d, cfg))
+
+    # 3: the after-close scan
+
+    def test_after_close_scan_fetch_order_and_movers_cap(self):
+        found = [(worker.stock(f"T{i}"), ["TOP_PERC_GAIN"]) for i in range(3)]
+        gl = [(worker.stock("G1"), ["TOP_PERC_GAIN_10"])]
+        recent = ["T1"] + [f"M{i}" for i in range(60)]
+        with mock.patch.object(worker, "scan_many", mock.AsyncMock(side_effect=[found, gl])), \
+                mock.patch.object(worker, "load_movers", return_value=recent):
+            scan = run(worker.new_daily_scan(None, DAY, ["KP"]))
+        self.assertEqual(scan.order[:5], ["QQQ", "SPY", "IWM", "KP", "T0"])
+        self.assertEqual(scan.order[-1], f"M{worker.MOVERS_CAP - 1}")
+        self.assertEqual(sum(1 for s in scan.order if s.startswith("M")), worker.MOVERS_CAP)
+        self.assertIn("RECENT_MOVER", scan.pool["T1"][1])  # a mover already in the scan keeps its tag
+
+    def test_after_close_scan_retries_missing_symbols_and_index_etfs(self):
+        d = self.day("16:30:00")
+        pool = {s: (worker.stock(s), [src]) for s, src in [("QQQ", "INDEX"), ("SPY", "INDEX"), ("AAA", "TOP_PERC_GAIN")]}
+        d.scan = worker.DailyScan(pool, ["QQQ", "SPY", "AAA"])
+        year = [["2026-11-30", 1, 1, 1, 1, 1]] * 30
+        replies = {"QQQ": [None, year], "SPY": [[], year], "AAA": [year]}  # QQQ: no slot; SPY: no bars at first
+        calls = []
+
+        async def bars_daily(ib, c, prio=worker.P1, max_wait=None, duration="1 Y"):
+            calls.append((c.symbol, prio, max_wait))
+            return replies[c.symbol].pop(0)
+
+        msg = mock.AsyncMock()
+        with mock.patch.object(worker, "bars_daily", bars_daily), mock.patch.object(worker, "after_scan_message", msg), \
+                mock.patch.object(worker, "daily_scan_rows", lambda today, scan: [{"symbol": s} for s in scan.bars]):
+            run(worker.job_daily(None, d, at(DAY, "16:30:00")))
+            self.push.assert_not_called()
+            msg.assert_not_called()
+            run(worker.job_daily(None, d, at(DAY, "16:40:00")))
+        self.assertEqual([c[0] for c in calls], ["QQQ", "SPY", "AAA", "QQQ", "SPY"])
+        self.assertTrue(all(c[2] == worker.SCAN_WAIT for c in calls))
+        self.assertEqual(sorted(r["symbol"] for r in self.push.call_args.args[0]), ["AAA", "QQQ", "SPY"])
+        self.assertIn("daily", d.done)
+        msg.assert_called_once()
+
+    # 4: the SPY probe's bars are reused
+
+    def test_spy_probe_bars_serve_the_opening_bars(self):
+        d = self.day()
+        fake = FakeHist()
+        with mock.patch.object(worker, "hist", fake), \
+                mock.patch.object(worker, "load_daily_symbols", return_value=["AAA", "SPY"]):
+            self.assertTrue(run(worker.opening_ready(None, d)))
+            self.assertEqual(worker.opening_symbols(d)[0], "SPY")
+            self.assertEqual(run(worker.run_opening(None, d, ["SPY", "AAA"])), [])
+        self.assertEqual([c[0] for c in fake.calls], ["SPY", "AAA"])  # no second SPY request
+        self.assertIsNotNone(d.opening_rows["SPY"])
+
+    # 5: discovery does not keep re-picking 7-8% names
+
+    def test_discovery_moves_on_from_names_that_pass_7_but_not_8_percent(self):
+        d = self.day()
+        names = ["A", "B", "C", "D"]
+        for s in names:
+            d.daily[s] = []
+            d.prev_close[s] = (100.0, "daily")
+        found = [(worker.stock(s), ["TOP_PERC_GAIN_10"]) for s in names]
+        fake = FakeHist(close=107.5, high=107.6, low=99.5)  # passes 7%, not a ±8% mover
+        with mock.patch.object(worker, "CFG", worker.Settings(day_plan=True)), \
+                mock.patch.object(worker, "scan_many", mock.AsyncMock(return_value=found)), \
+                mock.patch.object(worker, "hist", fake):
+            run(worker.job_discovery(None, d, at(DAY, "10:00:00")))
+            self.assertEqual([c[0] for c in fake.calls], ["A", "B", "C"])
+            run(worker.job_discovery(None, d, at(DAY, "10:10:00")))
+        self.assertEqual([c[0] for c in fake.calls][3:], ["D"])
+        self.assertFalse(d.focus.hints)
+
+    def test_discovery_counts_names_without_a_slot_apart(self):
+        d = self.day()
+        d.daily["A"], d.prev_close["A"] = [], (100.0, "daily")
+        scan = mock.AsyncMock(return_value=[(worker.stock("A"), ["TOP_PERC_GAIN_10"])])
+        with mock.patch.object(worker, "scan_many", scan), mock.patch.object(worker, "hist", FakeHist(refuse={"A"})), \
+                self.assertLogs("worker", "INFO") as logs:
+            run(worker.job_discovery(None, d, at(DAY, "10:00:00")))
+        self.assertNotIn("A", d.checked)  # checked on a later run
+        self.assertTrue(any("0 checked, 1 without a request slot" in m for m in logs.output))
+
+    # 6: symbol lists are cut by importance
+
+    def test_live_and_eod_lists_keep_spy_and_every_plan_symbol(self):
+        now = at(DAY, "15:00:00")
+        d = self.day()
+        d.plan = ["SPY", "ZZZ", "YYY"]
+        for s in d.plan:
+            d.focus.set(s, 10, now, worker.PIN_TTL, "plan")
+        for i in range(30):
+            d.focus.set(f"AG{i:02d}", 5, now, worker.ENGINE_TTL, "gap")
+            d.focus.set(f"AM{i:02d}", 5, now, worker.MOVER_TTL, "mover")
+        r = worker.ranked(d, d.focus.active(now))
+        self.assertEqual(r[:3], ["SPY", "ZZZ", "YYY"])
+        self.assertTrue(all(s.startswith("AG") for s in r[3:33]))
+        eod = worker.eod_symbols(d, now)
+        self.assertEqual(len(eod), worker.LIVE_SYMBOLS)
+        self.assertTrue({"SPY", "ZZZ", "YYY"} <= set(eod))
+
+    # 7: reconnects back off
+
+    def test_reconnect_backs_off_and_logs_once_per_streak(self):
+        b = worker.Backoff()
+        delays, logged = [], []
+        for i in range(7):
+            logged.append(b.failed(i * 1000.0, "refused"))
+            delays.append(b.delay_s)
+        self.assertEqual(delays, [30, 60, 120, 240, 300, 300, 300])
+        self.assertEqual(logged, [True] + [False] * 6)
+        self.assertTrue(b.failed(7000.0, "timeout"))  # a different error is worth a line
+        self.assertFalse(b.due(7000.0 + 299))
+        self.assertEqual(b.succeeded(), 8)
+        self.assertTrue(b.due(0.0))
+
+    def test_ensure_connected_waits_between_attempts(self):
+        ib = mock.Mock()
+        ib.isConnected.return_value = False
+        ib.connectAsync = mock.AsyncMock(side_effect=ConnectionRefusedError("refused"))
+        b = worker.Backoff()
+
+        async def ticks():
+            for _ in range(5):  # five ticks in a row (the loop's 5 s, compressed)
+                await worker.ensure_connected(ib, b)
+
+        run(ticks())
+        self.assertEqual(ib.connectAsync.await_count, 1)
+        self.assertTrue(ib.connectAsync.call_args.kwargs["readonly"])
+
+    # 8: hot reuses bars the cycle holds
+
+    def test_hot_snapshot_reuses_fresh_held_bars(self):
+        d = self.day()
+        now = at(DAY, "10:20:00")
+        d.held["HELD"] = (m5(DAY, "10:00", close=110.0), now - timedelta(minutes=4))
+        d.prev_close["HELD"] = (100.0, "daily")
+        d.held["OLD"] = (m5(DAY, "10:00"), now - timedelta(minutes=30))
+        d.prev_close["OLD"] = (100.0, "daily")
+        hot = [(worker.stock(s), ["TOP_PERC_GAIN"]) for s in ("HELD", "OLD")]
+        fake = FakeHist()
+        with mock.patch.object(worker, "scan_many", mock.AsyncMock(return_value=hot)), mock.patch.object(worker, "hist", fake):
+            out = run(worker.run_hot(None, d))
+        self.assertEqual([c[0] for c in fake.calls], ["OLD"])
+        self.assertTrue(all(c[2] == worker.P2 for c in fake.calls))
+        item = next(i for i in out[0]["payload"]["items"] if i["symbol"] == "HELD")
+        self.assertEqual(item["change_pct"], 10.0)
+
+    # 9: the gap scanners run again while they found nothing
+
+    def test_gap_scanners_run_again_while_empty(self):
+        d = self.day("09:35:20")
+        gaps = mock.AsyncMock(side_effect=[[], [(worker.stock("GAPX"), ["HIGH_OPEN_GAP"])]])
+        not_ready = mock.AsyncMock(return_value=fetched(DAY, "09:30"))
+        with mock.patch.object(worker, "gap_candidates", gaps), mock.patch.object(worker, "spy_probe", not_ready):
+            for t in ("09:35:20", "09:36:20", "09:37:20"):
+                run(worker.job_gap(None, d, at(DAY, t)))
+        self.assertEqual(gaps.await_count, 2)
+        self.assertEqual(d.gap, ["GAPX"])
+        self.assertNotIn("gap", d.done)
+
+    # 10: one evening message
+
+    def test_preopen_reply_without_next_symbols_sends_no_close_message(self):
+        calls = []
+
+        def post(rows=None, function="ingest", body=None):
+            calls.append(function)
+            return '{"ok":true}'  # no nextDay: nothing to save
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(worker, "CFG", worker.Settings(day_plan=True)), \
+                mock.patch.object(worker, "_post", post), mock.patch.object(worker, "NEXT_FILE", os.path.join(tmp, "n.json")):
+            run(worker.after_scan_message())
+        self.assertEqual(calls, ["day-plan"])
+        self.alert.assert_not_called()
+
+    # 11: the final sweep retries before eod
+
+    def test_final_sweep_retries_missing_symbols_before_eod(self):
+        d = self.day("16:20:20")
+        d.plan = ["SPY", "LATE"]
+        fake = FakeHist(until="15:55", refuse={"LATE"})
+        live = mock.AsyncMock()
+        final_at = d.times.final_at
+        with mock.patch.object(worker, "hist", fake), mock.patch.object(worker, "live_call", live):
+            run(worker.job_final(None, d, final_at))
+            live.assert_not_called()
+            self.assertNotIn("final", d.done)
+            fake.refuse.clear()
+            run(worker.job_final(None, d, final_at + timedelta(minutes=5)))
+        self.assertEqual([c[0] for c in fake.calls], ["SPY", "LATE", "LATE"])
+        self.assertTrue(all(c[2] == worker.P0 for c in fake.calls))
+        live.assert_awaited_once()
+        self.assertEqual(live.call_args.args[1:3], ("eod", ["SPY", "LATE"]))
+        self.assertIn("final", d.done)
+
+    def test_final_sweep_goes_to_eod_on_its_last_try(self):
+        d = self.day("16:20:20")
+        d.plan = ["SPY", "LATE"]
+        live = mock.AsyncMock()
+        last = d.times.final_at + worker.FINAL_WINDOW - timedelta(minutes=5)
+        with mock.patch.object(worker, "hist", FakeHist(until="15:55", refuse={"LATE"})), \
+                mock.patch.object(worker, "live_call", live):
+            run(worker.job_final(None, d, last))
+        live.assert_awaited_once()
+        self.assertIn("final", d.done)
+
+
+if __name__ == "__main__":
+    unittest.main()

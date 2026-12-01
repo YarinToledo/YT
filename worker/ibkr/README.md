@@ -1,8 +1,8 @@
-# IBKR worker (cloud)
+# IBKR worker
 
-Runs IB Gateway (paper account, read-only API) plus `worker.py` on a small Linux server. During US market hours it pushes
-Opening Range Breakout signals and a hot-stocks snapshot to Supabase; the app shows them on **Hot Stocks → Live from IBKR**.
-It never places orders.
+Runs next to TWS or IB Gateway (paper account, read-only API) and pushes market data to Supabase: a hot-stocks snapshot,
+the after-close scan with daily bars, the first 30 minutes of the session, and (with `DAY_PLAN=1`) 5-minute session bars
+for **Today's trading plan**. It never places, changes or cancels orders, and it connects with `readonly=True`.
 
 ## One-time setup
 
@@ -30,25 +30,100 @@ It never places orders.
    tick *Enable ActiveX and Socket Clients* and *Read-Only API*, socket port **7497**, *Allow connections from localhost only*.
 3. `cp .env.example .env`, fill in the Supabase values and `INGEST_SECRET`, and uncomment `IB_HOST=127.0.0.1`, `IB_PORT=7497`.
    The TWS login itself is not needed in `.env` when you log in to TWS by hand.
-4. `./run-local.sh` — keep it running (and the Mac awake) during US market hours.
+4. `./run-local.sh`: keep it running (and the Mac awake) during US market hours.
 
-## Schedule (New York time)
+## Settings (.env)
 
-| When | What |
-|---|---|
-| every 15 min | heartbeat (shows online/offline in the app) |
-| 9:36 | ORB scan: IBKR scanners → 15 days of 5-min bars per candidate → top 20 long signals |
-| 9:50–16:05, every 10 min | hot-stocks snapshot + status of today's ORB signals |
+| Variable | Default | What it does |
+|---|---|---|
+| `DAY_PLAN` | `0` | `1` turns on the day-plan jobs: the gap job, the 5-minute cycle, discovery, the final sweep, `session_bars` rows and the calls to the `day-plan` Edge Function. Keep `0` until the day-plan migration and function are deployed: the `ingest` function rejects `session_bars` before that. |
+| `ORB` | `0` | `1` turns the Opening Range Breakout back on (9:36). It is not a course strategy and its ~40 requests compete with the gap job. |
+| `HIST_CAP_10M` | `54` | Historical-data requests per 10 minutes. IBKR allows 60; after a pacing error (162) the worker halves the cap for 10 minutes. |
+| `ALERTS` | `1` | `0` turns the Telegram messages off (scan-alert, and day-plan's `send`). |
+| `DAILY_EXTRA` | – | Comma-separated symbols always in the after-close scan. |
+| `DAILY_CANDIDATES`, `HOT_ROWS`, `ORB_CANDIDATES` | 40, 15, 40 | Scanner sizes. |
+| `IB_HOST`, `IB_PORT`, `IB_CLIENT_ID` | `ib-gateway`, `4004`, `17` | Where TWS / IB Gateway listens. Only one process can use a client id. |
 
-Tests for the ORB logic: `python3 -m unittest test_orb`.
+## Data delay
+
+Without a real-time **API** market-data subscription, IBKR serves historical bars to the API about **15 minutes late**
+(the 14:45 bar is the newest at 15:00), `keepUpToDate` sends no updates, real-time bars fail with error 420 and quotes
+come back empty. The worker therefore:
+
+- waits for bars by asking SPY first: the gap job needs the 09:30 bar complete (≈09:50), the opening bars need the 09:55
+  bar complete (≈10:16), and the after-close scan runs at 16:30 so the day's daily bar is final;
+- treats the newest bar of each request as still forming (`m5_live`) and labels every `session_bars` row with `as_of`,
+  `lag_s` and `delayed`; the heartbeat carries the same lag and a `stale` flag when bars stop coming.
+
+Real-time data needs a US real-time market-data subscription with API access on the **live** IBKR account, shared to
+the paper account (Client Portal → Settings → Paper Trading Account). Once it is active the lag drops to seconds and
+the "delayed" labels go away; no code change is needed.
+
+## Schedule
+
+New York time. Israel is New York + 7 hours (+6 in the weeks when the two countries' daylight-saving dates differ, in
+March and around the end of October). The worker follows the NYSE calendar: no jobs on weekends and holidays, and on
+half days (13:00 close) the jobs tied to the close move with it.
+
+| New York | Israel (Dec) | Job | Half day (NY) |
+|---|---|---|---|
+| every 15 min, any day | | heartbeat (v2: phase, lag, stale, request budget, focus, recent errors) | same |
+| 9:35:20, then every 60 s until the 9:30 bar is complete (≈9:50), up to 10:30 | 16:35 | **gap job** (`DAY_PLAN=1`): gap scanners, 5-min bars of the gap candidates (3 days), plan symbols and SPY → `session_bars` → `day-plan live` | same |
+| 9:36–10:30, every 3 min | 16:36 | ORB (`ORB=1` only) | same |
+| every 5 min (boundary + 20 s) after the gap job, to 16:15 | 16:55–23:15 | **cycle** (`DAY_PLAN=1`): 5-min bars of the symbols in focus → `session_bars` → `day-plan live` → heartbeat | to 13:15 |
+| 9:45–15:30, every 10 min | 16:45–22:30 | **discovery** (`DAY_PLAN=1`): gainers/losers scan, ±8% movers join the focus for an hour | to 12:30 |
+| 9:50–16:05, every 10 min | 16:50–23:05 | hot-stocks snapshot (requests never wait; with `DAY_PLAN=1` bars the cycle fetched in the last 10 minutes are reused; it and discovery skip one run while the opening bars are due) | to 13:05 |
+| from 10:01, every 5 min until 11:30, once the 9:55 bar is complete (≈10:16) | ≈17:16 | `opening_bars` → scan-alert "open". Symbols without a request slot are fetched on the next try; "open" waits for them until the last try | same |
+| 16:20:20 (missing symbols retried every 5 min, up to 2 h) | 23:20 | **final sweep** (`DAY_PLAN=1`) → `day-plan eod` | 13:20:20 |
+| 16:30 (retries every 10 min until 20:00; missing symbols are fetched again first) | 23:30 | after-close scan → `daily_scan` → scan-alert "close" (with `DAY_PLAN=1`: `day-plan preopen`, falling back to "close" only when that call fails) | 13:30 |
+
+The **focus** is the list the cycle polls: the plan symbols from the last `preopen` reply (or, without one, QQQ, SPY,
+IWM, `DAILY_EXTRA` and the recent big movers; at most 14), SPY, the gap candidates, `day-plan`'s watch hints
+(every 5 or 10 minutes, 0 = drop) and discovered movers. Hints lapse after 30 minutes (movers after an hour) unless
+renewed; if `day-plan` cannot be reached the worker keeps the plan symbols and SPY.
+
+**Request budget** (`pacer.py`): at most `HIST_CAP_10M` historical requests in any 10 minutes, no identical request
+within 15 s, at most 5 per contract in 2 s. Priorities: the gap job and final sweep wait up to 60 s for a slot, plan
+symbols up to 30 s, candidates never wait (they move to the next cycle) and discovery pauses after a pacing error.
+Requests that wait stand in one line, by priority and then arrival, so a batch is served in its own order and later
+requests cannot take the slots it waits for. The opening bars (P1) let each request wait 15 minutes; the after-close
+scan lets each wait 35 minutes (four windows, ~200 symbols) and fetches the index ETFs, `KEEP` and `WATCH` first.
+A symbol that still gets no slot is logged and fetched on the job's next try.
+
+**After-close scan symbols:** the four TWS scanners from $1 (TOP_PERC_GAIN, HOT_BY_VOLUME, MOST_ACTIVE,
+TOP_OPEN_PERC_GAIN), the lesson-3 gainers and losers (price > $10, volume > 500K, kept when the day moved at least 7%:
+`TOP_PERC_GAIN_10`, `TOP_PERC_LOSE`), QQQ, SPY and IWM (`INDEX`), `DAILY_EXTRA` (`WATCH`), big movers of the last 5
+days (`RECENT_MOVER`, at most 30 not already in the scan, newest first) and the day plan's open multi-day plans (`KEEP`).
+
+**Reconnects:** while TWS is unreachable the worker tries again after 30 s, then twice as long each time, up to every
+5 minutes, and logs the first failure of a streak (or a new error) only.
+
+## NYSE calendar
+
+`nyse.py` reads `nyse_calendar.json`, which `npm run sync:shared` in apps/web writes from `marketClock.ts`, so the app
+and the worker use the same holidays and early closes. Without the file, or for a year it does not cover, every weekday
+counts as a full session and the worker logs one warning.
+
+## Local files (gitignored)
+
+`.daily_symbols.json` (the scan's symbols for the opening bars), `.daily_movers.json` (big movers, 5 days),
+`.daily_context.json` (70 daily bars per scanned symbol, for `session_bars`), `.next_symbols.json` (the `preopen`
+reply) and `worker.log`.
+
+## Tests
+
+`python3 -m unittest discover -p 'test_*.py'` in this folder (no TWS or network): the pacer, session bars, the calendar,
+the schedule, the `DAY_PLAN=0` default, the gainers/losers filter, ORB, and a check that no source file calls an order
+function.
 
 ## Telegram alerts
 
-After the after-close scan (16:15 ET) and after the first 30 minutes of the session (10:01 ET) the worker asks the
-`scan-alert` Edge Function to send a Telegram message: setups that meet every daily rule, and the day-after entry
-levels from the first 30-minute candle. The function runs the app's own scanner code (`npm run sync:shared` in
-apps/web copies it into `supabase/functions/_shared/scan`).
+After the after-close scan (16:30 ET) and once the first 30 minutes of the session are complete (≈10:16 ET with
+delayed data) the worker asks the `scan-alert` Edge Function to send a Telegram message: setups that meet every daily
+rule, and the day-after entry levels from the first 30-minute candle. The function runs the app's own scanner code
+(`npm run sync:shared` in apps/web copies it into `supabase/functions/_shared/scan`).
 
 Setup: create a bot with @BotFather, send it any message, then set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in
 Supabase → Edge Functions → Secrets, deploy `scan-alert`, and run `python worker.py --alert-test`.
-`ALERTS=0` in .env turns the alerts off.
+`ALERTS=0` in .env turns the alerts off. With `DAY_PLAN=1`, `python worker.py --day-plan-test` asks the `day-plan`
+function for its test message.
