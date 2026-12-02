@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { barCloses, lotsFromTrades, toCloses, trackVsBenchmarks, tradeDay } from './ltTrack'
+import { LT_CRITERIA_V2 } from './ltCriteria'
+import { barCloses, lotsFromTrades, marketDrop, periodReturns, toCloses, trackVsBenchmarks, tradeDay, trimCheck } from './ltTrack'
 import type { Trade } from './types'
 
 const trade = (id: string, symbol: string, quantity: number, entry: number, opened: string, patch: Partial<Trade> = {}): Trade => ({
@@ -113,5 +114,54 @@ describe('tracking against QQQ and SPY', () => {
     expect(tradeDay('2026-02-30T14:00:00Z')).toBeNull()                         // Date.parse would roll it into March
     expect(toCloses([{ symbol: 'QQQ', day: '2026-01-05', close: 500 }, { symbol: 'QQQ', day: 'bad', close: 1 }])).toEqual({ QQQ: { '2026-01-05': 500 } })
     expect(barCloses([['2026-01-05', 1, 2, 0.5, 1.5, 100], { date: '2026-01-06', close: 1.7 }, ['x', 1, 1, 1, 1, 1]])).toEqual({ '2026-01-05': 1.5, '2026-01-06': 1.7 })
+  })
+})
+
+describe('review: calendar-year returns, market-drop steps, trim condition', () => {
+  it('yearly returns from fixed closes', () => {
+    const c = {
+      QQQ: { '2025-12-30': 500, '2025-12-31': 510, '2026-01-02': 520, '2026-12-31': 650 },
+      SPY: { '2025-12-30': 400, '2025-12-31': 404, '2026-01-02': 400, '2026-12-31': 440 },
+      AAPL: { '2025-12-30': 100, '2025-12-31': 105, '2026-01-02': 110, '2026-12-31': 126 },
+      MSFT: { '2026-01-02': 200, '2026-12-31': 240 },
+    }
+    const trades = [trade('a', 'AAPL', 10, 100, '2025-12-30'), trade('m', 'MSFT', 5, 200, '2026-01-02')]
+    const r = trackVsBenchmarks(trades, c, { today: '2026-12-31' })
+    expect(r.missing).toEqual([])
+    const y = periodReturns(r.points, 'year')
+    expect(y.map(x => [x.period, x.from, x.to, x.partial])).toEqual([['2025', '2025-12-30', '2025-12-31', true], ['2026', '2025-12-31', '2026-12-31', true]])
+    // 2025: AAPL 100 → 105. 2026: both lots +20% on their own base, so the money added on 2 Jan is not counted as gain.
+    expect(y[0].pct).toBeCloseTo(5, 9)
+    expect(y[1].pct).toBeCloseTo(20, 9)
+    // Shadow QQQ: 2 units 500 → 510 (+2%); 2026: 2 × 650 + (1000 / 520) × 650 on 1020 + 1000.
+    expect(y[0].bench.QQQ).toBeCloseTo(2, 9)
+    expect(y[1].bench.QQQ).toBeCloseTo(((2 * 650 + 1000 / 520 * 650) / 2020 - 1) * 100, 9)
+    expect(y[0].bench.SPY).toBeCloseTo(1, 9)
+    expect(periodReturns(r.points, 'month').map(x => x.period)).toEqual(['2025-12', '2026-01', '2026-12'])
+    expect(periodReturns(r.points, 'day')).toHaveLength(4)
+    expect(periodReturns([])).toEqual([])
+  })
+
+  it('drop steps at −23%: 2 at 10%, 1 at 15%', () => {
+    const a = LT_CRITERIA_V2.review.addOnDrop
+    const c = { QQQ: { '2026-01-05': 500, '2026-03-02': 600, '2026-06-01': 520, '2026-11-30': 462 } }
+    const d = marketDrop(c, a, '2026-11-30')!
+    expect([d.high, d.highDay, d.last, d.lastDay]).toEqual([600, '2026-03-02', 462, '2026-11-30'])
+    expect(d.dropPct).toBeCloseTo(23, 9)
+    expect([d.stepsAtMin, d.stepsAtMax, d.src]).toEqual([2, 1, 'invest-workshop-2@1:54:15–1:54:34'])
+    // Exactly −20% is two steps at 10%, not one (rounding); closes after `today` are ignored.
+    expect(marketDrop({ QQQ: { '2026-01-05': 500, '2026-02-02': 400 } }, a)!.stepsAtMin).toBe(2)
+    expect(marketDrop(c, a, '2026-03-02')).toMatchObject({ dropPct: 0, stepsAtMin: 0, stepsAtMax: 0 })
+    expect(marketDrop({}, a)).toBeNull()
+  })
+
+  it('trim condition: gain plus P/E vs 30, no number taught for the gain', () => {
+    const t = LT_CRITERIA_V2.review.trim
+    expect(trimCheck({ s: 'NVDA', cost: 1000, value: 3000, pe: 56.26 }, t)).toMatchObject({ gainPct: 200, peOver: true, gainMet: null, gainRule: 'no_number_taught', both: null })
+    expect(trimCheck({ s: 'GOOGL', cost: 1000, value: 2000, pe: 23 }, t)).toMatchObject({ peOver: false, both: false })
+    expect(trimCheck({ s: 'X', cost: 1000, value: 900, pe: 80 }, t)).toMatchObject({ gainMet: false, both: false })
+    expect(trimCheck({ s: 'Y', cost: 1000, value: null, pe: null }, t)).toMatchObject({ gainPct: null, peOver: null, both: null })
+    expect(trimCheck({ s: 'NVDA', cost: 1000, value: 3000, pe: 56.26 }, { ...t, minGainPct: 100 })).toMatchObject({ gainMet: true, gainRule: 'min_gain', both: true })
+    expect(trimCheck({ s: 'NVDA', cost: 1000, value: 3000, pe: 56.26 }, { ...t, mode: 'off' })).toBeNull()
   })
 })

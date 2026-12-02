@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { LESSON_MODEL, longTermHoldings } from './allocation'
-import { buildLtPlan, collectCandidates, proposeSlots, slotOptions, top10Diff, top10Review, type PlanCandidate } from './ltPlan'
+import { upgradeV1, LT_CRITERIA_V1 } from './ltCriteria'
+import { buildLtPlan, collectCandidates, drawdownScenario, optionsSleeveUse, proposeSlots, riskProfile, slotOptions, top10Diff, top10Pe, top10Review, type PlanCandidate } from './ltPlan'
 import type { ScreenRow } from './ltTypes'
 import type { Trade } from './types'
 
@@ -172,5 +173,66 @@ describe('plan, candidates and the Top-10 review', () => {
 
   it('diffs the annual swap with share classes merged', () => {
     expect(top10Diff(['AAPL', 'GOOGL', 'INTC'], ['GOOG', 'AAPL', 'AVGO'])).toEqual({ stay: ['AAPL', 'GOOGL'], out: ['INTC'], in: ['AVGO'] })
+  })
+})
+
+describe('portfolio construction V2 (invest3 §4)', () => {
+  it('all-tech slots warn', () => {
+    const tech = ['Information Technology', 'Communication Services', 'Technology']
+    const names = Array.from({ length: 10 }, (_, i) => cand(`T${i}`, { sector: tech[i % 3], valFactor: 0.9 - i * 0.01 }))
+    const noCap = (c = slotOptions({ ...LESSON_MODEL, maxSectorPct: 0 })) => c
+    expect(proposeSlots(names, noCap()).warnings).toEqual(['all_tech'])
+    // One non-tech name clears it; an unknown sector is not counted as tech.
+    expect(proposeSlots([...names.slice(0, 9), cand('XOM', { sector: 'Energy' })], noCap()).warnings).toEqual([])
+    expect(proposeSlots([...names.slice(0, 9), cand('UNK', { sector: null })], noCap()).warnings).toEqual([])
+    // Off under a stored version-1 rule set (upgradeV1: requireNonTech false).
+    expect(proposeSlots(names, slotOptions({ ...LESSON_MODEL, maxSectorPct: 0 }, upgradeV1(LT_CRITERIA_V1))).warnings).toEqual([])
+  })
+
+  it('25 → conservative, 30 → conservative, 50 → medium, 50.1 → high', () => {
+    expect([25, 30, 50, 50.1].map(x => riskProfile(x).band)).toEqual(['conservative', 'conservative', 'medium', 'high'])
+    expect(riskProfile(null).band).toBeNull()
+    expect(riskProfile(40, null).band).toBeNull()
+    expect(riskProfile(40).src).toBe('invest-workshop-2@0:57:52–0:59:09')
+  })
+
+  it('50% stocks vs 20% budget → over (−21.12%)', () => {
+    const d = drawdownScenario(50, 20)
+    expect(d.worst).toMatchObject({ id: 'ndx_2008', year: 2008, yearPct: -42.24 })
+    expect(d.worst!.portfolioPct).toBeCloseTo(-21.12, 9)
+    expect(d.rows.map(r => r.portfolioPct)).toEqual([-21.12, -19.155].map(x => expect.closeTo(x, 9)))
+    expect(d.over).toBe(true)
+    expect(drawdownScenario(40, 20).over).toBe(false)               // −16.90%
+    expect(drawdownScenario(50, null).over).toBeNull()               // no budget typed: no verdict
+    expect(drawdownScenario(null, 20)).toMatchObject({ rows: [], worst: null, over: null })
+  })
+
+  it('META 29 under, NVDA 56.26 over', () => {
+    const names = [
+      cand('META', { top10: true, pe: 29, sector: 'Communication Services' }),
+      cand('NVDA', { top10: true, pe: 56.26 }),
+      cand('TSLA', { top10: true, pe: 70.22, sector: 'Consumer Discretionary' }),
+      cand('GOOGL', { top10: true, pe: 23, sector: 'Communication Services' }),
+      cand('NOPE', { top10: true, pe: null, sector: 'Health Care' }),     // unknown P/E: no tag
+      cand('XOM', { pe: 40, sector: 'Energy' }),                          // not Top 10: the check does not apply
+    ]
+    const p = proposeSlots(names, opts())
+    const over = p.slots.filter(x => x.tags.includes('pe_above_top10_max')).map(x => x.s)
+    expect(over.sort()).toEqual(['NVDA', 'TSLA'])
+    // Basis: non-GAAP TTM when typed, else GAAP TTM (A).
+    expect(top10Pe({ pe: 56.26, price: 120 }, 4)).toBe(30)
+    expect(top10Pe({ pe: 56.26, price: 120 })).toBe(56.26)
+    expect(top10Pe(undefined)).toBeNull()
+    const cands = collectCandidates({ rows: [], top10: ['NVDA'], held: [], metrics: { NVDA: { sector: 'Information Technology', cap: 3e12, ni: 7e10, pe: 56.26, price: 120 } }, inputs: { NVDA: { ttmEpsAdj: 3 } } })
+    expect(cands[0].pe).toBe(40)
+  })
+
+  it('premiums against the options sleeve', () => {
+    const u = optionsSleeveUse([{ s: 'MU', premium: 2000 }, { s: 'MU', premium: 1000 }, { s: 'AAPL', premium: 14_000 }], { base: 100_000, optionsPct: 15 }, 10)
+    expect([u.sleeveUsd, u.totalPremium, u.overSleeve]).toEqual([15_000, 17_000, true])
+    expect(u.usedPct).toBeCloseTo(113.333, 3)
+    expect(u.perName).toEqual([{ s: 'MU', premium: 3000, pctOfPortfolio: 3, over: false }, { s: 'AAPL', premium: 14_000, pctOfPortfolio: expect.closeTo(14, 9), over: true }])
+    const none = optionsSleeveUse([{ s: 'MU', premium: 500 }], { base: 100_000, optionsPct: 0 })
+    expect([none.usedPct, none.overSleeve, none.perName[0].over]).toEqual([null, null, null])
   })
 })

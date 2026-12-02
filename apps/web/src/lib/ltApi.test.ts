@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import {
   cacheUsable, defaultFy1End, epsOf, formToInputs, freshness, heldSymbols, inputsFor, inputsInsert, inputsToForm, inputsVersion, jobAt,
-  lastCloses, latestInputs, loadCloses, LT_MIGRATION, LT_MISSING_KEY, ltMissing, mergeCloses, metricsFor, metricsMap, parseNum, priceTone,
+  lastCloses, latestInputs, loadCloses, LT_CRON_MIGRATION, LT_MIGRATION, LT_MISSING_KEY, ltMissing, mergeCloses, metricsFor, metricsMap, parseNum, priceTone,
   readMetricsCache, snapFacts, staleSymbols, toCriteriaRow, toInputsRow, toJob, toMetrics, toPriceRows, valueFor, writeMetricsCache,
   CLOSES_MAX_PAGES, PAGE, type InputsForm, type LtDb, type LtInputsRow, type SnapFacts,
+  applyPreview, BUILD_MAX, checkOne, fnErrorMsg, gatherLtInputs, ltFnBody, missedGates, monthEnd, runBuild, runRefresh, runSetupCheck,
+  sameInputs, screenUniverse, toAiPreview, toSetupCheck, type LtFn,
 } from './ltApi'
 import { DEMO_SYMBOLS, demoCloses, demoDay, demoInputs, demoJobs, demoMetrics, demoScreen, demoTrades } from './ltDemo'
 import { isLtInputs, type LtInputs } from './ltTypes'
-import { LT_CRITERIA_V1 } from './ltCriteria'
+import { LT_CRITERIA_V1, LT_CRITERIA_V2, upgradeV1, type LtCriteria } from './ltCriteria'
 import { etDay, etInstant, prevSessionDay, sessionsBetween } from './marketClock'
 import { trackVsBenchmarks } from './ltTrack'
+import { screenAll } from './ltRules'
 import { LONGTERM_HE } from './longterm-he'
 import { translate } from './i18n'
 
@@ -149,8 +152,9 @@ describe('calculator input form', () => {
   it('an empty form has the next two year ends and no values', () => {
     const f = inputsToForm(null, TODAY)
     expect(f.asOf).toBe(TODAY)
-    expect(f.fy1).toMatchObject({ label: 'FY1', periodEnd: '2027-12-31', low: '', basis: 'adjusted' })
-    expect(f.fy2.periodEnd).toBe('2028-12-31')
+    expect(f.est[0]).toMatchObject({ label: 'FY1', periodEnd: '2027-12-31', low: '', basis: 'adjusted' })
+    expect(f.est[1].periodEnd).toBe('2028-12-31')
+    expect(f.est.map(e => e.label)).toEqual(['FY1', 'FY2', 'FY3', 'FY4', 'FY5', 'FY6'])
     expect(formToInputs(f)).toEqual({ ok: true, data: { asOf: TODAY, urls: {} } })
   })
 
@@ -175,14 +179,25 @@ describe('calculator input form', () => {
     expect(fail({ ...base(), waccPct: '0' })).toMatchObject({ field: 'waccPct', key: 'WACC must be above 0% and at most 50%.' })
     expect(fail({ ...base(), multiple: '1001' })).toMatchObject({ field: 'multiple', key: 'The P/E multiple must be above 0 and at most 1000.' })
     expect(fail({ ...base(), sector: 'x'.repeat(81) })).toMatchObject({ field: 'sector', key: 'Keep the sector under 80 characters.' })
-    expect(fail({ ...base(), fy1: { ...base().fy1, low: '9', avg: '5' } })).toEqual({ field: 'fy1', key: 'Fill low, average and high for {y}, with low ≤ average ≤ high.', vars: { y: 'FY1' } })
-    expect(fail({ ...base(), fy2: { ...base().fy2, low: '5', avg: '6', high: '7', analysts: '' } })).toEqual({ field: 'fy2', key: 'Enter the number of analysts for {y}.', vars: { y: 'FY2' } })
-    expect(fail({ ...base(), fy1: { ...base().fy1, periodEnd: '' } })).toEqual({ field: 'fy1', key: 'Enter the fiscal year end for {y}.', vars: { y: 'FY1' } })
+    const est = (i: number, e: Partial<InputsForm['est'][number]>) => { const b = base(); return { ...b, est: b.est.map((x, j) => (j === i ? { ...x, ...e } : x)) } }
+    expect(fail(est(0, { low: '9', avg: '5' }))).toEqual({ field: 'fy1', key: 'Fill low, average and high for {y}, with low ≤ average ≤ high.', vars: { y: 'FY1' } })
+    expect(fail(est(1, { low: '5', avg: '6', high: '7', analysts: '' }))).toEqual({ field: 'fy2', key: 'Enter the number of analysts for {y}.', vars: { y: 'FY2' } })
+    expect(fail(est(0, { periodEnd: '' }))).toEqual({ field: 'fy1', key: 'Enter the fiscal year end for {y}.', vars: { y: 'FY1' } })
     expect(fail({ ...base(), urls: { ...base().urls, growth: 'http://example.com' } })).toMatchObject({ field: 'url_growth', key: 'Links must start with https://' })
   })
 
+  it('labels the estimate years in fiscal order, whatever the row order; typed labels stay', () => {
+    const b = inputsToForm(null, TODAY)
+    const row = (i: number, periodEnd: string, label = `FY${i + 1}`) => ({ ...b.est[i], label, periodEnd, low: '1', avg: '2', high: '3', analysts: '10' })
+    const r = formToInputs({ ...b, est: b.est.map((x, i) => (i === 0 ? row(0, '2028-09-30') : i === 1 ? row(1, '2027-09-30') : x)) })
+    expect(r.ok && [r.data.fy1?.label, r.data.fy1?.periodEnd, r.data.fy2?.label]).toEqual(['FY1', '2027-09-30', 'FY2'])
+    const typed = formToInputs({ ...b, est: b.est.map((x, i) => (i === 0 ? row(0, '2028-09-30', 'Sep 2028') : i === 1 ? row(1, '2027-09-30') : x)) })
+    expect(typed.ok && [typed.data.fy1?.label, typed.data.fy2?.label]).toEqual(['FY1', 'Sep 2028'])
+  })
+
   it('keeps https links and leaves out empty estimate years', () => {
-    const f = { ...base(), urls: { growth: ' https://example.com/a ', wacc: '', estimates: '', other: '' }, fy2: inputsToForm(null, TODAY).fy2 }
+    const b = inputsToForm(demoInputs(TODAY).CEDARH, TODAY)
+    const f = { ...b, urls: { growth: ' https://example.com/a ', wacc: '', estimates: '', other: '' }, est: b.est.map((x, i) => (i === 1 ? inputsToForm(null, TODAY).est[1] : x)) }
     const r = formToInputs(f)
     expect(r.ok).toBe(true)
     if (r.ok) {
@@ -242,6 +257,8 @@ describe('freshness', () => {
     expect(f.metricsAt).toBe('2026-11-30T22:00:00Z')
     expect(f.failed).toEqual(['prices'])
     expect(f.covered).toBe(true)
+    // a failed one-symbol refresh (a mistyped "Why not?") is not a failed data run
+    expect(freshness({ universe: 1, facts: 1, priceDay: TODAY, jobs: [toJob({ job: 'refresh', ran_at: '2026-11-30T22:00:00Z', ok: false })!], nportAsOf: null, today: TODAY }).failed).toEqual([])
     const done = freshness({ universe: 1520, facts: 1300, priceDay: TODAY, jobs: [], nportAsOf: null, today: TODAY })
     expect(done.building).toBe(false)
     expect(done.priceTone).toBe('ok')
@@ -283,7 +300,7 @@ describe('demo data (fictional)', () => {
   })
 
   it('the calculator agrees with the demo screen statuses', () => {
-    const v = (s: string) => valueFor({ price: metrics[s].price, metrics: metrics[s], inputs: inputs[s], criteria: LT_CRITERIA_V1 })
+    const v = (s: string) => valueFor({ price: metrics[s].price, metrics: metrics[s], inputs: inputs[s], criteria: LT_CRITERIA_V2 })
     for (const r of screen.filter(x => x.status === 'pass')) {
       const o = v(r.s)
       expect(o.ok && o.value.pass, r.s).toBe(true)
@@ -387,14 +404,17 @@ describe('loadCloses', () => {
 })
 
 describe('Shortlist setup steps', () => {
-  it('name no command the repo does not have, and mark the steps that ship later', () => {
+  it('name no command the repo does not have', () => {
     const root = new URL('../', import.meta.url)
     const src = readFileSync(new URL('components/longterm/ShortlistTab.tsx', root), 'utf8')
     const worker = readFileSync(new URL('../../../worker/ibkr/worker.py', root), 'utf8')
-    for (const m of src.matchAll(/worker\.py((?:\s+--[a-z][a-z-]*)+)/g)) for (const flag of m[1].trim().split(/\s+/)) expect(worker, flag).toContain(`'${flag}'`)
-    expect(src).not.toMatch(/Deploy the long-term Edge Function|Apply the long-term cron migration/)
-    expect(src).toMatch(/LATER_STEPS[^\n]*'function', 'cron', 'universe', 'prices'/)
-    expect(src).toContain("t('Coming later')")
+    let flags = 0
+    for (const m of src.matchAll(/worker\.py((?:\s+--[a-z][a-z-]*)+)/g)) for (const flag of m[1].trim().split(/\s+/)) { flags++; expect(worker, flag).toMatch(new RegExp(`["']${flag}["']`)) }
+    expect(flags).toBeGreaterThan(0)
+    expect(src).not.toMatch(/Deploy the long-term Edge Function/)
+    expect(src).not.toContain('Coming later')
+    expect(existsSync(new URL(`../../../supabase/migrations/${LT_MIGRATION}`, root))).toBe(true)
+    expect(existsSync(new URL(`../../../supabase/migrations/${LT_CRON_MIGRATION}`, root))).toBe(true)
   })
 })
 
@@ -451,5 +471,224 @@ describe('Hebrew (LONGTERM_HE)', () => {
     expect(LONGTERM_HE.Plan).toBe('תוכנית')
     expect(LONGTERM_HE.Shortlist).toBe('רשימה מצומצמת')
     expect([LONGTERM_HE.Must, LONGTERM_HE.Should, LONGTERM_HE.Info, LONGTERM_HE.Off]).toEqual(['חובה', 'רצוי', 'מידע', 'כבוי'])
+  })
+})
+
+describe('estimate years, Seeking Alpha medians and the checklist (invest3-merged §7 item 5)', () => {
+  const empty = () => inputsToForm(null, TODAY)
+  const row = (periodEnd: string, avg: number, analysts: number) => ({ label: '', periodEnd, low: String(avg - 1), avg: String(avg), high: String(avg + 1), analysts: String(analysts), basis: 'adjusted' as const })
+
+  it('monthEnd turns the picked month into its last day', () => {
+    expect(monthEnd('2027-02')).toBe('2027-02-28')
+    expect(monthEnd('2028-02')).toBe('2028-02-29')
+    expect(monthEnd('2026-09')).toBe('2026-09-30')
+    expect(monthEnd('2026-13')).toBe('')
+    expect(monthEnd('')).toBe('')
+  })
+
+  it('saves the filled years in fiscal order: fy1 and fy2 are the first two, estimates holds all of them from three', () => {
+    const f = empty()
+    f.est = f.est.map((e, i) => (i === 0 ? row('2029-08-31', 9, 12) : i === 2 ? row('2027-08-31', 5, 30) : i === 4 ? row('2028-08-31', 7, 1) : e))
+    const r = formToInputs(f)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.data.estimates?.map(e => [e.label, e.periodEnd])).toEqual([['FY1', '2027-08-31'], ['FY2', '2028-08-31'], ['FY3', '2029-08-31']])
+    expect(r.data.fy1?.periodEnd).toBe('2027-08-31')
+    expect(r.data.fy2?.analysts).toBe(1)
+    expect(isLtInputs(r.data)).toBe(true)
+    // Two years stay in fy1/fy2 only, as before.
+    const two = formToInputs({ ...empty(), est: empty().est.map((e, i) => (i < 2 ? row(`${2027 + i}-12-31`, 3 + i, 9) : e)) })
+    expect(two.ok && two.data.estimates).toBeUndefined()
+  })
+
+  it('refuses two years ending on the same day', () => {
+    const f = empty()
+    f.est = f.est.map((e, i) => (i < 2 ? row('2027-12-31', 4 + i, 9) : e))
+    expect(formToInputs(f)).toEqual({ ok: false, field: 'fy2', error: { key: 'Two estimate years end on the same day ({d}).', vars: { d: '2027-12-31' } } })
+  })
+
+  it('keeps Seeking Alpha medians and the checklist only when filled, with their ranges', () => {
+    expect(formToInputs(empty())).toEqual({ ok: true, data: { asOf: TODAY, urls: {} } })
+    const f = empty()
+    f.sectorMed = { ...f.sectorMed, peFwd: '27.8', pegFwd: '1,9', nmPct: '-3' }
+    f.checklist = { thesis: '  cloud demand ', risks: '', articlesBull: '2', articlesBear: '0', countryRisk: 'no', cyclical: '', chartViewed: true }
+    const r = formToInputs(f)
+    expect(r.ok && r.data.sectorMed).toEqual({ asOf: TODAY, peFwd: 27.8, pegFwd: 1.9, nmPct: -3 })
+    expect(r.ok && r.data.checklist).toEqual({ thesis: 'cloud demand', articlesBull: 2, articlesBear: 0, countryRisk: false, chartViewed: true })
+    const bad = (g: Partial<InputsForm>) => { const x = formToInputs({ ...empty(), ...g }); return x.ok ? null : x.field }
+    expect(bad({ sectorMed: { ...empty().sectorMed, peTtm: '0' } })).toBe('sm_peTtm')
+    expect(bad({ sectorMed: { ...empty().sectorMed, ltgPct: '-100' } })).toBe('sm_ltgPct')
+    expect(bad({ sectorMed: { ...empty().sectorMed, pegFwd: '2', asOf: '' } })).toBe('sm_asOf')
+    expect(bad({ checklist: { ...empty().checklist, articlesBear: '2.5' } })).toBe('cl_articlesBear')
+    expect(bad({ checklist: { ...empty().checklist, risks: 'x'.repeat(2001) } })).toBe('cl_risks')
+  })
+
+  it('keeps the source links of other fields through the form', () => {
+    const d: LtInputs = { asOf: TODAY, ltgPct: 12, urls: { ltgPct: 'https://example.com/g', growth: 'https://example.com/a' } }
+    const f = inputsToForm(d, TODAY)
+    expect(f.moreUrls).toEqual({ ltgPct: 'https://example.com/g' })
+    expect(formToInputs(f)).toEqual({ ok: true, data: d })
+  })
+
+  it('an AI preview fills the figures it has and keeps the checklist, typed links and exit P/E', () => {
+    const f = inputsToForm(demoInputs(TODAY).ORBITL, TODAY)
+    f.multiple = '30'
+    const p: LtInputs = {
+      asOf: TODAY, waccPct: 9.1, urls: { waccPct: 'https://example.com/w' },
+      estimates: [
+        { label: 'FY2027', periodEnd: '2027-12-31', low: 5, avg: 5.2, high: 5.5, analysts: 20, basis: 'adjusted' },
+        { label: 'FY2028', periodEnd: '2028-12-31', low: 6, avg: 6.1, high: 6.4, analysts: 15, basis: 'adjusted' },
+        { label: 'FY2029', periodEnd: '2029-12-31', low: 7, avg: 7.3, high: 7.9, analysts: 1, basis: 'adjusted' },
+      ],
+    }
+    const g = applyPreview(f, p, TODAY)
+    expect(g.waccPct).toBe('9.1')
+    expect(g.ltgPct).toBe(f.ltgPct)
+    expect(g.multiple).toBe('30')
+    expect(g.checklist).toEqual(f.checklist)
+    expect(g.moreUrls.waccPct).toBe('https://example.com/w')
+    const r = formToInputs(g)
+    expect(r.ok && r.data.estimates?.length).toBe(3)
+    expect(r.ok && r.data.fy1?.avg).toBe(5.2)
+  })
+})
+
+describe('the rule screen in the browser', () => {
+  const day = '2026-12-02'
+  const rowsOf = (inputs: Record<string, LtInputs>): Record<string, LtInputsRow> =>
+    latestInputs(Object.entries(inputs).map(([symbol, data]) => ({ id: symbol, symbol, data, source: 'manual' as const, asOf: data.asOf, createdAt: '2026-12-01T00:00:00Z' })))
+
+  it('screens the demo metrics with the saved inputs, in screen order, and the demo screen is the same ltRules output', () => {
+    const sc = screenUniverse(metricsMap(Object.values(demoMetrics(day))), LT_CRITERIA_V2, rowsOf(demoInputs(day)), day)
+    expect(sc.rows.map(r => r.s).sort()).toEqual([...DEMO_SYMBOLS].sort())
+    const rank = { pass: 0, near: 1, data: 2, fail: 3 }
+    for (let i = 1; i < sc.rows.length; i++) expect(rank[sc.rows[i - 1].status]).toBeLessThanOrEqual(rank[sc.rows[i].status])
+    expect(sc.rows.filter(r => r.status === 'pass').map(r => r.s).sort()).toEqual(['HARBRL', 'NORTHW', 'ORBITL', 'TIDALC'])
+    expect(sc.rows.find(r => r.s === 'SOLACE')?.status).toBe('data')
+    expect(demoScreen(day).map(r => [r.s, r.status])).toEqual(sc.rows.map(r => [r.s, r.status]))
+    // The second way reads the latest covered year and is shown as INFO; ltg/peg read the stock's own SA medians.
+    const orb = sc.rows.find(r => r.s === 'ORBITL')!
+    expect(orb.rules.find(r => r.id === 'secondWay')).toMatchObject({ mode: 'info', v: { label: 'FY3' } })
+    expect(orb.rules.find(r => r.id === 'ltg')?.st).toBe('pass')
+    expect(orb.rules.find(r => r.id === 'fwdPath')?.v.path).toBe('24.49 → 20.69 → 17.39')
+  })
+
+  it('missing inputs never pass: without them the value, analysts and articles gates are unknown', () => {
+    const sc = screenUniverse(metricsMap(Object.values(demoMetrics(day))), LT_CRITERIA_V2, {}, day)
+    for (const r of sc.rows) {
+      expect(r.status === 'pass', r.s).toBe(false)
+      for (const id of ['value', 'analysts', 'articles']) expect(r.rules.find(x => x.id === id)?.st, `${r.s} ${id}`).toBe('unknown')
+    }
+    const harb = sc.rows.find(r => r.s === 'HARBRL')!
+    expect(missedGates(harb).map(r => r.id)).toEqual(['value', 'analysts', 'articles'])
+  })
+
+  it('value.method fy_eps_pe_disc makes the gate read the second way (valueByMethod)', () => {
+    const ms = Object.values(demoMetrics(day)), inp = demoInputs(day)
+    const c: LtCriteria = { ...LT_CRITERIA_V2, value: { ...LT_CRITERIA_V2.value, method: 'fy_eps_pe_disc' } }
+    const sc = screenUniverse(metricsMap(ms), c, rowsOf(inp), day)
+    const orb = sc.rows.find(r => r.s === 'ORBITL')!
+    const v = orb.rules.find(r => r.id === 'value')!, w = orb.rules.find(r => r.id === 'secondWay')!
+    expect(v.v.method).toBe('fy_eps_pe_disc')
+    expect(v.v.marginPct).toBeCloseTo(w.v.marginPct as number, 9)
+    expect(v.st).toBe(w.st)
+    // A stored version-1 set keeps its meaning: no second way, no V2-only rules.
+    const one = checkOne(ms.find(m => m.s === 'ORBITL')!, sc.stats, upgradeV1(LT_CRITERIA_V1), inp.ORBITL, sc.ctx)
+    expect(one.rules.map(r => r.id)).not.toContain('secondWay')
+    expect(one.rules.map(r => r.id)).not.toContain('peg')
+  })
+
+  it('the server path (ltRules.screenAll, used by the digest) gives the same rows as the browser screen', () => {
+    const ms = Object.values(demoMetrics(day)), inp = demoInputs(day)
+    const c: LtCriteria = { ...LT_CRITERIA_V2, value: { ...LT_CRITERIA_V2.value, method: 'fy_eps_pe_disc' } }
+    const browser = screenUniverse(metricsMap(ms), c, rowsOf(inp), day).rows
+    const server = screenAll(ms, c, inp, { today: day })
+    expect(server).toEqual(browser)
+  })
+})
+
+describe('the long-term function and the AI preview (fixed modes only)', () => {
+  const stub = (answer: { data?: unknown; error?: unknown }) => {
+    const calls: { name: string; body: unknown }[] = []
+    const fn = { functions: { invoke: async (name: string, o: { body: unknown }) => { calls.push({ name, body: o.body }); return { data: answer.data ?? null, error: answer.error ?? null } } } } as unknown as LtFn
+    return { fn, calls }
+  }
+  const httpError = (status: number, body: unknown) => ({ message: 'Edge Function returned a non-2xx status code', context: { status, json: async () => body } })
+
+  it('builds only the documented bodies', () => {
+    expect(ltFnBody('build')).toEqual({ mode: 'build', max: BUILD_MAX })
+    expect(ltFnBody('build', 50)).toEqual({ mode: 'build', max: 12 })
+    expect(ltFnBody('build', 0)).toEqual({ mode: 'build', max: 1 })
+    expect(ltFnBody('refresh', 'brk-b')).toEqual({ mode: 'refresh', symbol: 'BRK.B' })
+    expect(ltFnBody('refresh', 'https://evil.example')).toBeNull()
+    expect(ltFnBody('setup_check')).toEqual({ mode: 'setup_check' })
+  })
+
+  it('maps HTTP failures to English keys', () => {
+    expect(fnErrorMsg('long-term', 404, null).key).toBe('The {fn} Edge Function is not deployed yet.')
+    expect(fnErrorMsg('long-term', 429, { error: 'busy' }).key).toBe('Checked a moment ago. Try again in 15 seconds.')
+    expect(fnErrorMsg('long-term', 400, { error: 'No SEC company for this symbol', key: 'unknown_symbol' }).key).toBe('SEC lists no company under this symbol. Check the spelling.')
+    expect(fnErrorMsg('long-term', 500, { error: 'SEC_USER_AGENT is not set', key: 'sec_user_agent_missing' }).key).toMatch(/^The SEC contact/)
+    expect(fnErrorMsg('market-data', 429, { error: 'Daily AI limit reached', key: 'lt_ai_daily_max', usage: { today: 10, max: 10 } }))
+      .toEqual({ key: 'The daily AI limit is used up ({n} of {max}). The form still works by hand.', vars: { n: 10, max: 10 } })
+    expect(fnErrorMsg('long-term', 500, { error: 'SEC_USER_AGENT is not set' })).toEqual({ key: 'The {fn} Edge Function answered: {msg}', vars: { fn: 'long-term', msg: 'SEC_USER_AGENT is not set' } })
+    expect(fnErrorMsg('long-term', null, null).key).toBe('The {fn} Edge Function could not be reached.')
+  })
+
+  it('calls long-term with the mode and reads the answers', async () => {
+    const b = stub({ data: { ok: true, done: [{ s: 'AAPL', status: 'ok', ms: 900 }, { bad: 1 }], due: 1508, wallMs: 30000 } })
+    expect(await runBuild(b.fn)).toEqual({ done: [{ s: 'AAPL', status: 'ok' }], due: 1508 })
+    expect(b.calls).toEqual([{ name: 'long-term', body: { mode: 'build', max: 12 } }])
+
+    const r = stub({ data: { ok: true, symbol: 'AAPL', status: 'ok', metrics: { ...demoMetrics(TODAY).ORBITL, s: 'AAPL' } } })
+    const got = await runRefresh('aapl', r.fn)
+    expect(got.symbol).toBe('AAPL')
+    expect(got.metrics?.s).toBe('AAPL')
+    expect(r.calls[0].body).toEqual({ mode: 'refresh', symbol: 'AAPL' })
+
+    const c = stub({ data: { secrets: { SEC_USER_AGENT: true, LT_CRON_SECRET: false, 'bad key': true }, sec: { ok: true, ms: 120 }, wiki: null } })
+    expect(await runSetupCheck(c.fn)).toEqual({ secrets: { SEC_USER_AGENT: true, LT_CRON_SECRET: false }, sec: { ok: true, ms: 120 }, wiki: null })
+    expect(toSetupCheck({ secrets: 'x' })).toBeNull()
+
+    const e = stub({ error: httpError(404, null) })
+    await expect(runBuild(e.fn)).rejects.toMatchObject({ message: 'The {fn} Edge Function is not deployed yet.', vars: { fn: 'long-term' } })
+    await expect(runBuild(null)).rejects.toMatchObject({ message: 'Not available in demo mode.' })
+    await expect(runRefresh('not a symbol!', stub({}).fn)).rejects.toMatchObject({ message: 'Not a valid symbol: {s}' })
+  })
+
+  it('reads an AI preview and refuses one whose proposal fails isLtInputs', async () => {
+    const answer = {
+      symbol: 'AAPL', generatedAt: '2026-12-02T20:00:00Z', model: 'm', paid: true,
+      proposal: { asOf: '2026-12-02', ltgPct: 9.5, urls: { ltgPct: 'https://finance.example.com/a' } },
+      dropped: [{ field: 'waccPct', reason: 'Source page was not retrieved' }], flags: [{ field: 'estimates:2029-09-30', code: 'Only 1 analyst covers this year' }],
+      missing: ['waccPct'], sources: [{ title: 'A', url: 'https://finance.example.com/a' }, { title: 'B', url: 'javascript:alert(1)' }], usage: { today: 3, max: 10 },
+    }
+    const s = stub({ data: answer })
+    const p = await gatherLtInputs('aapl', 'Apple Inc.', s.fn)
+    expect(s.calls[0]).toEqual({ name: 'market-data', body: { ltInputs: { symbol: 'AAPL', company: 'Apple Inc.' } } })
+    expect(p.proposal.ltgPct).toBe(9.5)
+    expect(p.sources).toEqual([{ title: 'A', url: 'https://finance.example.com/a' }])
+    expect(p.usage).toEqual({ today: 3, max: 10 })
+    expect(p.flags[0].code).toBe('Only 1 analyst covers this year')
+    expect(toAiPreview({ ...answer, proposal: { asOf: 'x', urls: {} } })).toBeNull()
+    const limit = stub({ error: httpError(429, { error: 'Daily AI limit reached', key: 'lt_ai_daily_max', usage: { today: 10, max: 10 } }) })
+    await expect(gatherLtInputs('AAPL', null, limit.fn)).rejects.toMatchObject({ vars: { n: 10, max: 10 } })
+  })
+
+  it('ltMissing also names the migration for a missing lt_* column', () => {
+    expect(ltMissing({ code: '42703', message: 'column lt_companies.price_err_until does not exist' })).toEqual({ key: LT_MISSING_KEY, vars: { file: LT_MIGRATION } })
+    expect(ltMissing({ code: '42703', message: 'column trades.foo does not exist' })).toBeNull()
+  })
+})
+
+describe('sameInputs', () => {
+  it('compares by content, not key order or date', () => {
+    const d = demoInputs(TODAY).ORBITL
+    const r = formToInputs(inputsToForm(d, '2026-12-05'))
+    expect(r.ok && sameInputs(r.data, d)).toBe(true)
+    const reordered = Object.fromEntries(Object.entries(d).reverse()) as unknown as LtInputs
+    expect(sameInputs(reordered, d)).toBe(true)
+    expect(sameInputs({ ...d, waccPct: 9.6 }, d)).toBe(false)
+    expect(sameInputs(d, undefined)).toBe(false)
   })
 })

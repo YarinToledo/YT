@@ -1,4 +1,4 @@
-// Copies the scanner's pure modules into supabase/functions/_shared/scan so the scan-alert and day-plan Edge Functions
+// Copies the scanner's pure modules into supabase/functions/_shared/scan so the scan-alert, day-plan and long-term Edge Functions
 // (Deno) run the same rules as the app. Deno needs explicit .ts extensions; the Bar type comes from a one-line stub.
 // It also writes worker/ibkr/nyse_calendar.json from marketClock.ts (NYSE_CALENDAR), so the Python worker uses the same
 // session calendar. Reading the .ts file needs Node's built-in type stripping (Node 22.18+, 23.6+ or 24).
@@ -19,8 +19,9 @@ export const FILES = [
   'planRows.ts', 'planAlerts.ts',
   // Known ETFs and leveraged funds, for the plan's 'Not an ETF' checks when no stock type is known
   'etfs.ts', 'leveraged.ts',
-  // Long-term planner rules (lt spec §3)
-  'shareClass.ts', 'ltTypes.ts', 'ltCriteria.ts', 'ltValue.ts',
+  // Long-term planner rules (lt spec §3) and the long-term function's data logic and digest (§3.2–3.7, §3.14)
+  'shareClass.ts', 'ltTypes.ts', 'ltCriteria.ts', 'ltOptions.ts', 'ltValue.ts', 'ltRules.ts', 'ltDigest.ts',
+  'ltFacts.ts', 'ltMetrics.ts', 'ltWiki.ts', 'ltNport.ts',
 ]
 export const CALENDAR_OUT = join(here, '../../../worker/ibkr/nyse_calendar.json')
 /** Text of worker/ibkr/nyse_calendar.json for marketClock's NYSE_CALENDAR. */

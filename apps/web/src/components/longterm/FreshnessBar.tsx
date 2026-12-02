@@ -2,6 +2,12 @@ import { useT, useLang } from '../../lib/i18n'
 import { ISRAEL_ZONE } from '../../lib/marketClock'
 import type { Freshness, LtData } from '../../lib/ltApi'
 
+/** lt_jobs names in words (spec §2.4 modes); an unknown name is shown as is. */
+const JOB_TEXT: Record<string, string> = {
+  universe: 'the universe list', facts: 'the SEC data', build: 'the data build', price_plan: 'the price plan', prices: 'the closing prices',
+  digest: 'the weekly digest', setup_check: 'the setup check', metrics: 'the metrics', refresh: 'the one-symbol fetch',
+}
+
 /** Data freshness (spec §5): companies with SEC data, the price day (New York) and update time (Israel), the universe
  * and N-PORT dates and the calendar coverage. Prices turn amber at 3–10 sessions old and red beyond. */
 export default function FreshnessBar({ fresh, data }: { fresh: Freshness | null; data: LtData | null }) {
@@ -35,7 +41,7 @@ export default function FreshnessBar({ fresh, data }: { fresh: Freshness | null;
       {fresh.universeAt && <span>{t('Universe {d}', { d: israel(fresh.universeAt) })}</span>}
       {fresh.nportAsOf && <span>{t('QQQ holdings (N-PORT) as of {d}', { d: day(fresh.nportAsOf) })}</span>}
       {!fresh.covered && <span className="warn">{t('The market calendar covers 2026–2027 only; other years count weekdays as sessions.')}</span>}
-      {fresh.failed.length > 0 && <span className="warn">{t('Last run failed: {jobs}', { jobs: fresh.failed.join(', ') })}</span>}
+      {fresh.failed.length > 0 && <span className="warn">{t('Last run failed: {jobs}', { jobs: fresh.failed.map(j => t(JOB_TEXT[j] ?? j)).join(', ') })}</span>}
     </div>
   )
 }

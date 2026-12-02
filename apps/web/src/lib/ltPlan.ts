@@ -8,8 +8,8 @@
 import type { AllocModel, CoreSlot, Held, Plan, Profile } from './allocation'
 import { buildPlan } from './allocation'
 import type { LtCriteria } from './ltCriteria'
-import { LT_CRITERIA_V1 } from './ltCriteria'
-import type { LtMetrics, LtPins, Num, ScreenRow, ScreenStatus } from './ltTypes'
+import { LT_CRITERIA_V2 } from './ltCriteria'
+import type { LtInputs, LtMetrics, LtPins, Num, ScreenRow, ScreenStatus } from './ltTypes'
 import { emptyPins } from './ltTypes'
 import { calendarKnown, firstSessionOfYear, israelTime, REGULAR_OPEN_ET } from './marketClock'
 import { companyKey } from './shareClass'
@@ -27,12 +27,15 @@ export interface PlanCandidate {
   top10?: boolean
   /** TTM net income > 0; null when unknown. */
   profitable?: boolean | null
+  /** TTM P/E for the Top-10 "roughly under 30" check: non-GAAP when ttmEpsAdj is typed, else GAAP (A; top10Pe). */
+  pe?: Num
 }
 
 /** pin = included pin; A held and (Top 10 or passes); B Top 10 and passes; C Top 10 only; D passes. */
 export type SlotGroup = 'pin' | 'A' | 'B' | 'C' | 'D'
 export type SlotTag = 'pinned' | 'held' | 'top10' | 'pass' | 'conviction' | 'small' | 'valuation_warning' | 'not_screened' | 'needs_data'
   | 'below_preferred_cap' | 'cap_unknown' | 'sector_unknown' | 'unprofitable'
+  | 'pe_above_top10_max'  // a Top 10 name with P/E above review.topTen.maxPe (invest-workshop-2@0:50:41–0:52:15)
 export type SkipReason = 'excluded' | 'core_etf' | 'below_floor' | 'sector_cap' | 'slots_full'
 export type PlanWarning =
   | 'core_over_100'              // core ETFs + options sleeve exceed 100%
@@ -42,6 +45,7 @@ export type PlanWarning =
   | 'small_cap_outside_lesson'   // model small-cap % outside 2.5–3
   | 'options_outside_lesson'     // options sleeve set, but outside 15–20
   | 'unprofitable_over'          // unprofitable names above 10% of the plan
+  | 'all_tech'                   // every single-stock slot is in TECH_SECTORS (invest-workshop-2@1:46:32–1:47:07, @1:48:39–1:48:43)
 
 export interface Slot {
   s: string
@@ -73,6 +77,10 @@ export interface SlotOptions {
   /** SHOULD line ($2B): smaller names get a tag. */
   preferredMinCap: number
   maxUnprofitablePct: number
+  /** portfolio.requireNonTech: warn when every slot is a tech name. */
+  requireNonTech: boolean
+  /** review.topTen.maxPe: Top 10 names above it get a tag; null = off. */
+  top10MaxPe: number | null
   lesson: { convictionPctMin: number; convictionPctMax: number; smallCapPctMin: number; smallCapPctMax: number; optionsPctMin: number; optionsPctMax: number }
 }
 
@@ -98,7 +106,7 @@ export interface SlotProposal {
 const EPS = 1e-9
 
 /** Weights from the saved allocation model (prefs.allocModel), floors and lesson ranges from the rule set. */
-export function slotOptions(model: AllocModel, c: LtCriteria = LT_CRITERIA_V1): SlotOptions {
+export function slotOptions(model: AllocModel, c: LtCriteria = LT_CRITERIA_V2): SlotOptions {
   const p = c.portfolio
   return {
     core: model.core,
@@ -114,6 +122,8 @@ export function slotOptions(model: AllocModel, c: LtCriteria = LT_CRITERIA_V1): 
     hardMinCap: c.cap.mode === 'off' ? 0 : c.cap.min,
     preferredMinCap: c.cap.preferredMode === 'off' ? 0 : c.cap.preferredMin,
     maxUnprofitablePct: c.profit.maxUnprofitableWeightPct,
+    requireNonTech: c.portfolio.requireNonTech,
+    top10MaxPe: c.review.topTen.maxPe,
     lesson: { convictionPctMin: p.convictionPctMin, convictionPctMax: p.convictionPctMax, smallCapPctMin: p.smallCapPctMin, smallCapPctMax: p.smallCapPctMax, optionsPctMin: p.optionsPctMin, optionsPctMax: p.optionsPctMax },
   }
 }
@@ -130,7 +140,19 @@ function mergeCandidate(a: PlanCandidate, b: PlanCandidate): PlanCandidate {
     sector: a.sector ?? b.sector, cap: a.cap ?? b.cap,
     held: !!(a.held || b.held), top10: !!(a.top10 || b.top10),
     profitable: a.profitable ?? b.profitable,
+    pe: a.pe ?? b.pe,
   }
+}
+
+/** A: GICS names (Wikipedia, ltDemo) plus FMP's 'Technology'; META and GOOGL sit in Communication Services
+ * (invest-workshop-2@1:46:32–1:47:07 names no sector list). */
+export const TECH_SECTORS: ReadonlySet<string> = new Set(['Information Technology', 'Technology', 'Communication Services'])
+
+/** P/E for the Top-10 check: price ÷ the typed non-GAAP TTM EPS when there is one, else the GAAP TTM P/E (A: the
+ * workshop mixed bases, invest-workshop-2@0:48:25–0:51:07). Null when neither is usable. */
+export function top10Pe(m: Partial<Pick<LtMetrics, 'pe' | 'price'>> | undefined, ttmEpsAdj?: number): Num {
+  if (ttmEpsAdj != null && ttmEpsAdj > 0 && m?.price != null && m.price > 0) return m.price / ttmEpsAdj
+  return m?.pe != null && Number.isFinite(m.pe) ? m.pe : null
 }
 
 function groupOf(c: PlanCandidate, pinned: boolean): SlotGroup | null {
@@ -246,6 +268,7 @@ export function proposeSlots(cands: PlanCandidate[], o: SlotOptions, pins: LtPin
     else if (c.cap < o.preferredMinCap) tags.push('below_preferred_cap')
     if (!c.sector) tags.push('sector_unknown')
     if (c.profitable === false) tags.push('unprofitable')
+    if (c.top10 && o.top10MaxPe != null && c.pe != null && Number.isFinite(c.pe) && c.pe > o.top10MaxPe) tags.push('pe_above_top10_max')
     slots.push({ s: c.s, group, pct: w, plannedPct: w, conviction: conv, small, sector: c.sector, cap: c.cap, status: c.status, tags })
   }
 
@@ -278,6 +301,8 @@ export function proposeSlots(cands: PlanCandidate[], o: SlotOptions, pins: LtPin
   const L = o.lesson
   if (slots.some(x => x.conviction) && (o.convictionPct < L.convictionPctMin - EPS || o.convictionPct > L.convictionPctMax + EPS)) warnings.push('conviction_outside_lesson')
   if (slots.some(x => x.small) && (o.smallCapPct < L.smallCapPctMin - EPS || o.smallCapPct > L.smallCapPctMax + EPS)) warnings.push('small_cap_outside_lesson')
+  // Missing sectors give no warning (unknown, not tech).
+  if (o.requireNonTech && slots.length && slots.every(x => x.sector != null && TECH_SECTORS.has(x.sector))) warnings.push('all_tech')
   if (optionsPct > 0 && (optionsPct < L.optionsPctMin - EPS || optionsPct > L.optionsPctMax + EPS)) warnings.push('options_outside_lesson')
 
   const stockTargets: Record<string, number> = {}
@@ -295,7 +320,9 @@ export function proposeSlots(cands: PlanCandidate[], o: SlotOptions, pins: LtPin
  * passing, Top 10 nor held are kept so an included pin can still bring them in. */
 export function collectCandidates(a: {
   rows: ScreenRow[]
-  metrics?: Record<string, Pick<LtMetrics, 'sector' | 'cap' | 'ni'> | undefined>
+  metrics?: Record<string, (Pick<LtMetrics, 'sector' | 'cap' | 'ni'> & Partial<Pick<LtMetrics, 'pe' | 'price'>>) | undefined>
+  /** Typed inputs per symbol: ttmEpsAdj sets the Top-10 P/E basis (top10Pe). */
+  inputs?: Record<string, Pick<LtInputs, 'ttmEpsAdj'> | undefined>
   top10: string[]
   held: Iterable<string>
   /** Fallback sector and market cap (e.g. the FMP profile) when there are no metrics. */
@@ -307,7 +334,8 @@ export function collectCandidates(a: {
     let c = map.get(k)
     if (!c) {
       const m = a.metrics?.[s] ?? a.metrics?.[k], p = a.profiles?.[s] ?? a.profiles?.[k]
-      c = { s, sector: m?.sector ?? p?.sector ?? null, cap: m?.cap ?? p?.marketCap ?? null, status: null, profitable: m?.ni == null ? null : m.ni > 0 }
+      const inp = a.inputs?.[s] ?? a.inputs?.[k]
+      c = { s, sector: m?.sector ?? p?.sector ?? null, cap: m?.cap ?? p?.marketCap ?? null, status: null, profitable: m?.ni == null ? null : m.ni > 0, pe: top10Pe(m, inp?.ttmEpsAdj) }
       map.set(k, c)
     }
     return c
@@ -342,6 +370,80 @@ export function buildLtPlan(p: LtPlanInput): { proposal: SlotProposal; plan: Pla
     holdings: p.holdings, prices: p.prices, profiles, fractional: p.fractional, tolerance: p.tolerance,
   })
   return { proposal, plan }
+}
+
+// ---- Risk profile, drawdown scenario and the options sleeve (invest3 §4) ----
+
+export type RiskBand = 'conservative' | 'medium' | 'high'
+export interface RiskProfile { band: RiskBand | null; stockSharePct: number | null; bands: [number, number] | null; src: string }
+
+/** Stock share of total assets against portfolio.riskBands: ≤ low conservative, ≤ high medium, above high
+ * (invest-workshop-2@0:57:52–0:59:09). A label of the lesson's bands, not a target. Null band when either is missing. */
+export function riskProfile(stockSharePct: Num, bands: [number, number] | null = LT_CRITERIA_V2.portfolio.riskBands): RiskProfile {
+  const src = 'invest-workshop-2@0:57:52–0:59:09'
+  const share = stockSharePct != null && Number.isFinite(stockSharePct) && stockSharePct >= 0 && stockSharePct <= 100 ? stockSharePct : null
+  if (share == null || !bands) return { band: null, stockSharePct: share, bands, src }
+  return { band: share <= bands[0] + EPS ? 'conservative' : share <= bands[1] + EPS ? 'medium' : 'high', stockSharePct: share, bands, src }
+}
+
+/** Worst calendar years in the course tables (fr 34-45, 45-30), percent. */
+export const WORST_YEARS: readonly { id: 'ndx_2008' | 'top10_2022'; label: string; year: number; pct: number; src: string }[] = [
+  { id: 'ndx_2008', label: 'Nasdaq-100', year: 2008, pct: -42.24, src: 'invest-workshop-2 fr 34-45' },
+  { id: 'top10_2022', label: 'Top 10', year: 2022, pct: -38.31, src: 'invest-workshop-2 fr 45-30' },
+]
+
+export interface DrawdownRow { id: string; label: string; year: number; yearPct: number; portfolioPct: number; src: string }
+export interface DrawdownScenario {
+  rows: DrawdownRow[]
+  /** The row with the largest portfolio loss. */
+  worst: DrawdownRow | null
+  maxDrawdownPct: number | null
+  /** worst loss beyond the user's budget; null without a budget or a stock share. */
+  over: boolean | null
+  src: string
+}
+
+/** INFO scenario (invest-workshop-2@1:53:10–1:53:41): stock share × each worst course-table year, the rest (bonds)
+ * flat (A). 50% stocks → −21.12%, over a 20% budget. */
+export function drawdownScenario(stockSharePct: Num, maxDrawdownPct: Num = LT_CRITERIA_V2.portfolio.maxDrawdownPct): DrawdownScenario {
+  const src = 'invest-workshop-2@1:53:10–1:53:41'
+  const share = stockSharePct != null && Number.isFinite(stockSharePct) && stockSharePct >= 0 && stockSharePct <= 100 ? stockSharePct : null
+  const budget = maxDrawdownPct != null && Number.isFinite(maxDrawdownPct) && maxDrawdownPct > 0 ? maxDrawdownPct : null
+  if (share == null) return { rows: [], worst: null, maxDrawdownPct: budget, over: null, src }
+  const rows = WORST_YEARS.map(w => ({ id: w.id, label: w.label, year: w.year, yearPct: w.pct, portfolioPct: share * w.pct / 100, src: w.src }))
+  const worst = rows.reduce((a, b) => (b.portfolioPct < a.portfolioPct ? b : a))
+  return { rows, worst, maxDrawdownPct: budget, over: budget == null ? null : -worst.portfolioPct > budget + EPS, src }
+}
+
+export interface OptionsSleeveUse {
+  /** Options sleeve in dollars: plan base × optionsPct. */
+  sleeveUsd: number
+  totalPremium: number
+  /** totalPremium ÷ sleeveUsd, percent; null without a sleeve. */
+  usedPct: number | null
+  overSleeve: boolean | null
+  perName: { s: string; premium: number; pctOfPortfolio: number | null; over: boolean | null }[]
+  src: string
+}
+
+/** Paid premiums against the options sleeve (risk-diversification@04:34–05:21) and, per name, as % of the portfolio
+ * against options.sizing.maxPremiumPctOfPortfolio (null: no number taught, lesson5-options@1:49:30–1:50:03). */
+export function optionsSleeveUse(premiums: { s: string; premium: number }[], plan: Pick<Plan, 'base' | 'optionsPct'>,
+  maxPremiumPctOfPortfolio: number | null = LT_CRITERIA_V2.options.sizing.maxPremiumPctOfPortfolio): OptionsSleeveUse {
+  const base = Number.isFinite(plan.base) && plan.base > 0 ? plan.base : 0
+  const sleeveUsd = base * Math.max(0, plan.optionsPct) / 100
+  const byName = new Map<string, number>()
+  for (const p of premiums) if (Number.isFinite(p.premium) && p.premium > 0) byName.set(p.s, (byName.get(p.s) ?? 0) + p.premium)
+  const totalPremium = [...byName.values()].reduce((a, b) => a + b, 0)
+  const usedPct = sleeveUsd > 0 ? totalPremium / sleeveUsd * 100 : null
+  return {
+    sleeveUsd, totalPremium, usedPct, overSleeve: sleeveUsd > 0 ? totalPremium > sleeveUsd + EPS : null,
+    perName: [...byName.entries()].map(([s, premium]) => {
+      const pct = base > 0 ? premium / base * 100 : null
+      return { s, premium, pctOfPortfolio: pct, over: pct == null || maxPremiumPctOfPortfolio == null ? null : pct > maxPremiumPctOfPortfolio + EPS }
+    }),
+    src: 'risk-diversification@04:34–05:21; lesson5-options@1:49:30–1:50:03',
+  }
 }
 
 // ---- Top 10 (spec §3.9) ----

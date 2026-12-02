@@ -239,6 +239,26 @@ describe('Spring', () => {
   })
 })
 
+describe('Spring breakout time (lesson5-options@1:30:10-1:30:43)', () => {
+  const up = [
+    b5(0, 104, 105, 103.8, 104.8, 200_000), b5(1, 104.8, 106, 104.6, 105.9, 200_000), b5(2, 105.9, 107.2, 105.8, 107, 200_000), b5(3, 107, 108.4, 106.9, 108.2, 200_000),
+    b5(4, 108.2, 109.5, 108.1, 109.3, 200_000), b5(5, 109.3, 110, 109, 109.6, 200_000), b5(6, 109.6, 109.7, 109, 109.2, 80_000), b5(7, 109.2, 109.5, 108.9, 109.3, 80_000),
+    b5(8, 109.3, 109.95, 109.1, 109.8, 80_000), b5(9, 109.8, 109.9, 109.3, 109.5, 80_000), b5(10, 109.5, 109.6, 109, 109.1, 80_000),
+  ]
+  const springRow = (m5: MinuteBar[]) => row({ prevClose: 100, daily: daily(70, 100, 2_000_000), m5 })
+  const check = (p: Plan) => p.checks.find(c => c.key === 'Breakout before 15:00 ET')!
+
+  it('is a preferred assumption check: met at 10:25, not met once the box still waits at 15:00 ET', () => {
+    const [early] = springPlans({ row: springRow(up), settings: S })
+    expect(check(early)).toMatchObject({ pass: true, level: 'preferred', value: '10:25', assumption: true, cite: 'lesson5-options@1:30:10-1:30:43' })
+    const flat = Array.from({ length: 56 }, (_, k) => b5(11 + k, 109.3, 109.5, 109.1, 109.3, 80_000))   // bars to 15:00–15:05
+    const [late] = springPlans({ row: springRow([...up, ...flat]), settings: S })
+    expect(late.status).toBe('waiting')
+    expect(check(late)).toMatchObject({ pass: false, value: '15:05' })
+    expect(fails(late)).toEqual([])
+  })
+})
+
 describe('IPO day 2', () => {
   const listing = [{ date: addSessions(DAY, -1), open: 20, high: 23, low: 19.5, close: 21, volume: 9e6 }]
   const first15 = (low: number) => [b5(0, 21, 21.4, low, 21.3, 20_000), b5(1, 21.3, 21.53, 21.1, 21.4, 20_000), b5(2, 21.4, 21.5, 21.2, 21.45, 20_000)]

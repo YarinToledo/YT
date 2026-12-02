@@ -61,6 +61,9 @@ export const SPRING_MAX_RANGE = 1 / 3
 export const SPRING_TOUCH_TOL = 0.1
 /** The first touch of the edge is at least this many bars old (A: "a shallow and long correction", lesson3@0:30:05-0:30:24). */
 export const SPRING_PAUSE_BARS = 3
+/** Spring: he skipped a breakout that came only at 15:00 ET (22:00 Israel) (lesson5-options@1:30:10-1:30:43); one
+ * example and no threshold, so it is a preferred check (A). */
+export const SPRING_BREAKOUT_BEFORE = 15 * 60
 /** IPO day 2: trigger from the first 15-minute candle at 09:45 ET, at least 50K shares in it (lesson3@0:10:53-0:17:47). */
 export const IPO_DAY2_MIN_VOL = 50_000
 /** At most this many plans per rule, symbol and day (A). */
@@ -568,7 +571,8 @@ export function springBox(bars: MinuteBar[], i: number, side: PlanSide, dayMove:
  * average of 63 sessions, A), a clear trend beyond the first 5-minute candle (@0:35:29-0:35:46). After a consolidation
  * of ≥ 8 bars with ≥ 2 touches of its high (short: low), buy STP a cent over the high (@0:43:31-0:44:20); stop a cent
  * under the low of the last 6 bars (@0:37:08-0:37:41), at least 25¢ (@0:37:32-0:37:41); target 2R (fr 37-15); flat at
- * exitBy (@0:39:29-0:39:35). Arms from 10:00 ET (A). */
+ * exitBy (@0:39:29-0:39:35). Arms from 10:00 ET (A). Preferred: the breakout comes before 15:00 ET
+ * (lesson5-options@1:30:10-1:30:43, A). */
 export function springPlans(input: IntradayInput): Plan[] {
   const { row, settings } = input
   const ctx = sessionCtx(row)
@@ -609,6 +613,9 @@ export function springPlans(input: IntradayInput): Plan[] {
       ck('On pace for 2× the average volume by the close', paced == null ? null : paced >= 2, 'preferred', times(paced), 'lesson3@0:33:16-0:34:49', true),
       ck('Volume fades in the consolidation', runVol == null ? null : boxVol < runVol, 'preferred', runVol == null ? '' : times(boxVol / (runVol || 1)), 'lesson3@0:38:01-0:38:13'),
       ck('The 20-bar average is close to the stop area', maNear, 'preferred', ma == null ? '' : usd(ma), 'lesson3@0:38:16-0:38:42', true),
+      // The breakout can come at the earliest in the bar after bar i; while the order waits this is re-read each bar,
+      // so a plan that fills keeps the reading of the bar before the fill.
+      ck('Breakout before 15:00 ET', bars[i].min + 5 < SPRING_BREAKOUT_BEFORE, 'preferred', minToTime(bars[i].min + 5), 'lesson5-options@1:30:10-1:30:43', true),
       ck('News behind the move (check by hand)', null, 'manual', '', 'lesson3@0:31:53-0:33:09'),
     ]
     return {

@@ -326,4 +326,5 @@ export const TODAYPLAN_HE: Record<string, string> = {
   'No levels yet: they come from the trigger candle.': 'אין עדיין רמות: הן נקבעות מנר הטריגר.',
   'Set a risk unit in dollars or a risk percent to see share counts.': 'הגדר יחידת סיכון בדולרים או אחוז סיכון כדי לראות כמויות מניות.',
   'A risk of {usd} is too small for one share at this stop distance.': 'סיכון של {usd} קטן מדי למניה אחת במרחק הסטופ הזה.',
+  'Breakout before 15:00 ET': 'פריצה לפני 15:00 שעון ניו יורק',
 }

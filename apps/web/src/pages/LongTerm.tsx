@@ -13,7 +13,7 @@ import { isDemo } from '../lib/data'
 import { etDay } from '../lib/marketClock'
 import { activeCriteria, type LtCriteria } from '../lib/ltCriteria'
 import type { ScreenRow } from '../lib/ltTypes'
-import { freshness, latestInputs, loadLt, type Freshness, type LtData, type LtInputsRow, type SnapFacts } from '../lib/ltApi'
+import { freshness, latestInputs, loadLt, screenUniverse, type Freshness, type LtData, type LtInputsRow, type LtScreen, type SnapFacts } from '../lib/ltApi'
 import { demoScreen, demoTrades } from '../lib/ltDemo'
 import type { Trade } from '../lib/types'
 
@@ -41,11 +41,13 @@ export interface LtCtx {
   /** Newest saved inputs per company (companyKey). */
   inputs: Record<string, LtInputsRow>
   criteria: LtCriteria
-  /** Active lt_criteria version; null = the built-in version 1. */
+  /** Active lt_criteria version; null = the built-in version 2. */
   criteriaVersion: number | null
   criteriaSkipped: number[]
-  /** Screen results; null until the rule screening (ltRules) runs. Demo: fictional rows. */
+  /** Screen results (screenFull.rows): every tab reads the same rows. null while no lt_metrics are loaded. */
   screen: ScreenRow[] | null
+  /** The rule screen of every loaded lt_metrics row with the active rules and saved inputs (with its sector stats). */
+  screenFull: LtScreen | null
   /** The store's trades (plus fictional long-term lots in demo mode). */
   trades: Trade[]
   /** Price, EPS, sector and size from the market-data snapshot, loaded on request (until lt_metrics is built). */
@@ -90,7 +92,14 @@ export default function LongTerm() {
   const trades = useMemo(() => (isDemo ? [...storeTrades, ...demoTrades(today)] : storeTrades), [storeTrades, today])
   const inputs = useMemo(() => latestInputs(data?.inputs ?? []), [data])
   const active = useMemo(() => activeCriteria(data?.criteriaRows ?? []), [data])
-  const screen = useMemo(() => (isDemo ? demoScreen(today) : null), [today])
+  // One screen for every tab (Plan, Top 10, Shortlist, Stock): lt_metrics with the active rules and the saved inputs,
+  // re-run when either changes. Demo mode has fictional metrics, so it runs the same code; demoScreen only without them.
+  const screenFull = useMemo<LtScreen | null>(() => {
+    const metrics = data?.metrics ?? {}
+    if (Object.keys(metrics).length) return screenUniverse(metrics, active.criteria, inputs, today)
+    return isDemo ? { rows: demoScreen(today), stats: { minN: 0, universe: {}, sectors: {} }, ctx: { today } } : null
+  }, [data, active.criteria, inputs, today])
+  const screen = screenFull?.rows ?? null
   const addFacts = useCallback((f: Record<string, SnapFacts>) => setFacts(cur => ({ ...cur, ...f })), [])
   const setTab = useCallback((x: LtTab) => setParams(p => { p.set('tab', x); return p }), [setParams])
   const openStock = useCallback((s: string) => setParams(p => { p.set('tab', 'stock'); p.set('s', s); return p }), [setParams])
@@ -102,7 +111,7 @@ export default function LongTerm() {
 
   const ctx: LtCtx | null = data && fresh ? {
     today, demo: isDemo, data, fresh, inputs, criteria: active.criteria, criteriaVersion: active.version, criteriaSkipped: active.skipped,
-    screen, trades, facts, addFacts, reload, openStock, setTab,
+    screen, screenFull, trades, facts, addFacts, reload, openStock, setTab,
   } : null
 
   return (

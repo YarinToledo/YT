@@ -39,6 +39,9 @@ for **Today's trading plan**. It never places, changes or cancels orders, and it
 | `DAY_PLAN` | `0` | `1` turns on the day-plan jobs: the gap job, the 5-minute cycle, discovery, the final sweep, `session_bars` rows and the calls to the `day-plan` Edge Function. Keep `0` until the day-plan migration and function are deployed: the `ingest` function rejects `session_bars` before that. |
 | `ORB` | `0` | `1` turns the Opening Range Breakout back on (9:36). It is not a course strategy and its ~40 requests compete with the gap job. |
 | `HIST_CAP_10M` | `54` | Historical-data requests per 10 minutes. IBKR allows 60; after a pacing error (162) the worker halves the cap for 10 minutes. |
+| `LT_PRICES` | `0` | `1` turns on the evening daily closes for the long-term planner (see "Long-term closes"). Keep `0` until the long_term migration and the `long-term` function are deployed. |
+| `LT_PRICE_BUDGET` | `300` | Symbols the job asks `price_plan` for each evening (at most 2000). |
+| `LT_PACE_PER_10MIN` | `60` | The long-term job's own historical requests per 10 minutes (A), on top of `HIST_CAP_10M`. |
 | `ALERTS` | `1` | `0` turns the Telegram messages off (scan-alert, and day-plan's `send`). |
 | `DAILY_EXTRA` | – | Comma-separated symbols always in the after-close scan. |
 | `DAILY_CANDIDATES`, `HOT_ROWS`, `ORB_CANDIDATES` | 40, 15, 40 | Scanner sizes. |
@@ -98,6 +101,29 @@ days (`RECENT_MOVER`, at most 30 not already in the scan, newest first) and the 
 **Reconnects:** while TWS is unreachable the worker tries again after 30 s, then twice as long each time, up to every
 5 minutes, and logs the first failure of a streak (or a new error) only.
 
+## Long-term closes (`LT_PRICES=1`)
+
+Daily closes for **Long-term plan** (`/long-term`), in `ltprices.py`. Off by default; with `LT_PRICES` unset nothing
+changes.
+
+- **When:** weekdays, 16:45–22:00 New York (23:45–05:00 Israel in December), once the after-close scan is done, or from
+  17:15 without it; once a day. A run that got no plan or whose post failed is tried again 30 minutes later inside the
+  window; a closed session (holiday) answers an empty plan and counts as done.
+- **What:** `long-term` `{mode:"price_plan", budget}` → for each symbol daily regular-hours TRADES bars
+  (`reqHistoricalDataAsync` only: `5 Y` when the server holds fewer than 250 closes, else `10 D`) →
+  `long-term` `{mode:"prices", rows:[{s, bars:[[day, close]], err?}]}`, at most 25 rows per request, with the same
+  `x-ingest-secret` header as `ingest`. Today's bar is sent only once it is final (close + 15 minutes).
+- **Symbols:** the server sends both the app symbol and the IBKR one; share classes use a space (`BRK.B` → `BRK B`).
+- **Pacing:** the job has its own limit (`LT_PACE_PER_10MIN`) and also goes through the worker's shared pacer at the
+  candidates' priority, so the day jobs' requests go first. A pacing error (162/366) pauses the job for 10 minutes and
+  the symbol is tried once more. 300 symbols take about 50–60 minutes. A symbol IBKR does not know (error 200) is sent
+  with `err: "no_contract"` and the server skips it for 7 days; other errors are sent as their code.
+- **By hand:** `python worker.py --lt-prices` runs it once now (`--all`: budget 2000, the whole universe). It connects
+  with the same `IB_CLIENT_ID` as the running worker, so stop the worker first or run it with another
+  `IB_CLIENT_ID`; its requests count against IBKR's limit together with the worker's.
+- **Setup:** the long_term migrations and the `long-term` function (root README), `INGEST_SECRET` set there too, then
+  `LT_PRICES=1` in `.env` and restart the worker.
+
 ## NYSE calendar
 
 `nyse.py` reads `nyse_calendar.json`, which `npm run sync:shared` in apps/web writes from `marketClock.ts`, so the app
@@ -113,7 +139,7 @@ reply) and `worker.log`.
 ## Tests
 
 `python3 -m unittest discover -p 'test_*.py'` in this folder (no TWS or network): the pacer, session bars, the calendar,
-the schedule, the `DAY_PLAN=0` default, the gainers/losers filter, ORB, and a check that no source file calls an order
+the schedule, the `DAY_PLAN=0` default, the gainers/losers filter, ORB, the long-term closes (`test_ltprices.py`), and a check that no source file calls an order
 function.
 
 ## Deploy the day plan

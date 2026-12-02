@@ -1,12 +1,16 @@
 // Supabase Edge Function: market-data
 // Proxies Financial Modeling Prep so the API key never reaches the browser, and runs the
 // AI analyst (Claude) on the data the app already computed.
-// Secrets: FMP_API_KEY (market data), ANTHROPIC_API_KEY (AI analyst, optional).
+// Secrets: FMP_API_KEY (market data), ANTHROPIC_API_KEY (AI analyst, optional). SUPABASE_SERVICE_ROLE_KEY (provided by
+// Supabase) writes the long-term AI usage counter in lt_reference.
 // Only signed-in users of this project can call it (the anon key alone is rejected).
 
 import Anthropic from 'npm:@anthropic-ai/sdk@1.11.0'
 import { loadSnapshot } from './snapshot.ts'
 import { COMPANY_RESEARCH_SYSTEM, COMPANY_RESEARCH_TOOL, safeSourceUrl, verifyCompanyReport } from './research.ts'
+import {
+  LT_AI_DAILY_MAX, LT_INPUTS_SYSTEM, LT_INPUTS_TOOL, ltInputsPrompt, parseLtInputsRequest, reservedCount, usageKeepFrom, usageKey, verifyLtInputs,
+} from './ltinputs.ts'
 
 const FMP = 'https://financialmodelingprep.com/stable'
 
@@ -299,6 +303,35 @@ async function runScan(key: string, extra: string[]) {
   return json({ fetchedAt: new Date().toISOString(), candidates: results, errors, requests: 2 + picked.length })
 }
 
+// ---------------------------------------------------------------------------
+// Long-term inputs (design-longSpec §2.6): paid, capped per day in lt_reference
+// ---------------------------------------------------------------------------
+
+function ltRef(path: string, init: { method?: string; prefer?: string; body?: unknown } = {}): Promise<Response> {
+  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  const headers: Record<string, string> = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }
+  if (init.prefer) headers.Prefer = init.prefer
+  return fetch(`${Deno.env.get('SUPABASE_URL')}/rest/v1/lt_reference${path}`, {
+    method: init.method ?? 'GET', headers, body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  })
+}
+
+/** Count one paid call for `day` before it runs; null when the cap is used up. The read and the raise are one SQL
+ * statement (lt_ai_reserve, migration 20261203020000), so concurrent calls cannot both pass. Old counters are pruned. */
+async function reserveLtAiUse(day: string): Promise<{ today: number; max: number } | null> {
+  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/rest/v1/rpc/lt_ai_reserve`, {
+    method: 'POST',
+    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_key: usageKey(day), p_day: day, p_max: LT_AI_DAILY_MAX }),
+  })
+  if (!r.ok) throw new Error(`DB ${r.status}`)
+  const next = reservedCount(await r.json())
+  if (next === null) return null
+  await ltRef(`?key=like.ai_usage%3A*&as_of=lt.${usageKeepFrom(day)}`, { method: 'DELETE' }).catch(() => {})
+  return { today: next, max: LT_AI_DAILY_MAX }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405)
@@ -323,6 +356,29 @@ Deno.serve(async (req: Request) => {
     } catch (e) {
       const status = (e as { status?: number }).status
       return json({ error: `Company research failed${status ? ` (${status})` : ''}` }, 502)
+    }
+  }
+
+  // Long-term inputs: { ltInputs: { symbol, company? } } → copied figures for the calculator; nothing is saved here.
+  if (body?.ltInputs) {
+    const lt = parseLtInputsRequest(body.ltInputs)
+    if (!lt) return json({ error: 'Invalid symbol' }, 400)
+    if (!Deno.env.get('ANTHROPIC_API_KEY')) return json({ error: 'ANTHROPIC_API_KEY secret is not set in Supabase' }, 500)
+    if (!Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')) return json({ error: 'SUPABASE_SERVICE_ROLE_KEY is not available' }, 500)
+    const today = new Date().toISOString().slice(0, 10)
+    let usage: { today: number; max: number } | null
+    try { usage = await reserveLtAiUse(today) } catch { return json({ error: 'Usage counter unavailable' }, 502) }
+    if (!usage) return json({ error: 'Daily AI limit reached', key: 'lt_ai_daily_max', usage: { today: LT_AI_DAILY_MAX, max: LT_AI_DAILY_MAX } }, 429)
+    try {
+      const r = await callClaude(LT_INPUTS_SYSTEM, LT_INPUTS_TOOL, ltInputsPrompt(lt, today))
+      if (r instanceof Response) return r
+      // Retrieved web sources only; a URL the model names without retrieving it drops that figure.
+      const v = verifyLtInputs(r.input, r.sources.map(s => s.url), today)
+      return json({ symbol: lt.symbol, generatedAt: new Date().toISOString(), model: r.model, paid: true,
+        proposal: v.proposal, dropped: v.dropped, flags: v.flags, missing: v.missing, sources: r.sources, usage })
+    } catch (e) {
+      const status = (e as { status?: number }).status
+      return json({ error: `Long-term inputs failed${status ? ` (${status})` : ''}` }, 502)
     }
   }
 

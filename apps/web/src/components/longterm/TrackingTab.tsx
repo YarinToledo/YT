@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import LineChart from './LineChart'
 import { useT } from '../../lib/i18n'
-import { lotsFromTrades, trackVsBenchmarks, type Closes, type TrackMissingReason } from '../../lib/ltTrack'
+import { lotsFromTrades, periodReturns, trackVsBenchmarks, type Closes, type TrackMissingReason } from '../../lib/ltTrack'
+import { CRITERIA_SOURCES_V2, type EvaluationPeriod } from '../../lib/ltCriteria'
 import { addDays, loadCloses, type ClosesSource } from '../../lib/ltApi'
 import { money, pct, qty, signedPct } from '../../lib/format'
 import type { LtCtx } from '../../pages/LongTerm'
@@ -19,6 +20,13 @@ const SRC_TEXT: Record<ClosesSource, string> = {
   demo: 'fictional closes',
 }
 const BENCHMARKS = ['QQQ', 'SPY']
+const PERIOD_TITLE: Record<EvaluationPeriod, string> = {
+  year: 'Returns by calendar year',
+  month: 'Returns by month',
+  day: 'Returns by day',
+}
+/** Rows shown for month and day periods, newest first. */
+const PERIOD_ROWS_MAX = 36
 
 /** Tracking tab (spec §3.12): the long-term sleeve against shadow QQQ and SPY purchases of the same amounts on the same
  * days, price only. Closes come from lt_prices, with the daily_scan bars as the fallback. */
@@ -46,6 +54,8 @@ export default function TrackingTab({ ctx }: { ctx: LtCtx }) {
 
   const res = useMemo(() => (closes ? trackVsBenchmarks(ctx.trades, closes, { today: ctx.today, benchmarks: BENCHMARKS }) : null), [closes, ctx.trades, ctx.today])
   const last = res?.points[res.points.length - 1] ?? null
+  const period = ctx.criteria.review.evaluationPeriod
+  const periods = useMemo(() => (res ? periodReturns(res.points, period).reverse() : []), [res, period])
   const sources = [...new Set(Object.values(src))]
 
   if (!lots.length) {
@@ -59,6 +69,30 @@ export default function TrackingTab({ ctx }: { ctx: LtCtx }) {
 
   return (
     <div className="stack lt-tab">
+      {periods.length > 0 && (
+        <section className="card table-card">
+          <div className="card-head"><h2 className="card-title">{t(PERIOD_TITLE[period])}</h2></div>
+          <div className="table-scroll">
+            <table className="lt-table lt-periods">
+              <thead><tr><th>{t('Period')}</th><th className="num">{t('Your sleeve')}</th>{BENCHMARKS.map(b => <th key={b} className="num" dir="ltr">{b}</th>)}<th className="num">{t('Sleeve minus QQQ')}</th></tr></thead>
+              <tbody>{periods.slice(0, PERIOD_ROWS_MAX).map(r => (
+                <tr key={r.period} className={`lt-row${r.partial ? ' partial' : ''}`}>
+                  <td className="lt-cell-head"><span dir="ltr">{r.period}</span>{r.partial && <> </>}{r.partial && <span className="top10-chip lt-tag muted">{t('Part of the period')}</span>}</td>
+                  <td className="num" data-label={t('Your sleeve')}><span dir="ltr" className={r.pct >= 0 ? 'positive' : 'negative'}>{signedPct(r.pct / 100, 1)}</span></td>
+                  {BENCHMARKS.map(b => <td key={b} className="num" data-label={b}><span dir="ltr">{r.bench[b] == null ? '—' : signedPct(r.bench[b] / 100, 1)}</span></td>)}
+                  <td className="num" data-label={t('Sleeve minus QQQ')}><span dir="ltr">{r.bench.QQQ == null ? '—' : signedPct((r.pct - r.bench.QQQ) / 100, 1)}</span></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <div className="reach">
+            <p className="hint">{t('The lesson judges a strategy by the year, not by the day or the month.')} <span className="lt-src" dir="ltr">{CRITERIA_SOURCES_V2['review.evaluationPeriod']}</span></p>
+            <p className="hint">{t('Time-weighted: money added during a period enters at cost, so it does not count as gain; QQQ and SPY get the same flows (assumption). “Part of the period” marks the first period and the one still running.')}</p>
+            {period !== 'year' && periods.length > PERIOD_ROWS_MAX && <p className="hint">{t('The newest {n} periods are shown.', { n: PERIOD_ROWS_MAX })}</p>}
+          </div>
+        </section>
+      )}
+
       <article className="card">
         <h2 className="card-title">{t('Long-term sleeve vs QQQ and SPY')}</h2>
         <p className="subtle">{t('Every lot also “buys” QQQ and SPY for the same amount on the same day and “sells” them when the lot is sold. Price only: no dividends, fees or taxes.')}</p>

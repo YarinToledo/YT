@@ -11,16 +11,22 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { isDemo, supabase } from './data'
 import { fetchMarketData, fetchQuotes, type MarketData } from './market'
 import { loadDailyScan } from './tws'
-import { isLtInputs, type Est, type LtInputs, type LtMetrics } from './ltTypes'
+import {
+  inputEstimates, isLtInputs, LT_CHECKLIST_TEXT_MAX, LT_ESTIMATES_MAX,
+  type Est, type LtChecklist, type LtInputs, type LtMetrics, type LtSectorMed, type ScreenRow,
+} from './ltTypes'
 import { barCloses, toCloses, type Closes } from './ltTrack'
 import type { LtCriteria } from './ltCriteria'
 import { courseValue, valueOpts, type ValueOutcome } from './ltValue'
+import { orderRows, screenOne, sectorStats, valueCtx, type LtRulesCtx, type SectorStats } from './ltRules'
 import type { Trade } from './types'
 import { calendarKnown, prevSessionDay, sessionsBetween } from './marketClock'
 import { companyKey, isSymbol, toAppSymbol } from './shareClass'
 import { demoCloses, demoDay, demoInputs, demoJobs, demoMetrics, DEMO_ETF_PRICES } from './ltDemo'
 
 export const LT_MIGRATION = '20261202000000_long_term.sql'
+/** pg_cron and pg_net schedules of the long-term function (design-longSpec §2.2). */
+export const LT_CRON_MIGRATION = '20261203010000_long_term_cron.sql'
 export const LT_MISSING_KEY = 'The long-term tables are missing. Run the migration {file} in Supabase.'
 /** Browser cache of lt_metrics, valid while lt_jobs.metrics.ran_at is unchanged (spec §5 "Refresh"). */
 export const LT_METRICS_CACHE_KEY = 'tradepilot-lt-metrics'
@@ -34,11 +40,14 @@ export interface LtMsg { key: string; vars?: Record<string, string | number> }
 export interface DbError { code?: string; message?: string }
 
 /** "relation does not exist" (42P01) or "table not in the schema cache" (PGRST205): the migration has not been applied.
- * Returns the message that names the migration file, else null. */
+ * An lt_* column the app reads that is missing (42703, PGRST204) means an older copy of it. Returns the message that
+ * names the migration file, else null. */
 export function ltMissing(e: DbError | null | undefined): LtMsg | null {
   if (!e) return null
   const msg = e.message ?? ''
-  const hit = e.code === '42P01' || e.code === 'PGRST205' || (/\blt_[a-z_]+/.test(msg) && /does not exist|could not find the table|schema cache/i.test(msg))
+  const lt = /\blt_[a-z_]+/.test(msg)
+  const hit = e.code === '42P01' || e.code === 'PGRST205' || ((e.code === '42703' || e.code === 'PGRST204') && lt) ||
+    (lt && /does not exist|could not find the (table|column)|schema cache/i.test(msg))
   return hit ? { key: LT_MISSING_KEY, vars: { file: LT_MIGRATION } } : null
 }
 
@@ -204,7 +213,8 @@ export function freshness(a: { universe: number | null; facts: number | null; pr
     building: !!a.universe && (factsPct ?? 0) < BUILDING_BELOW_PCT,
     priceDay: a.priceDay, priceAge: age, priceTone: priceTone(age),
     metricsAt: jobAt(a.jobs, 'metrics'), universeAt: jobAt(a.jobs, 'universe'), nportAsOf: a.nportAsOf,
-    covered: calendarKnown(a.today), failed: a.jobs.filter(j => !j.ok).map(j => j.job).sort(),
+    // A user's one-symbol refresh ("Why not?") is not a data run: its failure is shown where it was asked, not here.
+    covered: calendarKnown(a.today), failed: a.jobs.filter(j => !j.ok && j.job !== 'refresh').map(j => j.job).sort(),
   }
 }
 
@@ -225,6 +235,10 @@ export function readMetricsCache(store: KV | null = local()): MetricsCache | nul
 export function writeMetricsCache(c: MetricsCache, store: KV | null = local()): void {
   try { store?.setItem(LT_METRICS_CACHE_KEY, JSON.stringify(c)) } catch { /* quota or private mode: load again next time */ }
 }
+/** Drop the cached copy (after a refresh changed one company's metrics without a new metrics.ran_at). */
+export function clearMetricsCache(store: Pick<Storage, 'removeItem'> | null = local() as Storage | null): void {
+  try { store?.removeItem(LT_METRICS_CACHE_KEY) } catch { /* ignore */ }
+}
 /** The cached copy is used only while lt_jobs.metrics.ran_at is unchanged. */
 export const cacheUsable = (c: MetricsCache | null, ranAt: string | null): c is MetricsCache => !!c && !!ranAt && c.ranAt === ranAt
 
@@ -235,6 +249,23 @@ export const cacheUsable = (c: MetricsCache | null, ranAt: string | null): c is 
 export interface EstForm { label: string; periodEnd: string; low: string; avg: string; high: string; analysts: string; basis: Est['basis'] }
 export const URL_KEYS = ['growth', 'wacc', 'estimates', 'other'] as const
 export type UrlKey = typeof URL_KEYS[number]
+/** Estimate rows in the form: FY1 … FY6 (LT_ESTIMATES_MAX); invest3-merged §7 item 5 asks for at least five. */
+export const EST_ROWS = LT_ESTIMATES_MAX
+/** Medians copied from the stock's own Seeking Alpha pages (invest3-merged §2.6): P/E TTM and FWD, PEG FWD, LTG %, net margin %. */
+export const SM_KEYS = ['peFwd', 'peTtm', 'pegFwd', 'ltgPct', 'nmPct'] as const
+export type SmKey = typeof SM_KEYS[number]
+export type SectorMedForm = Record<SmKey, string> & { asOf: string }
+/** '' = not checked yet; a yes/no answer is saved as true/false. */
+export type TriForm = '' | 'yes' | 'no'
+export interface ChecklistForm {
+  thesis: string
+  risks: string
+  articlesBull: string
+  articlesBear: string
+  countryRisk: TriForm
+  cyclical: TriForm
+  chartViewed: boolean
+}
 export interface InputsForm {
   asOf: string
   ttmEpsAdj: string
@@ -242,27 +273,49 @@ export interface InputsForm {
   waccPct: string
   multiple: string
   sector: string
-  fy1: EstForm
-  fy2: EstForm
+  /** EST_ROWS rows in fiscal order; empty rows are left out. */
+  est: EstForm[]
+  sectorMed: SectorMedForm
+  checklist: ChecklistForm
   urls: Record<UrlKey, string>
+  /** Source links of other fields (an AI preview names one per figure), kept as they are. */
+  moreUrls: Record<string, string>
 }
 
 const numText = (n: number | undefined) => (n == null ? '' : String(n))
 const estForm = (e: Est | undefined, label: string, periodEnd: string): EstForm => e
   ? { label: e.label, periodEnd: e.periodEnd, low: String(e.low), avg: String(e.avg), high: String(e.high), analysts: String(e.analysts), basis: e.basis }
   : { label, periodEnd, low: '', avg: '', high: '', analysts: '', basis: 'adjusted' }
+const tri = (b: boolean | undefined): TriForm => (b == null ? '' : b ? 'yes' : 'no')
 
 /** First Dec 31 at least 90 days after `today` (A: the default FY1 end; most fiscal years end in December). */
 export const defaultFy1End = (today: string): string => `${addDays(today, 90).slice(0, 4)}-12-31`
 
-/** Saved inputs (or none) → form strings. FY1/FY2 default to the next two year ends (defaultFy1End). */
+/** The last day of a 'YYYY-MM' month (the form picks the month a fiscal year ends in); '' when it is not a month. */
+export function monthEnd(month: string): string {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return ''
+  const [y, m] = month.split('-').map(Number)
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+}
+
+/** Saved inputs (or none) → form strings. Estimate rows default to the next year ends (defaultFy1End). */
 export function inputsToForm(d: LtInputs | null | undefined, today: string): InputsForm {
   const y = Number(defaultFy1End(today).slice(0, 4))
+  const ests = d ? inputEstimates(d) : []
+  const sm = d?.sectorMed, cl = d?.checklist
+  const moreUrls: Record<string, string> = {}
+  for (const [k, u] of Object.entries(d?.urls ?? {})) if (!(URL_KEYS as readonly string[]).includes(k)) moreUrls[k] = u
   return {
     asOf: today,
     ttmEpsAdj: numText(d?.ttmEpsAdj), ltgPct: numText(d?.ltgPct), waccPct: numText(d?.waccPct), multiple: numText(d?.multiple), sector: d?.sector ?? '',
-    fy1: estForm(d?.fy1, 'FY1', `${y}-12-31`), fy2: estForm(d?.fy2, 'FY2', `${y + 1}-12-31`),
+    est: Array.from({ length: EST_ROWS }, (_, i) => estForm(ests[i], `FY${i + 1}`, `${y + i}-12-31`)),
+    sectorMed: { asOf: sm?.asOf ?? today, peFwd: numText(sm?.peFwd), peTtm: numText(sm?.peTtm), pegFwd: numText(sm?.pegFwd), ltgPct: numText(sm?.ltgPct), nmPct: numText(sm?.nmPct) },
+    checklist: {
+      thesis: cl?.thesis ?? '', risks: cl?.risks ?? '', articlesBull: numText(cl?.articlesBull), articlesBear: numText(cl?.articlesBear),
+      countryRisk: tri(cl?.countryRisk), cyclical: tri(cl?.cyclical), chartViewed: cl?.chartViewed === true,
+    },
     urls: { growth: d?.urls.growth ?? '', wacc: d?.urls.wacc ?? '', estimates: d?.urls.estimates ?? '', other: d?.urls.other ?? '' },
+    moreUrls,
   }
 }
 
@@ -276,8 +329,13 @@ export function parseNum(s: string): number | undefined {
 
 export type FormResult = { ok: true; data: LtInputs } | { ok: false; error: LtMsg; field: string }
 
+/** The filled estimate rows are an estimate year each: is a row empty? */
+export const estRowEmpty = (e: EstForm) => !e.low.trim() && !e.avg.trim() && !e.high.trim() && !e.analysts.trim()
+
 /** Validate the form into LtInputs (ranges as isLtInputs: growth −99…1000%, WACC above 0 up to 50%, multiple up to 1000,
- * https links only). Empty fields are left out; an estimate year is either empty or complete. */
+ * https links only). Empty fields are left out; an estimate year is either empty or complete. The filled years are saved
+ * in fiscal order: fy1 and fy2 are the first two (the course calculator reads them), and `estimates` holds them all when
+ * there are more than two. SA medians are saved when one is filled; the checklist when anything in it is. */
 export function formToInputs(f: InputsForm): FormResult {
   const bad = (field: string, key: string, vars?: LtMsg['vars']): FormResult => ({ ok: false, field, error: { key, vars } })
   if (!DAY_RE.test(f.asOf)) return bad('asOf', 'Enter the date the figures were taken.')
@@ -289,24 +347,82 @@ export function formToInputs(f: InputsForm): FormResult {
   if (mult !== undefined) { if (Number.isNaN(mult) || mult <= 0 || mult > 1000) return bad('multiple', 'The P/E multiple must be above 0 and at most 1000.'); data.multiple = mult }
   const sector = f.sector.trim()
   if (sector) { if (sector.length > 80) return bad('sector', 'Keep the sector under 80 characters.'); data.sector = sector }
-  for (const k of ['fy1', 'fy2'] as const) {
-    const e = f[k], low = parseNum(e.low), avg = parseNum(e.avg), high = parseNum(e.high), n = parseNum(e.analysts)
-    if (low === undefined && avg === undefined && high === undefined && n === undefined) continue
-    const year = k === 'fy1' ? 'FY1' : 'FY2'
+
+  const years: { e: Est; field: string }[] = []
+  for (const [i, e] of f.est.slice(0, EST_ROWS).entries()) {
+    if (estRowEmpty(e)) continue
+    const low = parseNum(e.low), avg = parseNum(e.avg), high = parseNum(e.high), n = parseNum(e.analysts)
+    const year = `FY${i + 1}`, field = `fy${i + 1}`
     if (low === undefined || avg === undefined || high === undefined || [low, avg, high].some(Number.isNaN) || !(low <= avg && avg <= high))
-      return bad(k, 'Fill low, average and high for {y}, with low ≤ average ≤ high.', { y: year })
-    if (n === undefined || Number.isNaN(n) || !Number.isInteger(n) || n < 0 || n > 200) return bad(k, 'Enter the number of analysts for {y}.', { y: year })
-    if (!DAY_RE.test(e.periodEnd)) return bad(k, 'Enter the fiscal year end for {y}.', { y: year })
-    data[k] = { label: e.label.trim().slice(0, 40) || year, periodEnd: e.periodEnd, low, avg, high, analysts: n, basis: e.basis }
+      return bad(field, 'Fill low, average and high for {y}, with low ≤ average ≤ high.', { y: year })
+    if (n === undefined || Number.isNaN(n) || !Number.isInteger(n) || n < 0 || n > 200) return bad(field, 'Enter the number of analysts for {y}.', { y: year })
+    if (!DAY_RE.test(e.periodEnd)) return bad(field, 'Enter the fiscal year end for {y}.', { y: year })
+    years.push({ field, e: { label: e.label.trim().slice(0, 40) || year, periodEnd: e.periodEnd, low, avg, high, analysts: n, basis: e.basis } })
   }
+  years.sort((a, b) => a.e.periodEnd.localeCompare(b.e.periodEnd))
+  // Default labels follow the fiscal order, not the form row; a label the user typed is kept.
+  years.forEach((y, i) => { if (/^FY\d+$/.test(y.e.label)) y.e.label = `FY${i + 1}` })
+  for (let i = 1; i < years.length; i++)
+    if (years[i].e.periodEnd === years[i - 1].e.periodEnd) return bad(years[i].field, 'Two estimate years end on the same day ({d}).', { d: years[i].e.periodEnd })
+  if (years[0]) data.fy1 = years[0].e
+  if (years[1]) data.fy2 = years[1].e
+  if (years.length > 2) data.estimates = years.map(x => x.e)
+
+  const sm = f.sectorMed
+  const med: LtSectorMed = { asOf: sm.asOf }
+  const SM_RULE: Record<SmKey, [ok: (n: number) => boolean, key: string]> = {
+    peFwd: [n => n > 0 && n <= 10000, 'A sector P/E must be above 0 and at most 10,000.'],
+    peTtm: [n => n > 0 && n <= 10000, 'A sector P/E must be above 0 and at most 10,000.'],
+    pegFwd: [n => n > 0 && n <= 1000, 'The sector PEG must be above 0 and at most 1000.'],
+    ltgPct: [n => n > -100 && n <= 1000, 'Growth must be between −99% and 1000%.'],
+    nmPct: [n => n >= -1000 && n <= 100, 'The sector net margin must be between −1000% and 100%.'],
+  }
+  for (const k of SM_KEYS) {
+    const x = parseNum(sm[k])
+    if (x === undefined) continue
+    if (Number.isNaN(x) || !SM_RULE[k][0](x)) return bad(`sm_${k}`, SM_RULE[k][1])
+    med[k] = x
+  }
+  if (Object.keys(med).length > 1) {
+    if (!DAY_RE.test(sm.asOf)) return bad('sm_asOf', 'Enter the date of the Seeking Alpha figures.')
+    data.sectorMed = med
+  }
+
+  const c = f.checklist
+  const cl: LtChecklist = {}
+  for (const k of ['thesis', 'risks'] as const) {
+    const s = c[k].trim()
+    if (s.length > LT_CHECKLIST_TEXT_MAX) return bad(`cl_${k}`, 'Keep each note under 2,000 characters.')
+    if (s) cl[k] = s
+  }
+  for (const k of ['articlesBull', 'articlesBear'] as const) {
+    const x = parseNum(c[k])
+    if (x === undefined) continue
+    if (Number.isNaN(x) || !Number.isInteger(x) || x < 0 || x > 100) return bad(`cl_${k}`, 'Count the analyses as a whole number from 0 to 100.')
+    cl[k] = x
+  }
+  if (c.countryRisk) cl.countryRisk = c.countryRisk === 'yes'
+  if (c.cyclical) cl.cyclical = c.cyclical === 'yes'
+  if (c.chartViewed) cl.chartViewed = true
+  if (Object.keys(cl).length) data.checklist = cl
+
   for (const k of URL_KEYS) {
     const u = f.urls[k].trim()
     if (!u) continue
     if (!/^https:\/\/[^\s]+$/.test(u) || u.length > 500) return bad(`url_${k}`, 'Links must start with https://')
     data.urls[k] = u
   }
+  for (const [k, u] of Object.entries(f.moreUrls)) if (!(k in data.urls) && /^https:\/\/[^\s]+$/.test(u) && u.length <= 500) data.urls[k] = u
+  if (Object.keys(data.urls).length > 20) return bad('url_other', 'Keep at most 20 source links.')
   return isLtInputs(data) ? { ok: true, data } : bad('asOf', 'Check the values.')
 }
+
+/** Stable JSON (sorted keys), so stored and form-built inputs compare by content. */
+const stable = (v: unknown): string => Array.isArray(v) ? `[${v.map(stable).join(',')}]`
+  : isObj(v) ? `{${Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}` : JSON.stringify(v) ?? 'null'
+/** The same figures, links and checklist, whatever the date they were taken (the form starts on today's date). */
+export const sameInputs = (a: LtInputs | null | undefined, b: LtInputs | null | undefined): boolean =>
+  !!a && !!b && stable({ ...a, asOf: '' }) === stable({ ...b, asOf: '' })
 
 /** The row to insert into lt_inputs; user_id comes from the column default auth.uid(). */
 export function inputsInsert(symbol: string, data: LtInputs, source: 'manual' | 'ai' = 'manual'): { ok: true; row: { symbol: string; data: LtInputs; source_kind: 'manual' | 'ai'; as_of: string } } | { ok: false; error: LtMsg } {
@@ -343,6 +459,188 @@ export function epsOf(m?: LtMetrics | null, f?: SnapFacts | null): { eps: number
 /** The course calculator for one symbol with the active rule set's options (value, analysts). */
 export function valueFor(a: { price: number | null | undefined; metrics?: LtMetrics | null; facts?: SnapFacts | null; inputs?: LtInputs | null; criteria: LtCriteria }): ValueOutcome {
   return courseValue({ price: a.price ?? null, eps: epsOf(a.metrics, a.facts).eps, inputs: a.inputs ?? null }, valueOpts(a.criteria))
+}
+
+// ---------------------------------------------------------------------------
+// The rule screen in the browser (design-longSpec §1: edits re-screen with no call)
+// ---------------------------------------------------------------------------
+
+export interface LtScreen { rows: ScreenRow[]; stats: SectorStats; ctx: LtRulesCtx }
+
+/** One company's checks: ltRules.screenOne plus the value results it reads from ltValue. For value.method
+ * fy_eps_pe_disc the gate reads valueByMethod (missing inputs give unknown, never a pass); the second way is shown as
+ * INFO when its mode is on. Years to the estimate year count from `ctx.today`. */
+export function checkOne(m: LtMetrics, stats: SectorStats, c: LtCriteria, inputs: LtInputs | null | undefined, ctx: LtRulesCtx): ScreenRow {
+  return screenOne(m, stats, c, inputs ?? null, { ...ctx, ...valueCtx(m, c, inputs, ctx.today) })
+}
+
+/** Screen every loaded lt_metrics row with the active rule set and the newest saved inputs per company: sector stats
+ * over the whole set, then the rows in screen order (status, valuation factor, score; spec §3.7). */
+export function screenUniverse(metrics: Record<string, LtMetrics>, c: LtCriteria, inputs: Record<string, LtInputsRow>, today: string): LtScreen {
+  const ms = Object.values(metrics)
+  const ctx: LtRulesCtx = { today }
+  const stats = sectorStats(ms, c, ctx)
+  return { rows: orderRows(ms.map(m => checkOne(m, stats, c, inputsFor(inputs, m.s)?.data, ctx))), stats, ctx }
+}
+
+/** The gates a row misses, failing ones first, then unknown ones ("Why not?"). */
+export const missedGates = (r: ScreenRow) =>
+  [...r.rules.filter(x => x.mode === 'gate' && x.st === 'fail'), ...r.rules.filter(x => x.mode === 'gate' && (x.st === 'unknown' || x.st === 'na'))]
+
+// ---------------------------------------------------------------------------
+// The long-term Edge Function (design-longSpec §2.4): only its fixed modes, never a URL from the caller
+// ---------------------------------------------------------------------------
+
+/** Companies per Build call (§2.4: max ≤ 12). */
+export const BUILD_MAX = 12
+export type LtFnBody = { mode: 'build'; max: number } | { mode: 'refresh'; symbol: string } | { mode: 'setup_check' }
+/** The client calls the function through (a Supabase client; tests pass a stub). */
+export type LtFn = Pick<SupabaseClient, 'functions'>
+const defaultFn = (): LtFn | null => (isDemo || !supabase ? null : supabase)
+
+/** The request bodies the page sends; null for a bad symbol. */
+export function ltFnBody(mode: 'build', arg?: number): LtFnBody
+export function ltFnBody(mode: 'refresh', arg: string): LtFnBody | null
+export function ltFnBody(mode: 'setup_check'): LtFnBody
+export function ltFnBody(mode: LtFnBody['mode'], arg?: number | string): LtFnBody | null {
+  if (mode === 'build') return { mode, max: Math.max(1, Math.min(BUILD_MAX, Math.floor(typeof arg === 'number' && Number.isFinite(arg) ? arg : BUILD_MAX))) }
+  if (mode === 'refresh') { const s = toAppSymbol(String(arg ?? '')); return isSymbol(s) ? { mode, symbol: s } : null }
+  return { mode: 'setup_check' }
+}
+
+/** An English key for a failed call: HTTP status plus the {error, key} body the functions return. */
+export function fnErrorMsg(fn: 'long-term' | 'market-data', status: number | null, body: unknown): LtMsg {
+  const b = isObj(body) ? body : {}
+  if (status === 404) return { key: 'The {fn} Edge Function is not deployed yet.', vars: { fn } }
+  if (status === 401) return { key: 'Sign in again to use this.' }
+  if (b.key === 'lt_ai_daily_max') {
+    const u = isObj(b.usage) ? b.usage : {}
+    return { key: 'The daily AI limit is used up ({n} of {max}). The form still works by hand.', vars: { n: num(u.today) ?? 0, max: num(u.max) ?? 0 } }
+  }
+  if (status === 429) return { key: 'Checked a moment ago. Try again in 15 seconds.' }
+  if (b.key === 'unknown_symbol') return { key: 'SEC lists no company under this symbol. Check the spelling.' }
+  if (b.key === 'sec_user_agent_missing') return { key: 'The SEC contact (SEC_USER_AGENT) is not set on the server, so nothing is fetched from SEC.' }
+  if (status == null) return { key: 'The {fn} Edge Function could not be reached.', vars: { fn } }
+  const e = str(b.error)
+  return e ? { key: 'The {fn} Edge Function answered: {msg}', vars: { fn, msg: e.slice(0, 200) } } : { key: 'The {fn} Edge Function failed ({status}).', vars: { fn, status } }
+}
+
+/** An Error whose message is an English key (render with t(err.message, err.vars)). */
+export type LtError = Error & { vars?: LtMsg['vars'] }
+const msgError = (m: LtMsg): LtError => Object.assign(new Error(m.key), { vars: m.vars })
+
+async function invokeFn(name: 'long-term' | 'market-data', body: Record<string, unknown>, fn: LtFn | null): Promise<unknown> {
+  if (!fn) throw msgError({ key: 'Not available in demo mode.' })
+  const { data, error } = await fn.functions.invoke(name, { body })
+  if (error) {
+    const ctx = (error as { context?: Response }).context
+    const status = ctx && typeof ctx.status === 'number' ? ctx.status : null
+    let parsed: unknown = null
+    try { parsed = await ctx?.json() } catch { /* not JSON */ }
+    throw msgError(fnErrorMsg(name, status, parsed))
+  }
+  if (isObj(data) && typeof data.error === 'string') throw msgError(fnErrorMsg(name, 200, data))
+  return data
+}
+
+export interface BuildResult { done: { s: string; status: string }[]; due: number | null }
+export function toBuildResult(v: unknown): BuildResult | null {
+  if (!isObj(v) || !Array.isArray(v.done)) return null
+  const done = v.done.filter(isObj).map(d => ({ s: str(d.s) ?? '', status: str(d.status) ?? '' })).filter(d => d.s)
+  return { done, due: num(v.due) }
+}
+export interface RefreshResult { symbol: string; status: string; metrics: LtMetrics | null }
+export function toRefreshResult(v: unknown): RefreshResult | null {
+  if (!isObj(v)) return null
+  const symbol = str(v.symbol)
+  if (!symbol || !isSymbol(symbol)) return null
+  return { symbol, status: str(v.status) ?? '', metrics: isObj(v.metrics) ? toMetrics({ symbol, m: v.metrics }) : null }
+}
+/** setup_check: which secrets are set (booleans only, never values) and whether SEC and Wikipedia answer. */
+export interface SetupCheck { secrets: Record<string, boolean>; sec: { ok: boolean; ms: number | null } | null; wiki: { ok: boolean; ms: number | null } | null }
+export function toSetupCheck(v: unknown): SetupCheck | null {
+  if (!isObj(v) || !isObj(v.secrets)) return null
+  const secrets: Record<string, boolean> = {}
+  for (const [k, b] of Object.entries(v.secrets)) if (/^[A-Z][A-Z0-9_]{0,40}$/.test(k)) secrets[k] = b === true
+  const probe = (x: unknown) => (isObj(x) ? { ok: x.ok === true, ms: num(x.ms) } : null)
+  return { secrets, sec: probe(v.sec), wiki: probe(v.wiki) }
+}
+
+/** Collect facts for up to BUILD_MAX due companies now (the same work the schedule does). */
+export async function runBuild(fn: LtFn | null = defaultFn()): Promise<BuildResult> {
+  const r = toBuildResult(await invokeFn('long-term', ltFnBody('build'), fn))
+  if (!r) throw msgError({ key: 'Unexpected answer from the long-term function.' })
+  return r
+}
+/** Fetch one company's SEC facts again and re-compute its metrics. The cached lt_metrics copy is dropped. */
+export async function runRefresh(symbol: string, fn: LtFn | null = defaultFn()): Promise<RefreshResult> {
+  const body = ltFnBody('refresh', symbol)
+  if (!body) throw msgError({ key: 'Not a valid symbol: {s}', vars: { s: symbol } })
+  const r = toRefreshResult(await invokeFn('long-term', body, fn))
+  if (!r) throw msgError({ key: 'Unexpected answer from the long-term function.' })
+  clearMetricsCache()
+  return r
+}
+export async function runSetupCheck(fn: LtFn | null = defaultFn()): Promise<SetupCheck> {
+  const r = toSetupCheck(await invokeFn('long-term', ltFnBody('setup_check'), fn))
+  if (!r) throw msgError({ key: 'Unexpected answer from the long-term function.' })
+  return r
+}
+
+// ---------------------------------------------------------------------------
+// "Gather with AI" (market-data ltInputs, design-longSpec §2.6): a preview; nothing is saved until Save
+// ---------------------------------------------------------------------------
+
+export interface LtAiPreview {
+  symbol: string
+  generatedAt: string
+  model: string
+  proposal: LtInputs
+  dropped: { field: string; reason: string }[]
+  flags: { field: string; code: string }[]
+  missing: string[]
+  sources: { title: string; url: string }[]
+  usage: { today: number; max: number } | null
+}
+const pairs = <K extends string>(v: unknown, a: K, b: K): Record<K, string>[] =>
+  Array.isArray(v) ? v.filter(isObj).map(x => ({ [a]: String(x[a] ?? ''), [b]: String(x[b] ?? '') }) as Record<K, string>).slice(0, 100) : []
+/** The market-data answer → a preview; null when the proposal fails isLtInputs. Source links must be https. */
+export function toAiPreview(v: unknown): LtAiPreview | null {
+  if (!isObj(v) || !isLtInputs(v.proposal)) return null
+  const u = isObj(v.usage) ? { today: num(v.usage.today), max: num(v.usage.max) } : null
+  return {
+    symbol: str(v.symbol) ?? '', generatedAt: str(v.generatedAt) ?? '', model: str(v.model) ?? '', proposal: v.proposal,
+    dropped: pairs(v.dropped, 'field', 'reason'), flags: pairs(v.flags, 'field', 'code'),
+    missing: Array.isArray(v.missing) ? v.missing.filter((x): x is string => typeof x === 'string').slice(0, 50) : [],
+    sources: pairs(v.sources, 'title', 'url').filter(s => /^https:\/\/[^\s]+$/.test(s.url)).slice(0, 30),
+    usage: u && u.today != null && u.max != null ? { today: u.today, max: u.max } : null,
+  }
+}
+/** Ask market-data to copy the figures from the analysis pages (paid; capped per day on the server). */
+export async function gatherLtInputs(symbol: string, company: string | null, fn: LtFn | null = defaultFn()): Promise<LtAiPreview> {
+  const s = toAppSymbol(symbol)
+  if (!isSymbol(s)) throw msgError({ key: 'Not a valid symbol: {s}', vars: { s: symbol } })
+  const body = { ltInputs: { symbol: s, ...(company ? { company: company.slice(0, 120) } : {}) } }
+  const r = toAiPreview(await invokeFn('market-data', body, fn))
+  if (!r) throw msgError({ key: 'The AI preview could not be read. Nothing was saved.' })
+  return r
+}
+
+/** A preview merged into the form: the AI figures replace the typed ones they cover; the checklist and typed links stay. */
+export function applyPreview(f: InputsForm, p: LtInputs, today: string): InputsForm {
+  const next = inputsToForm({ ...p, checklist: undefined }, today)
+  const keep = (a: string, b: string) => (b.trim() ? b : a)
+  return {
+    ...next,
+    asOf: f.asOf,
+    ttmEpsAdj: keep(f.ttmEpsAdj, next.ttmEpsAdj), ltgPct: keep(f.ltgPct, next.ltgPct), waccPct: keep(f.waccPct, next.waccPct),
+    multiple: f.multiple, sector: keep(f.sector, next.sector),
+    est: next.est.some(e => !estRowEmpty(e)) ? next.est : f.est,
+    sectorMed: SM_KEYS.some(k => next.sectorMed[k].trim()) ? next.sectorMed : f.sectorMed,
+    checklist: f.checklist,
+    urls: { growth: f.urls.growth, wacc: f.urls.wacc, estimates: f.urls.estimates, other: f.urls.other },
+    moreUrls: { ...f.moreUrls, ...next.moreUrls },
+  }
 }
 
 /** Symbols of open LONG positions marked LONG_TERM (the plan's holdings, allocation.longTermHoldings). */

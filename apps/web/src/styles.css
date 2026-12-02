@@ -796,3 +796,53 @@ main{padding:36px 40px 64px}.topbar{margin-bottom:32px}.eyebrow{font-size:12px;l
   .lt-pins .btn{flex-basis:100%}
 }
 @media(prefers-reduced-motion:reduce){.lt-skel-row{animation:none}}
+
+/* Long-term UI part A: value v2, long-dated call, review, risk, Top 10 drift, period returns */
+.lt-gate{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 8px}
+.lt-gate .top10-chip{font-size:12px;padding:3px 9px}
+.lt-relative h4.ai-sub,.lt-review-card h4.ai-sub,.lt-second h4.ai-sub{margin:16px 0 6px}
+.lt-relative .lt-rules li .lt-src,.lt-call .lt-rules li .lt-src{flex-basis:100%;padding-inline-start:2.6em}
+.lt-fwd td,.lt-fwd th{padding:6px 8px}
+.lt-fwd tr.lt-focus th,.lt-fwd tr.lt-focus td{background:color-mix(in srgb,var(--gold) 12%,transparent);font-weight:650}
+.lt-fwd tr.lt-dropped th,.lt-fwd tr.lt-dropped td{color:var(--muted);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--muted) 60%,transparent)}
+.lt-fwd tr.lt-dropped td.subtle{text-decoration:none}
+.lt-fwd tr.lt-sector-line th,.lt-fwd tr.lt-sector-line td{border-top:1px dashed var(--gold);color:var(--gold)}
+.lt-checks-row{display:flex;flex-wrap:wrap;gap:8px 18px;margin:10px 0 0;font-size:13px}
+.lt-checks-row label{display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.lt-checks-row input{width:20px;height:20px;accent-color:var(--gold)}
+.lt-call select,.lt-call input[type=date]{width:100%}
+.lt-payoff{margin:12px 0 4px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2)}
+.lt-payoff svg{display:block;width:100%;max-width:560px;height:auto;margin-inline:auto;overflow:visible;color:var(--muted)}
+.lt-payoff text{font-size:9px;fill:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.lt-payoff-zero{stroke:var(--line);stroke-width:1}
+.lt-payoff-mark line{stroke-width:1;stroke-dasharray:3 3}
+.lt-payoff-mark.k line{stroke:var(--muted)}
+.lt-payoff-mark.be line{stroke:var(--amber)}
+.lt-payoff-mark.be text{fill:var(--amber)}
+.lt-payoff-mark.spot line{stroke:var(--blue)}
+.lt-payoff-mark.spot text{fill:var(--blue)}
+.lt-payoff-mark.fv line{stroke:var(--green)}
+.lt-payoff-mark.fv text{fill:var(--green)}
+.lt-payoff-line{fill:none;stroke:var(--gold);stroke-width:2;stroke-linejoin:round}
+.lt-payoff-line.short{stroke:var(--red)}
+.lt-payoff figcaption{margin:6px 0 0}
+.lt-review-card .lt-table td .lt-mark{display:inline-block}
+.lt-risk .lt-tri{margin-top:10px}
+.lt-periods tr.partial td{color:var(--muted)}
+.lt-periods tr.partial td .positive,.lt-periods tr.partial td .negative{opacity:.85}
+
+/* Long-term UI part B: rule evidence, AI preview, checklist */
+.lt-evidence-group + .lt-evidence-group { margin-top: 12px; }
+.lt-evidence .lt-rule { align-items: flex-start; }
+.lt-rule-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.lt-rule-body .lt-items { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.lt-rule-body .lt-sources { display: flex; flex-wrap: wrap; gap: 4px; }
+.lt-why { display: block; font-size: 12px; margin-top: 2px; }
+.lt-ai-preview { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 12px 0; }
+.lt-ai-preview .lt-list { margin: 6px 0; }
+.lt-check { flex-direction: row; align-items: center; gap: 8px; min-height: 44px; }
+.lt-check input[type="checkbox"] { width: 20px; height: 20px; }
+.lt-inputs textarea { width: 100%; font-size: 16px; resize: vertical; }
+.lt-inputs input[type="month"] { font-size: 16px; }
+.lt-checklist .lt-mark.pass { color: var(--green); }
+.lt-checklist .lt-mark.unknown { color: var(--muted); }

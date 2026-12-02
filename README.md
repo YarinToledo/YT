@@ -217,19 +217,50 @@ Assumptions (**A**):
 long-term rules. Tabs: Plan (index ETFs, ten stock slots, conviction and small-cap weights, sector cap, cash left by the
 caps), Shortlist (companies that pass the rule gates), Stock (lesson-order checklist and the fair-value calculator:
 EPS × (1 + growth)^5 × exit P/E, discounted at WACC, with a 40% margin rule), Top 10 (the yearly QQQ Top 10 review on the
-first session of the year), Tracking (your lots against QQQ and SPY) and Rules (criteria version 1 with a citation
-or an **A** for every value).
+first session of the year), Tracking (your lots against QQQ and SPY, returns per calendar year) and Rules (criteria
+version 2, built on version 1, with a citation or an **A** for every value; a stored version-1 row keeps its meaning).
 
-- **Migration:** run `supabase/migrations/20261202000000_long_term.sql`. Until it is applied the page says which file to
-  run. The shared `lt_*` tables are read-only for signed-in users; your calculator inputs and criteria are owner-scoped
-  by RLS. The tables fill once the long-term data jobs run; until then the page shows a building state and uses the
-  existing market-data snapshot for EPS and quotes for prices.
-- Demo mode uses eight fictional companies and stores calculator inputs in this browser only.
+Rule set V2 adds net margin, LTG, PEG and the forward P/E path against the stock's Seeking Alpha sector medians, the
+GAAP gap, net debt, lesson 5's second value calculator (FY EPS × exit P/E, discounted), the long-dated call checks
+(`ltOptions`), the risk band and drawdown budget, and the review conditions (market fall steps, the two-part P/E and
+gain condition, Top 10 P/E). The rule screen (`ltRules`) runs in the browser and in the digest from the same synced code.
 
-Validation: `cd apps/web && npm test` (40 files, 369 tests), `npx tsc --noEmit -p tsconfig.json` and `npm run build` pass.
-`sharedSync.test.ts` fails while `_shared/scan` or `worker/ibkr/nyse_calendar.json` is stale; the synced copies also
-type-check without DOM types. Both pages were checked in demo mode at 375 px in Hebrew. The live paths (worker rows in
-`market_signals`, the `lt_*` tables) were not exercised.
+- **Migrations** (in order; all idempotent): `20261202000000_long_term.sql` (the `lt_*` tables),
+  `20261203000000_lt_sector_medians_v2.sql` (adds `peg` and `ltg` to `lt_sector_medians`) and
+  `20261203010000_long_term_cron.sql` (pg_cron and pg_net, `lt_invoke(mode)` reading the Vault secrets
+  `lt_project_url`, `lt_anon_key` and `lt_cron_secret`, and the jobs lt-universe Sunday 09:15 UTC, lt-facts every 2 minutes,
+  lt-digest Saturday 19:00 UTC and lt-cron-prune). Until the Vault secrets exist, `lt_invoke` sends nothing.
+  `20261203020000_lt_ai_reserve.sql` adds `lt_ai_reserve`, the one-statement daily AI counter `market-data` needs for
+  the AI-filled calculator inputs (without it that call answers "Usage counter unavailable").
+  Until the first migration is applied the page says which file to run.
+- **Edge Function `long-term`** (`supabase/functions/long-term`; run `npm run sync:shared` in apps/web first). Every
+  call is `POST {mode, ...}`; errors are `{error, key}`. It fetches only the fixed SEC and Wikipedia URL templates.
+
+  | Mode | Caller | Reply |
+  |---|---|---|
+  | `universe` | cron or signed-in user | `{ok, asOf, counts, added, removed, unmapped, qqq}`: S&P 500/400/600 from Wikipedia, CIKs from SEC, QQQ top 15 from N-PORT |
+  | `facts` | cron | `{ok, done, due, parseMs, wallMs}`: up to 12 companies' SEC companyfacts → `lt_facts`, `lt_metrics` |
+  | `build` | signed-in user | same as `facts` (the Shortlist's "Build a batch now") |
+  | `refresh` | signed-in user | `{ok, symbol, status, metrics}`; one call per 15 s (429 `refresh_cooldown`) |
+  | `price_plan` | worker (`x-ingest-secret`) | `{day, session, due, symbols:[{s, ib, hist, tier}]}` |
+  | `prices` | worker | `{ok, symbols, closes, repriced}`: at most 25 rows of daily closes |
+  | `digest` | cron | `{ok, sent, chars, text?}`: the Saturday Telegram rule-check digest (`dryRun` returns the text only) |
+  | `setup_check` | signed-in user | which secrets are set (names only), SEC and Wikipedia reachability |
+
+  Secrets (names only): `SEC_USER_AGENT`, `LT_CRON_SECRET` (24+ characters), `INGEST_SECRET`, `TELEGRAM_BOT_TOKEN`,
+  `TELEGRAM_CHAT_ID`, optional `LT_OWNER_USER_ID` and `APP_URL`. `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided.
+- **market-data `ltInputs`**: "Gather with AI (paid)" on the Stock tab copies estimates, LTG, WACC and the Seeking Alpha
+  sector medians with a source link per figure (at most 10 calls a day). Nothing is saved until you tap Save.
+- **Worker:** `LT_PRICES=1` in `worker/ibkr/.env` turns on the evening closes job (weekdays 16:45–22:00 ET, historical
+  bars only, never orders); `LT_PRICE_BUDGET` (default 300) and `LT_PACE_PER_10MIN` (default 60). The first full load:
+  `python worker.py --lt-prices --all` with the running worker stopped or another `IB_CLIENT_ID`.
+- The shared `lt_*` tables are read-only for signed-in users; your calculator inputs and criteria are owner-scoped by RLS.
+- Demo mode uses eight fictional companies, runs the real rule screen and stores calculator inputs in this browser only.
+
+Validation: `cd apps/web && npx vitest run` (53 files, 623 tests, including the long-term and market-data function
+tests), `npx tsc --noEmit -p tsconfig.json` and `npm run build` pass; `cd worker/ibkr && .venv/bin/python -m unittest
+discover -p 'test_*.py'` (127 tests) passes. The Deno files were type-checked with a scratch config (Deno is not
+installed). Nothing has been deployed: the live paths (SEC, Wikipedia, IBKR closes, Telegram, pg_cron) were not exercised.
 
 **Not a recommendation.** Both pages are rule checks from the course lessons. They do not pick, rank or recommend stocks,
 give personal advice or place orders; every status describes what the rule's order would have done, not your fills. Each

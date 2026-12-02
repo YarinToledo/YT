@@ -1,7 +1,10 @@
 import { useMemo } from 'react'
 import { useT } from '../../lib/i18n'
 import { compact } from '../../lib/format'
-import { criteriaDiff, CRITERIA_SOURCES, getPath, isAssumptionSource, leafPaths, LT_CRITERIA_BASED_ON, LT_CRITERIA_V1 } from '../../lib/ltCriteria'
+import {
+  activeCriteria, criteriaDiff, CRITERIA_SOURCES_V2, getPath, isAssumptionSource, leafPaths, LT_CRITERIA_BASED_ON, LT_CRITERIA_V1, LT_CRITERIA_V2,
+  LT_CRITERIA_V2_BASED_ON,
+} from '../../lib/ltCriteria'
 import type { LtCtx } from '../../pages/LongTerm'
 
 const GROUP_TEXT: Record<string, string> = {
@@ -22,6 +25,12 @@ const GROUP_TEXT: Record<string, string> = {
   quick: 'Quick ratio',
   trend: 'Multi-year trend',
   value: 'Course calculator',
+  netMargin: 'Net margin against the sector',
+  ltg: 'Long-term EPS growth against the sector',
+  peg: 'PEG against the sector',
+  fwdPath: 'Forward P/E path',
+  gaapGap: 'GAAP and adjusted EPS gap',
+  riskFlags: 'Risk flags',
   analysts: 'Analyst coverage',
   articles: 'Analyses to read',
   thesis: 'Economic thesis',
@@ -114,6 +123,48 @@ const LEAF_TEXT: Record<string, string> = {
   cadenceDays: 'Review every (days)',
   stopLossPct: 'Stop loss (%)',
   sellAtFairValue: 'Sell at fair value',
+  chart: 'Price chart, for context',
+  basis: 'Basis',
+  focusYears: 'Years in focus',
+  ignoreYearUnder: 'Leave out a year with fewer analysts than',
+  goodAbsolutePe: 'P/E counted as low under',
+  flagPct: 'Flag a gap above (%)',
+  flagDebtAboveCash: 'Flag debt above cash',
+  method: 'Calculator the rule checks',
+  'secondWay.mode': 'Second way (lesson 5): level',
+  epsYear: 'Estimate year',
+  roundYears: 'Years rounded to',
+  requireRisks: 'Risks written too',
+  country: 'Country risk',
+  cyclical: 'Cyclical business',
+  requireNonTech: 'Some names outside tech',
+  riskBands: 'Stock share: conservative up to, medium up to (%)',
+  maxDrawdownPct: 'Largest drop you accept (%)',
+  'longDated.mode': 'Long-dated calls: level',
+  buyOnly: 'Long (held) options only',
+  requireLongTermPass: 'The stock passes the long-term rules',
+  minDaysToExpiry: 'Days to expiry, at least',
+  expiry: 'Expiry',
+  minStrikeAbovePct: 'Strike above the price, at least (%)',
+  maxStrikeAbovePct: 'Strike above the price, at most (%)',
+  minPotentialPct: 'Potential to fair value, at least (%)',
+  'exit.mode': 'Open options: level',
+  lossAlertPct: 'Loss that asks the question (%)',
+  sellOnlyOnFundamentalChange: 'Exit only on a fundamental change',
+  expiryReminderDays: 'Expiry reminder (days)',
+  profitTargetPct: 'Profit target (%)',
+  contractsDefault: 'Contracts per position',
+  maxPremiumPctOfPortfolio: 'Premium per name, at most (% of the portfolio)',
+  maxPe: 'Top 10 P/E around',
+  reequalize: 'Re-equalise the weights',
+  'trim.mode': 'Trim condition: level',
+  peAbove: 'P/E above',
+  minGainPct: 'Gain of at least (%)',
+  'addOnDrop.mode': 'Market drop steps: level',
+  index: 'Index',
+  stepPctMin: 'Step from (%)',
+  stepPctMax: 'Step to (%)',
+  evaluationPeriod: 'Measure returns by',
 }
 const VALUE_TEXT: Record<string, string> = {
   gate: 'Must',
@@ -141,10 +192,39 @@ const VALUE_TEXT: Record<string, string> = {
   itm: 'in the money',
   equal: 'equal weights',
   cap: 'by market cap',
+  net: 'net (debt minus cash)',
+  gross: 'gross',
+  eps5y_pe_wacc: 'course calculator (5 years of EPS growth, P/E, WACC)',
+  fy_eps_pe_disc: 'second way (one estimate year, P/E, discount)',
+  latest_covered: 'the latest year with enough analysts',
+  fy1: 'FY1',
+  fy2: 'FY2',
+  fy3: 'FY3',
+  farthest_available: 'the farthest available',
+  any: 'any',
+  non_gaap_fwd: 'non-GAAP, forward',
+  optional: 'optional',
+  yearly: 'every year',
+  never: 'never',
+  year: 'calendar year',
+  month: 'month',
+  day: 'day',
 }
 
-/** Rules tab (spec §5): the active rule set, every value with its lesson citation or an "Assumption" badge, and the
- * difference from version 1. Read-only for now: the editor ("Save as version N") and Seeking Alpha medians come later. */
+/** A criteria source string as chips: a citation (lesson@time) or an "Assumption" badge with its note. */
+export function SourceChips({ src }: { src: string | undefined }) {
+  const t = useT()
+  const parts = (src ?? '').split(/;\s*/).filter(Boolean)
+  return (
+    <span className="lt-sources">{parts.map((x, i) => /^A(:|$)/.test(x)
+      ? <span key={i} className="lt-badge-a" title={x.replace(/^A:?\s*/, '')}>{t('Assumption')}{x.length > 2 && <span className="lt-src" dir="ltr"> {x.replace(/^A:?\s*/, '')}</span>}</span>
+      : <span key={i} className="lt-src" dir="ltr">{x}</span>)}</span>
+  )
+}
+
+/** Rules tab (spec §5, invest3-merged §7 item 11): the active rule set, every value with its lesson citation or an
+ * "Assumption" badge, what version 2 changed from version 1, and your changes from the built-in set. A stored
+ * version-1 row keeps its meaning (upgradeV1: the version-2 rules are off for it). Read-only for now. */
 export default function RulesTab({ ctx }: { ctx: LtCtx }) {
   const t = useT()
   const paths = useMemo(() => leafPaths(ctx.criteria), [ctx.criteria])
@@ -153,32 +233,50 @@ export default function RulesTab({ ctx }: { ctx: LtCtx }) {
     for (const p of paths) { const g = p.split('.')[0]; m.set(g, [...(m.get(g) ?? []), p]) }
     return [...m.entries()]
   }, [paths])
-  const diff = useMemo(() => criteriaDiff(LT_CRITERIA_V1, ctx.criteria), [ctx.criteria])
-  const assumptions = paths.filter(p => isAssumptionSource(CRITERIA_SOURCES[p])).length
+  const sourceFormat = useMemo(() => activeCriteria(ctx.data.criteriaRows).sourceFormat, [ctx.data.criteriaRows])
+  const v2Diff = useMemo(() => criteriaDiff(LT_CRITERIA_V1, LT_CRITERIA_V2), [])
+  const ownDiff = useMemo(() => (ctx.criteriaVersion == null ? [] : criteriaDiff(LT_CRITERIA_V2, ctx.criteria)), [ctx.criteria, ctx.criteriaVersion])
+  const assumptions = paths.filter(p => isAssumptionSource(CRITERIA_SOURCES_V2[p])).length
 
   const show = (path: string, v: unknown): string => {
-    if (v === null || v === undefined) return t('not set')
+    if (v === undefined) return t('new')
+    if (v === null) return t('not set')
     if (typeof v === 'boolean') return t(VALUE_TEXT[String(v)])
     if (typeof v === 'number') return /^cap\./.test(path) && v >= 1e6 ? `$${compact(v)}` : String(v)
     if (typeof v === 'string') return VALUE_TEXT[v] ? t(VALUE_TEXT[v]) : v
     if (Array.isArray(v)) return v.map(x => (x && typeof x === 'object' ? `${(x as { symbol: string }).symbol} ${(x as { pct: number }).pct}` : String(x))).join(', ')
     return JSON.stringify(v)
   }
+  const label = (p: string) => {
+    const seg = p.split('.')
+    return t(LEAF_TEXT[seg.slice(-2).join('.')] ?? LEAF_TEXT[seg[seg.length - 1]] ?? seg[seg.length - 1])
+  }
+  const diffList = (d: { path: string; from: unknown; to: unknown }[]) => (
+    <ul className="lt-list">{d.map(x => <li key={x.path}><span dir="ltr" className="lt-src">{x.path}</span> {label(x.path)}: {show(x.path, x.from)} → {show(x.path, x.to)}</li>)}</ul>
+  )
 
   return (
     <div className="stack lt-tab">
       <article className="card">
         <h2 className="card-title">{t('Rules')}</h2>
-        <p className="subtle">{ctx.criteriaVersion == null ? t('Active: version 1, built in.') : t('Active: your version {n}.', { n: ctx.criteriaVersion })} {t('{n} values; {a} are assumptions to re-check after the workshops.', { n: paths.length, a: assumptions })}</p>
-        <p className="hint" dir="ltr">{LT_CRITERIA_BASED_ON}</p>
+        <p className="subtle">{ctx.criteriaVersion == null ? t('Built-in version 2 (version 1 kept).') : t('Active: your version {n}.', { n: ctx.criteriaVersion })} {t('{n} values; {a} are assumptions marked as such.', { n: paths.length, a: assumptions })}</p>
+        <p className="hint" dir="ltr">{LT_CRITERIA_V2_BASED_ON}</p>
+        {ctx.criteriaVersion != null && sourceFormat === 1 && (
+          <p className="warning">{t('Your saved version {n} uses the version-1 format. It keeps its meaning: the rules added in version 2 stay off for it, and debt is checked gross as before.', { n: ctx.criteriaVersion })}</p>
+        )}
         {ctx.criteriaSkipped.length > 0 && <p className="warning">{t('Saved versions that fail the range checks were skipped: {list}', { list: ctx.criteriaSkipped.join(', ') })}</p>}
-        {diff.length > 0 && (
+        {ownDiff.length > 0 && (
           <div className="lt-diff">
-            <div className="ai-sub">{t('Changed from version 1 ({n})', { n: diff.length })}</div>
-            <ul className="lt-list">{diff.map(d => <li key={d.path}><span dir="ltr" className="lt-src">{d.path}</span> {show(d.path, d.from)} → {show(d.path, d.to)}</li>)}</ul>
+            <div className="ai-sub">{t('Your changes from built-in version 2 ({n})', { n: ownDiff.length })}</div>
+            {diffList(ownDiff)}
           </div>
         )}
-        <p className="hint">{t('Editing the rules (saved as a new version and re-checked in this browser) and Seeking Alpha sector medians come later. For now the rules are read-only.')}</p>
+        <details className="lt-diff lt-details">
+          <summary>{t('What version 2 changed from version 1 ({n})', { n: v2Diff.length })}</summary>
+          <p className="hint">{t('Version 1 was built on: {x}', { x: LT_CRITERIA_BASED_ON })}</p>
+          {diffList(v2Diff)}
+        </details>
+        <p className="hint">{t('Editing the rules (saved as a new version and re-checked in this browser) and Seeking Alpha sector medians shared across stocks come later. Medians copied from one stock’s own pages go in its calculator inputs.')}</p>
       </article>
 
       {groups.map(([g, ps]) => {
@@ -186,22 +284,15 @@ export default function RulesTab({ ctx }: { ctx: LtCtx }) {
         return (
           <details key={g} className="card lt-details-card lt-rule-group" open={g === 'value' || undefined}>
             <summary className="card-title">{t(GROUP_TEXT[g] ?? g)}{typeof mode === 'string' && <span className="subtle"> · {t(VALUE_TEXT[mode] ?? mode)}</span>}</summary>
-            <dl className="lt-leaves">{ps.map(p => {
-              const src = CRITERIA_SOURCES[p] ?? ''
-              const parts = src.split(/;\s*/).filter(Boolean)
-              const seg = p.split('.').pop() ?? p
-              return (
-                <div key={p} className="lt-leaf">
-                  <dt>{t(LEAF_TEXT[seg] ?? seg)} <span className="lt-path" dir="ltr">{p}</span></dt>
-                  <dd>
-                    <b>{show(p, getPath(ctx.criteria, p))}</b>
-                    <span className="lt-sources">{parts.map((x, i) => /^A(:|$)/.test(x)
-                      ? <span key={i} className="lt-badge-a" title={x.replace(/^A:?\s*/, '')}>{t('Assumption')}{x.length > 2 && <span className="lt-src" dir="ltr"> {x.replace(/^A:?\s*/, '')}</span>}</span>
-                      : <span key={i} className="lt-src" dir="ltr">{x}</span>)}</span>
-                  </dd>
-                </div>
-              )
-            })}</dl>
+            <dl className="lt-leaves">{ps.map(p => (
+              <div key={p} className="lt-leaf">
+                <dt>{label(p)} <span className="lt-path" dir="ltr">{p}</span></dt>
+                <dd>
+                  <b>{show(p, getPath(ctx.criteria, p))}</b>
+                  <SourceChips src={CRITERIA_SOURCES_V2[p]} />
+                </dd>
+              </div>
+            ))}</dl>
           </details>
         )
       })}

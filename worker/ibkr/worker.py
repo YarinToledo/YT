@@ -30,6 +30,9 @@ DAY_PLAN=1 (default 0, until the `day-plan` function and its migration are deplo
     fails) and its reply (next-session symbols, `keep`) is saved to .next_symbols.json.
 Every historical request goes through the pacer (pacer.py: HIST_CAP_10M requests per 10 minutes; requests that wait
 are served by priority, then in arrival order).
+LT_PRICES=1 (default 0): weekdays 16:45–22:00, after the after-close scan (or from 17:15), once a day: daily closes for
+  the long-term planner (ltprices.py): `long-term` price_plan → daily bars → `long-term` prices.
+  `python worker.py --lt-prices [--all]` runs it once now (`--all`: budget 2000).
 `python worker.py --alert-test` sends a Telegram test message; `--day-plan-test` asks day-plan for one (DAY_PLAN=1).
 """
 from __future__ import annotations
@@ -52,6 +55,7 @@ from zoneinfo import ZoneInfo
 import certifi
 from ib_async import IB, ScannerSubscription, Stock, TagValue
 
+from ltprices import Got, LtSettings, Pause, lt_due, lt_settings, run_deadline, run_lt_prices, run_timeout
 from nyse import JobTimes, NyseCalendar, Session, cycle_slot, job_times, phase_at
 from orb import OrbFilters, evaluate_orb, top_signals, track
 from pacer import P0, P1, P2, P3, Pacer
@@ -111,6 +115,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
 
 
 CFG = settings_from_env(os.environ)
+LT: LtSettings = lt_settings(os.environ)
 
 IB_HOST = os.environ.get("IB_HOST", "ib-gateway")
 IB_PORT = int(os.environ.get("IB_PORT", "4004"))  # 4004 = paper via the gnzsnz/ib-gateway image, 4003 = live
@@ -170,6 +175,8 @@ SYMBOL = re.compile(r"^[A-Z][A-Z0-9.\-]{0,11}$")
 
 PACER = Pacer(CFG.hist_cap_10m)
 HIST_SEM = asyncio.Semaphore(HIST_CONCURRENCY)
+LT_PACER = Pacer(LT.pace_10m)  # the long-term job's own limit, on top of PACER (ltprices.py)
+LT_SHARED_WAIT = 15 * 60       # an evening long-term request waits this long for a slot in the shared pacer (P2)
 LINK = {"ok": True}  # False after TWS reports it lost its connection to IBKR (1100), until 1101/1102
 
 
@@ -1345,6 +1352,86 @@ class Jobs:
             note_error(CURRENT.get("day"), f"{name} job failed")
 
 
+# --------------------------------------------------------------------------- long-term closes (LT_PRICES=1)
+
+
+async def call_long_term(body: dict) -> object:
+    """POST to the long-term Edge Function (x-ingest-secret, like ingest) and parse the reply."""
+    try:
+        out = await asyncio.to_thread(_post, None, "long-term", body)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"{e.code} {e.read().decode(errors='replace')[:200]}") from None
+    return json.loads(out)
+
+
+def _bar_day(b) -> date:
+    return b.date.date() if isinstance(b.date, datetime) else b.date
+
+
+def lt_ready(ib: IB) -> bool:
+    """Connected to TWS, and TWS connected to IBKR (no 1100 outage): only then is a long-term request worth a slot."""
+    return bool(ib is not None and ib.isConnected() and LINK["ok"])
+
+
+async def lt_fetch(ib: IB, ib_sym: str, duration: str) -> Got:
+    """Daily regular-hours TRADES bars for one long-term symbol (reqHistoricalDataAsync only). Goes through the shared
+    pacer at P2, so the day jobs' requests come first; deferred when no slot frees in LT_SHARED_WAIT. Transient (not
+    posted, the day stays open) when TWS or its IBKR link is down. Errors are matched to this request's own contract
+    object, not its symbol, so a day job's request for the same ticker never lends its error here."""
+    if not lt_ready(ib):
+        return Got(transient=True, message="not connected")
+    if not await PACER.acquire(f"{ib_sym}|{duration}|1 day", ib_sym, P2, LT_SHARED_WAIT):
+        return Got(deferred=True)
+    errors: list[tuple[int, str]] = []
+    c = stock(ib_sym)
+
+    def on_error(req_id: int, code: int, message: str, contract=None) -> None:
+        # ib_async emits the Contract object stored for the reqId: the one passed in below.
+        if contract is c:
+            errors.append((code, message))
+
+    ib.errorEvent += on_error
+    try:
+        async with HIST_SEM:
+            raw = await ib.reqHistoricalDataAsync(
+                c, endDateTime="", durationStr=duration, barSizeSetting="1 day",
+                whatToShow="TRADES", useRTH=True, formatDate=1, timeout=HIST_TIMEOUT,
+            )
+            await asyncio.sleep(0.5)
+    except (ConnectionError, OSError) as e:
+        return Got(transient=True, message=str(e))
+    finally:
+        ib.errorEvent -= on_error
+    if not raw and not errors and not lt_ready(ib):
+        # Empty after the link dropped mid-request (the request timed out): not a "no data" answer from IBKR.
+        return Got(transient=True, message="link lost")
+    bars = [(_bar_day(b), float(b.close)) for b in raw or []]
+    code, message = errors[0] if errors else (None, "")
+    return Got(bars, code, message)
+
+
+LT_PAUSE = Pause(LT_PACER.clock)
+
+
+async def run_lt(ib: IB, budget: int, deadline: datetime | None = None) -> dict:
+    return await run_lt_prices(call_long_term, lambda s, dur: lt_fetch(ib, s, dur), budget=budget, pacer=LT_PACER,
+                               pause=LT_PAUSE, now=now_et, deadline=deadline, ready=lambda: lt_ready(ib))
+
+
+async def job_lt_prices(ib: IB, d: Day) -> None:
+    """The evening long-term closes. Done for the day when it ran through (or the session was closed); a run without a
+    plan or with a failed post is tried again RETRY later inside the window."""
+    summary = await run_lt(ib, LT.budget, run_deadline(now_et()))
+    if summary.get("ok"):
+        d.done.add("lt_prices")
+        record(d, "lt_prices", int(summary.get("posted", 0)))
+
+
+def lt_prices_due(now: datetime, d: Day, busy: Callable[[str], bool]) -> bool:
+    return LT.on and lt_due(now, "lt_prices" in d.done, "daily" in d.done, d.last_try.get("lt_prices"),
+                            busy("lt_prices"))
+
+
 # --------------------------------------------------------------------------- main loop
 
 
@@ -1416,6 +1503,8 @@ async def main() -> None:
     require_config()
     log.info("worker starting: DAY_PLAN=%d ORB=%d HIST_CAP_10M=%d ALERTS=%d", CFG.day_plan, CFG.orb,
              CFG.hist_cap_10m, CFG.alerts)
+    if LT.on:
+        log.info("long-term closes on: LT_PRICE_BUDGET=%d LT_PACE_PER_10MIN=%d", LT.budget, LT.pace_10m)
     cal = NyseCalendar.load()
     ib = IB()
     ib.errorEvent += on_ib_error
@@ -1442,6 +1531,9 @@ async def main() -> None:
                 if name == "cycle" and d.times is not None:
                     d.last_slot = cycle_slot(now, d.times)
                 jobs.start(name, run_job(name, ib, d, now), JOB_TIMEOUTS.get(name, JOB_TIMEOUT))
+            if lt_prices_due(now, d, jobs.busy):
+                d.last_try["lt_prices"] = now
+                jobs.start("lt_prices", job_lt_prices(ib, d), run_timeout(now))
 
         await asyncio.sleep(TICK_S)
 
@@ -1492,8 +1584,26 @@ async def day_plan_test() -> None:
     print("day-plan test: sent" if await day_plan("test", send=True) else "day-plan test: failed (see the log line above)")
 
 
+async def lt_once() -> None:
+    """`python worker.py --lt-prices [--all]`: the long-term closes once, now (any time of day; today's bar is posted
+    only once it is final). `--all` asks for budget 2000. Runs with LT_PRICES unset too."""
+    setup_logging()
+    require_config()
+    ib = IB()
+    ib.errorEvent += on_ib_error
+    if not await ensure_connected(ib):
+        sys.exit("Could not connect to IB Gateway / TWS")
+    try:
+        summary = await run_lt(ib, 2000 if "--all" in sys.argv else LT.budget)
+        print("lt prices: " + json.dumps(summary))
+    finally:
+        ib.disconnect()
+
+
 if __name__ == "__main__":
-    if "--alert-test" in sys.argv:
+    if "--lt-prices" in sys.argv:
+        asyncio.run(lt_once())
+    elif "--alert-test" in sys.argv:
         asyncio.run(alert_test())
     elif "--day-plan-test" in sys.argv:
         asyncio.run(day_plan_test())

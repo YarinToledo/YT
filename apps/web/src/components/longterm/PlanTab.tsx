@@ -5,12 +5,15 @@ import { useStore } from '../../lib/store'
 import { usePref } from '../../lib/prefs'
 import { isTop10List, type Top10List } from '../../lib/top10'
 import { isAllocModel, LESSON_MODEL, longTermHoldings, type AllocModel, type PlanRow, type Profile } from '../../lib/allocation'
-import { buildLtPlan, collectCandidates, proposeSlots, slotOptions, type PlanWarning, type SkipReason, type SlotTag } from '../../lib/ltPlan'
-import { emptyPins, isLtEtfReturn, isLtPins, type LtEtfReturn, type LtPins, type ValueResult } from '../../lib/ltTypes'
-import { optionBreakEven, portfolioTarget, type TargetSlot } from '../../lib/ltValue'
-import { heldSymbols, inputsFor, loadPrices, loadSnapFacts, metricsFor, parseNum, valueFor, type PriceInfo, type SnapFacts } from '../../lib/ltApi'
+import { buildLtPlan, collectCandidates, drawdownScenario, proposeSlots, riskProfile, slotOptions, top10Pe, type PlanWarning, type RiskBand, type SkipReason, type SlotTag } from '../../lib/ltPlan'
+import { emptyPins, isLtEtfReturn, isLtPins, MARKET_DROP_WINDOW_DAYS, type LtEtfReturn, type LtPins, type OptionCheck, type OptionCheckId, type OptionExitCode, type RuleMode, type RuleStatus, type ScreenStatus, type SecondWayMissing, type ValueResult } from '../../lib/ltTypes'
+import { portfolioTarget, secondWayValue, valueOpts, type TargetSlot } from '../../lib/ltValue'
+import { breakEven, CONTRACT_SIZE, expiryReminder, longCallChecks, maxLossLong, optionExitCheck, optionPayoff, optionPotential, partialExit, requiredMovePct, stockVsCall, type OptionKind, type OptionSide } from '../../lib/ltOptions'
+import { marketDrop, trimCheck, type Closes } from '../../lib/ltTrack'
+import { addDays, epsOf, heldSymbols, inputsFor, loadCloses, loadPrices, loadSnapFacts, metricsFor, parseNum, valueFor, type ClosesSource, type PriceInfo, type SnapFacts } from '../../lib/ltApi'
+import { CRITERIA_SOURCES_V2 } from '../../lib/ltCriteria'
 import { companyKey } from '../../lib/shareClass'
-import { money, pct, qty, signedPct } from '../../lib/format'
+import { money, num2, pct, qty, signedPct } from '../../lib/format'
 import type { LtCtx } from '../../pages/LongTerm'
 
 const TAG_TEXT: Record<SlotTag, string> = {
@@ -27,6 +30,7 @@ const TAG_TEXT: Record<SlotTag, string> = {
   cap_unknown: 'Size unknown',
   sector_unknown: 'Sector unknown',
   unprofitable: 'Not profitable',
+  pe_above_top10_max: 'P/E above the lesson’s ~30 for Top 10 names',
 }
 const SKIP_TEXT: Record<SkipReason, string> = {
   excluded: 'Excluded by you',
@@ -43,6 +47,7 @@ const WARN_TEXT: Record<PlanWarning, string> = {
   small_cap_outside_lesson: 'The small-company weight is outside the lesson’s 2.5–3%.',
   options_outside_lesson: 'The options sleeve is outside the lesson’s 15–20%.',
   unprofitable_over: 'Companies that are not profitable take more than {x}% of the plan.',
+  all_tech: 'Every single-stock slot is a tech or communication company; the lesson says to include some non-tech names (invest-workshop-2@1:46:32–1:47:07).',
 }
 const STATUS_TEXT: Record<PlanRow['status'], string> = {
   missing: 'Not held',
@@ -52,7 +57,7 @@ const STATUS_TEXT: Record<PlanRow['status'], string> = {
   outside: 'Outside the model',
 }
 const STATUS_CLS: Record<PlanRow['status'], string> = { missing: 'muted', under: 'warn', ok: 'ok', over: 'danger', outside: 'muted' }
-const TAG_CLS: Partial<Record<SlotTag, string>> = { pass: 'ok', held: 'ok', conviction: 'ok', valuation_warning: 'warn', unprofitable: 'warn', below_preferred_cap: 'warn', cap_unknown: 'muted', sector_unknown: 'muted', not_screened: 'muted', needs_data: 'muted' }
+const TAG_CLS: Partial<Record<SlotTag, string>> = { pass: 'ok', held: 'ok', conviction: 'ok', valuation_warning: 'warn', pe_above_top10_max: 'warn', unprofitable: 'warn', below_preferred_cap: 'warn', cap_unknown: 'muted', sector_unknown: 'muted', not_screened: 'muted', needs_data: 'muted' }
 
 const isTop10OrNull = (v: unknown): v is Top10List | null => v === null || isTop10List(v)
 /** usePref hands back its fallback when nothing is stored. Module constants keep that the same object on every render,
@@ -84,8 +89,9 @@ export default function PlanTab({ ctx }: { ctx: LtCtx }) {
     for (const [s, f] of Object.entries(ctx.facts)) p[s] = { sector: f.sector, marketCap: f.cap }
     return p
   }, [ctx.facts])
-  const candidates = useMemo(() => collectCandidates({ rows: ctx.screen ?? [], metrics: ctx.data.metrics, top10: top10?.symbols ?? [], held, profiles })
-    .map(c => { const sec = inputsFor(ctx.inputs, c.s)?.data.sector; return sec ? { ...c, sector: sec } : c }), [ctx.screen, ctx.data.metrics, ctx.inputs, top10, held, profiles])
+  const adjInputs = useMemo(() => Object.fromEntries(Object.entries(ctx.inputs).map(([k, r]) => [k, { ttmEpsAdj: r.data.ttmEpsAdj }])), [ctx.inputs])
+  const candidates = useMemo(() => collectCandidates({ rows: ctx.screen ?? [], metrics: ctx.data.metrics, inputs: adjInputs, top10: top10?.symbols ?? [], held, profiles })
+    .map(c => { const sec = inputsFor(ctx.inputs, c.s)?.data.sector; return sec ? { ...c, sector: sec } : c }), [ctx.screen, ctx.data.metrics, ctx.inputs, adjInputs, top10, held, profiles])
 
   // The slots do not depend on prices, so price exactly the symbols the plan shows.
   const first = useMemo(() => proposeSlots(candidates, slotOptions(model, ctx.criteria), pins), [candidates, model, ctx.criteria, pins])
@@ -241,7 +247,9 @@ export default function PlanTab({ ctx }: { ctx: LtCtx }) {
       </article>
 
       <TargetCard ctx={ctx} target={target} values={values} etfs={model.core.map(c => c.symbol)} etfRet={etfRet} onEtfRet={setEtfRet} />
-      <OptionsCard />
+      <RiskCard ctx={ctx} />
+      <ReviewCard ctx={ctx} px={px} core={coreSet} />
+      <LongCallCard ctx={ctx} px={px} portfolio={plan.base} optionsPct={plan.optionsPct > 0 ? plan.optionsPct : ctx.criteria.portfolio.optionsPctMax} />
       <PlanControls model={model} onSave={setModel} />
     </div>
   )
@@ -297,24 +305,385 @@ function TargetCard({ ctx, target, values, etfs, etfRet, onEtfRet }: { ctx: LtCt
   )
 }
 
-function OptionsCard() {
+// ---- Risk profile and drawdown (invest3 §4) ----
+
+interface LtRisk { stockSharePct?: number; maxDrawdownPct?: number }
+const inPct = (x: unknown) => x === undefined || (typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 100)
+const isLtRisk = (v: unknown): v is LtRisk => !!v && typeof v === 'object' && !Array.isArray(v)
+  && inPct((v as LtRisk).stockSharePct) && inPct((v as LtRisk).maxDrawdownPct)
+const NO_RISK: LtRisk = {}
+const BAND_TEXT: Record<RiskBand, string> = {
+  conservative: 'Conservative', medium: 'Medium', high: 'High',
+}
+const BAND_CLS: Record<RiskBand, string> = { conservative: 'ok', medium: 'warn', high: 'danger' }
+const DONT_TOUCH = 'The lesson’s rule for a falling market: no stop-loss on investments and no panic exits; people who left in 2020 or near the 2022 low lost twice (invest-workshop-2@1:51:57–1:52:34, @1:53:52–1:54:55).'
+
+/** Stock share of total assets against the lesson's bands, and the worst course-table years applied to it. Both numbers
+ * are the user's own (saved with the account); the bands and the years are the lesson's. */
+function RiskCard({ ctx }: { ctx: LtCtx }) {
   const t = useT()
-  const [f, setF] = useState({ strike: '', premium: '', price: '' })
-  const r = optionBreakEven(parseNum(f.strike) ?? NaN, parseNum(f.premium) ?? NaN, parseNum(f.price) ?? NaN)
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
+  const [risk, setRisk] = usePref<LtRisk>('ltRisk', NO_RISK, isLtRisk)
+  const toForm = (r: LtRisk) => ({ share: r.stockSharePct == null ? '' : String(r.stockSharePct), budget: r.maxDrawdownPct == null ? '' : String(r.maxDrawdownPct) })
+  const [f, setF] = useState(() => toForm(risk))
+  const [error, setError] = useState<string | null>(null)
+  const savedKey = `${risk.stockSharePct ?? ''}|${risk.maxDrawdownPct ?? ''}`
+  useEffect(() => setF(toForm(risk)), [savedKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const budget = risk.maxDrawdownPct ?? ctx.criteria.portfolio.maxDrawdownPct
+  const prof = riskProfile(risk.stockSharePct ?? null, ctx.criteria.portfolio.riskBands)
+  const dd = drawdownScenario(risk.stockSharePct ?? null, budget)
+  const bands = ctx.criteria.portfolio.riskBands
+
+  function save() {
+    const share = parseNum(f.share), dbud = parseNum(f.budget)
+    const next: LtRisk = { ...(share !== undefined ? { stockSharePct: share } : {}), ...(dbud !== undefined ? { maxDrawdownPct: dbud } : {}) }
+    if (!isLtRisk(next) || Number.isNaN(share) || Number.isNaN(dbud)) { setError(t('Enter percentages from 0 to 100.')); return }
+    setError(null); setRisk(Object.keys(next).length ? next : null)
+  }
+
   return (
-    <details className="card lt-details-card">
-      <summary className="card-title">{t('Option break-even')}</summary>
-      <p className="subtle">{t('A call breaks even at expiry when the stock reaches strike + premium (options-example@01:40–02:04). The lesson keeps calls for names where you expect a move of 100% or more (options-example@03:24–03:30).')}</p>
+    <details className="card lt-details-card lt-risk">
+      <summary className="card-title">{t('Risk profile and a bad year')}</summary>
       <div className="lt-form-row">
-        <div className="field"><label htmlFor="lt-opt-strike">{t('Strike')}</label><input id="lt-opt-strike" inputMode="decimal" value={f.strike} onChange={set('strike')} /></div>
-        <div className="field"><label htmlFor="lt-opt-premium">{t('Premium per share')}</label><input id="lt-opt-premium" inputMode="decimal" value={f.premium} onChange={set('premium')} /></div>
-        <div className="field"><label htmlFor="lt-opt-price">{t('Stock price')}</label><input id="lt-opt-price" inputMode="decimal" value={f.price} onChange={set('price')} /></div>
+        <div className="field"><label htmlFor="lt-risk-share">{t('Stocks as % of your total assets')}</label><input id="lt-risk-share" inputMode="decimal" value={f.share} onChange={e => setF({ ...f, share: e.target.value })} placeholder="—" /></div>
+        <div className="field"><label htmlFor="lt-risk-budget">{t('The largest yearly fall you can live with (%)')}</label><input id="lt-risk-budget" inputMode="decimal" value={f.budget} onChange={e => setF({ ...f, budget: e.target.value })} placeholder="—" /></div>
       </div>
-      {r ? (
-        <p className="lt-result">{t('Break-even {b}: the stock needs {m} by expiry.', { b: money(r.breakEven), m: signedPct(r.movePct / 100, 1) })}</p>
-      ) : <p className="hint">{t('Example from the lesson: strike 12.5 + premium 3.5 on a price of 10.88 needs +47%.')}</p>}
+      {error && <p className="risk-note danger" role="alert">{error}</p>}
+      <div className="btn-row"><button type="button" className="btn secondary" onClick={save}>{t('Save')}</button></div>
+      {prof.band ? (
+        <p><span className={`top10-chip ${BAND_CLS[prof.band]}`}>{t(BAND_TEXT[prof.band])}</span> <span className="subtle">{bands ? t('Lesson bands: up to {a}% conservative, up to {b}% medium, above that high.', { a: bands[0], b: bands[1] }) : ''}</span> <span className="lt-src" dir="ltr">{prof.src}</span></p>
+      ) : <p className="hint">{t('Type the stock share to see the lesson’s band.')}</p>}
+      {dd.rows.length > 0 && (
+        <div className="table-scroll">
+          <table className="lt-tri">
+            <thead><tr><th>{t('Worst year in the course tables')}</th><th className="num">{t('That year')}</th><th className="num">{t('On your total assets')}</th></tr></thead>
+            <tbody>{dd.rows.map(r => (
+              <tr key={r.id}><th scope="row" dir="ltr">{r.label} {r.year}</th><td className="num" dir="ltr">{signedPct(r.yearPct / 100, 2)}</td><td className="num" dir="ltr">{signedPct(r.portfolioPct / 100, 2)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      {dd.over != null && dd.worst && (
+        <p className={dd.over ? 'warning' : 'subtle'}>{dd.over
+          ? t('A year like {y} would take {p} of your total assets, beyond your {b}% limit.', { y: `${dd.worst.label} ${dd.worst.year}`, p: signedPct(dd.worst.portfolioPct / 100, 2), b: dd.maxDrawdownPct ?? '—' })
+          : t('A year like {y} would take {p} of your total assets, within your {b}% limit.', { y: `${dd.worst.label} ${dd.worst.year}`, p: signedPct(dd.worst.portfolioPct / 100, 2), b: dd.maxDrawdownPct ?? '—' })}</p>
+      )}
+      <ul className="lt-assumptions">
+        <li>{t('The rest of the assets (bonds) is assumed flat in that year (assumption).')} <span className="lt-src" dir="ltr">{dd.src}</span></li>
+        <li>{t(DONT_TOUCH)}</li>
+      </ul>
     </details>
+  )
+}
+
+// ---- Review: trim condition and market-drop steps (invest3 §4, item 10) ----
+
+/** The trim condition per held name and the index's steps below its highest stored close. Both are INFO checks of the
+ * lesson's conditions; the lesson teaches no gain number and no stop-loss. */
+function ReviewCard({ ctx, px, core }: { ctx: LtCtx; px: Record<string, number | null>; core: Set<string> }) {
+  const t = useT()
+  const trim = ctx.criteria.review.trim, drop = ctx.criteria.review.addOnDrop
+  const [closes, setCloses] = useState<Closes | null>(null)
+  const [src, setSrc] = useState<ClosesSource | null>(null)
+  useEffect(() => {
+    if (drop.mode === 'off') return
+    let alive = true
+    loadCloses([drop.index], addDays(ctx.today, -MARKET_DROP_WINDOW_DAYS), ctx.today).then(r => { if (alive) { setCloses(r.closes); setSrc(r.src[drop.index] ?? null) } })
+      .catch(() => { if (alive) setCloses({}) })
+    return () => { alive = false }
+  }, [drop.mode, drop.index, ctx.today])
+  const md = useMemo(() => (closes && drop.mode !== 'off' ? marketDrop(closes, drop, ctx.today) : null), [closes, drop, ctx.today])
+
+  const rows = useMemo(() => {
+    if (trim.mode === 'off') return []
+    const by = new Map<string, { s: string; cost: number; qty: number }>()
+    for (const x of ctx.trades) {
+      if (x.status !== 'OPEN' || x.direction !== 'LONG' || x.investment_horizon !== 'LONG_TERM' || core.has(companyKey(x.symbol))) continue
+      const k = companyKey(x.symbol), h = by.get(k) ?? { s: x.symbol, cost: 0, qty: 0 }
+      h.cost += x.entry_price * x.quantity; h.qty += x.quantity
+      by.set(k, h)
+    }
+    return [...by.values()].map(h => {
+      const price = px[h.s] ?? metricsFor(ctx.data.metrics, h.s)?.price ?? null
+      const pe = top10Pe(metricsFor(ctx.data.metrics, h.s), inputsFor(ctx.inputs, h.s)?.data.ttmEpsAdj)
+      return trimCheck({ s: h.s, cost: h.cost, value: price != null ? price * h.qty : null, pe: pe ?? null }, trim)
+    }).filter((r): r is NonNullable<typeof r> => r != null).sort((a, b) => a.s.localeCompare(b.s))
+  }, [trim, ctx.trades, ctx.data.metrics, ctx.inputs, px, core])
+  if (trim.mode === 'off' && drop.mode === 'off') return null
+  const yn = (b: boolean | null) => (b == null ? '?' : b ? '✓' : '✗')
+
+  return (
+    <article className="card lt-review-card">
+      <h3 className="card-title">{t('Review conditions')}</h3>
+      {trim.mode !== 'off' && (
+        <>
+          <h4 className="ai-sub">{t('Large gain and high P/E, per held name')}</h4>
+          <p className="subtle">{t('The lesson’s condition has two parts: a large gain and an “astronomical” P/E. The lesson gives no number for the gain; the P/E line is {x} (assumption).', { x: trim.peAbove ?? '—' })} <span className="lt-src" dir="ltr">{CRITERIA_SOURCES_V2['review.trim.mode']}</span></p>
+          {rows.length === 0 ? <p className="hint">{t('No long-term stock holdings yet (index ETFs are left out).')}</p> : (
+            <div className="table-scroll">
+              <table className="lt-table">
+                <thead><tr><th>{t('Symbol')}</th><th className="num">{t('Open gain')}</th><th className="num">{t('P/E')}</th><th>{t('P/E above {x}', { x: trim.peAbove ?? '—' })}</th><th>{t('Gain part')}</th><th>{t('Both parts')}</th></tr></thead>
+                <tbody>{rows.map(r => (
+                  <tr key={r.s} className="lt-row">
+                    <td className="lt-cell-head"><button type="button" className="ticker lt-linkbtn" dir="ltr" onClick={() => ctx.openStock(r.s)}>{r.s}</button></td>
+                    <td className="num" data-label={t('Open gain')}><span dir="ltr">{r.gainPct == null ? '—' : signedPct(r.gainPct / 100, 1)}</span></td>
+                    <td className="num" data-label={t('P/E')}><span dir="ltr">{r.pe == null ? '—' : r.pe.toFixed(1)}</span></td>
+                    <td data-label={t('P/E above {x}', { x: trim.peAbove ?? '—' })}><span className="lt-mark">{yn(r.peOver)}</span></td>
+                    <td data-label={t('Gain part')}>{r.gainRule === 'no_number_taught' && r.gainMet == null ? <span className="subtle">{t('No number taught')}</span> : <span className="lt-mark">{yn(r.gainMet)}</span>}</td>
+                    <td data-label={t('Both parts')}><span className={`top10-chip ${r.both == null ? 'muted' : r.both ? 'warn' : 'ok'}`}>{r.both == null ? t('Not known yet') : r.both ? t('Condition met') : t('Not met')}</span></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+          <p className="hint">{t('P/E basis: adjusted TTM EPS when typed, else GAAP TTM (assumption). Open gain uses the latest close or quote; without one it is unknown.')}</p>
+        </>
+      )}
+      {drop.mode !== 'off' && (
+        <>
+          <h4 className="ai-sub">{t('Market fall steps')}</h4>
+          {!closes ? <p className="subtle">{t('Loading…')}</p> : !md ? <p className="hint">{t('No {s} closes stored yet.', { s: drop.index })}</p> : (
+            <>
+              <div className="lt-tiles">
+                <div className="lt-tile"><span>{t('{s} highest close', { s: md.symbol })}</span><b dir="ltr">{money(md.high)}</b><span dir="ltr">{md.highDay}</span></div>
+                <div className="lt-tile"><span>{t('Latest close')}</span><b dir="ltr">{money(md.last)}</b><span dir="ltr">{md.lastDay}</span></div>
+                <div className="lt-tile"><span>{t('Below the high')}</span><b dir="ltr">{signedPct(-md.dropPct / 100, 1)}</b></div>
+                <div className="lt-tile"><span>{t('Steps crossed')}</span><b dir="ltr">{md.stepsAtMin} · {md.stepsAtMax}</b><span>{t('at {a}% · at {b}%', { a: md.stepPctMin, b: md.stepPctMax })}</span></div>
+              </div>
+              <p className="subtle">{t('The lesson’s 2022 practice: one tranche for every ~10–15% market fall, only into names that pass.')} <span className="lt-src" dir="ltr">{md.src}</span></p>
+              <p className="hint">{t('The index ({s}) and the window (the closes stored, up to five years) are assumptions; the lesson says only “the market”.', { s: md.symbol })}{src === 'daily_scan' ? ` ${t('Closes: {list}.', { list: t('one year of bars from the worker’s daily scan') })}` : src === 'demo' ? ` ${t('Closes: {list}.', { list: t('fictional closes') })}` : ''}</p>
+            </>
+          )}
+        </>
+      )}
+      <p className="risk-note">{t(DONT_TOUCH)}</p>
+    </article>
+  )
+}
+
+// ---- Long-dated call check (invest3 §5) ----
+
+const CHECK_TEXT: Record<OptionCheckId, string> = {
+  buy_only: 'A long position, not written',
+  underlying_pass: 'The stock passes the long-term screen, or you marked its checklist done',
+  days_to_expiry: 'At least {min} days to expiry',
+  farthest_expiry: 'The farthest listed expiry',
+  strike_not_itm: 'Strike at or above the price (not in the money)',
+  strike_near: 'Strike at most {max}% above the price (assumption)',
+  potential: 'Potential to the future value at least {min}%',
+  eps_year_analysts: 'At least {min} analysts on the EPS year',
+  risk_reward: 'Reward against risking 100% of the premium',
+  premium_share: 'Premium against the portfolio and the options sleeve',
+  loss_alert: 'Loss alert at −{x}%',
+  expiry_soon: 'Expiry within {d} days and in the money',
+  partial: 'Part of the position',
+}
+const EXIT_TEXT: Record<OptionExitCode, string> = {
+  no_alert: 'Above the −{x}% alert line.',
+  ask_fundamental_change: 'At −{x}% or lower: the lesson asks whether something fundamental changed in the company.',
+  hold_per_lesson: 'Nothing fundamental changed: in the lesson the position usually stays (lesson5-options@1:52:16–1:52:18).',
+  lesson_sell_condition_met: 'Something fundamental changed: the lesson’s exit condition is met.',
+}
+const MODE_TEXT: Partial<Record<RuleMode, string>> = {
+  gate: 'Required', score: 'Lesson condition', info: 'Shown only',
+}
+const ST_MARK: Record<RuleStatus, string> = { pass: '✓', fail: '✗', na: '–', unknown: '?' }
+const SW_MISSING: Record<SecondWayMissing, string> = { price: 'a price', eps: 'an estimate year with a positive EPS', years: 'the fiscal year’s end date (within 10 years)', multiple: 'an exit P/E', wacc: 'the WACC' }
+const SCREEN_TO_RULE: Record<ScreenStatus, RuleStatus> = { pass: 'pass', near: 'fail', data: 'unknown', fail: 'fail' }
+const blankCall = { s: '', spot: '', strike: '', premium: '', expiry: '', contracts: '', eps: '', exitPe: '', analysts: '', current: '' }
+
+/** The lesson 5 long-dated call: break-even, required move, maximum loss, potential to the future value, stock against
+ * call, and every §5.2 check with its citation; the payoff at expiry; and the §5.3 checks for a position already open
+ * (typed here: trades carry no option legs). A rule check, not a trade. */
+function LongCallCard({ ctx, px, portfolio, optionsPct }: { ctx: LtCtx; px: Record<string, number | null>; portfolio: number; optionsPct: number }) {
+  const t = useT()
+  const [f, setF] = useState(blankCall)
+  const [side, setSide] = useState<OptionSide>('long')
+  const [kind, setKind] = useState<OptionKind>('call')
+  const [farthest, setFarthest] = useState<boolean | null>(null)
+  const [checklistDone, setChecklistDone] = useState(false)
+  const [fundamental, setFundamental] = useState<'unknown' | 'yes' | 'no'>('unknown')
+  const [fillNote, setFillNote] = useState<string | null>(null)
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
+  const n = (s: string) => { const x = parseNum(s); return x === undefined || Number.isNaN(x) ? null : x }
+  const o = ctx.criteria.options
+  const sym = f.s.trim().toUpperCase()
+  const spot = n(f.spot), K = n(f.strike), prem = n(f.premium), contracts = n(f.contracts) ?? o.sizing.contractsDefault
+  const eps = n(f.eps), exitPe = n(f.exitPe), analysts = n(f.analysts), current = n(f.current)
+  const expiry = /^\d{4}-\d{2}-\d{2}$/.test(f.expiry) ? f.expiry : null
+  const fv = eps != null && exitPe != null && eps > 0 && exitPe > 0 ? eps * exitPe : null
+  const row = sym ? ctx.screen?.find(r => companyKey(r.s) === companyKey(sym)) ?? null : null
+
+  const checks = useMemo(() => longCallChecks({
+    side, kind, spot, strike: K, premium: prem, expiry, isFarthest: farthest, futureValue: fv, epsYearAnalysts: analysts,
+    underlying: row ? SCREEN_TO_RULE[row.status] : null, checklistDone, contracts, portfolioValue: portfolio > 0 ? portfolio : null, optionsPct,
+  }, o, ctx.today, ctx.criteria.analysts.warnUnder), [side, kind, spot, K, prem, expiry, farthest, fv, analysts, row, checklistDone, contracts, portfolio, optionsPct, o, ctx.today, ctx.criteria.analysts.warnUnder])
+  const be = K != null && prem != null ? breakEven(kind, K, prem) : null
+  const move = be != null && spot != null ? requiredMovePct(be, spot) : null
+  const potential = kind === 'call' && fv != null && K != null && prem != null ? optionPotential(fv, K, prem) : null
+  const svc = kind === 'call' && fv != null && spot != null && K != null && prem != null ? stockVsCall(fv, spot, K, prem) : null
+  const exitC = prem != null && current != null ? optionExitCheck({ entry: prem, current, fundamentalChange: fundamental === 'unknown' ? null : fundamental === 'yes' }, o.exit) : null
+  const expC = K != null && expiry ? expiryReminder({ kind, strike: K, expiry, spot, contracts }, o.exit, ctx.today) : null
+
+  function fill() {
+    setFillNote(null)
+    if (!sym) { setFillNote(t('Type a symbol first.')); return }
+    const m = metricsFor(ctx.data.metrics, sym), fa = ctx.facts[sym]
+    const price = px[sym] ?? m?.price ?? fa?.price ?? null
+    const sw = secondWayValue({ price, eps: epsOf(m, fa).eps, inputs: inputsFor(ctx.inputs, sym)?.data, asOf: ctx.today }, valueOpts(ctx.criteria))
+    if (!sw.ok) { setFillNote(t('The second way needs: {list}', { list: sw.missing.map(x => t(SW_MISSING[x])).join(', ') })); return }
+    const v = sw.value
+    setF({ ...f, spot: price != null ? String(price) : f.spot, eps: String(v.epsFY), exitPe: String(Math.round(v.exitPe * 100) / 100), analysts: String(v.analysts) })
+    setFillNote(t('Filled from the second way: {y}, EPS {e}, exit P/E {p}, {n} analysts.', { y: v.label, e: num2(v.epsFY), p: num2(v.exitPe, 1), n: v.analysts }))
+  }
+
+  const detail = (c: OptionCheck): string => {
+    const v = c.v, p = (x: unknown) => (typeof x === 'number' ? `${x}%` : '—')
+    if (v.note === 'call_only') return t('A call-only check from the lesson: it does not apply to a put')
+    switch (c.id) {
+      case 'buy_only': return v.side === 'long' ? t('Long') : t('Written (short)')
+      case 'underlying_pass': return v.checklistDone ? t('Checklist marked done') : v.underlying === 'pass' ? t('The screen passes') : v.underlying === 'fail' ? t('The screen does not pass') : v.underlying ? t('The screen needs data') : t('Not screened yet')
+      case 'days_to_expiry': return v.days == null ? '—' : t('{n} days', { n: String(v.days) })
+      case 'farthest_expiry': return v.isFarthest == null ? t('Not marked') : ''
+      case 'strike_not_itm': case 'strike_near': return t('{x} above the price', { x: p(v.strikeAbovePct) })
+      case 'potential': return t('{x} (future value {f})', { x: p(v.potentialPct), f: typeof v.futureValue === 'number' ? money(v.futureValue) : '—' })
+      case 'eps_year_analysts': return v.analysts == null ? '—' : String(v.analysts)
+      case 'risk_reward': return t('stock to future value {a} · call to future value {b}', { a: p(v.stockToFvPct), b: p(v.callToFvPct) })
+      case 'premium_share': return t('{a} of the portfolio · {b} of the options sleeve', { a: p(v.pctOfPortfolio), b: p(v.pctOfSleeve) })
+      default: return ''
+    }
+  }
+  const label = (c: OptionCheck) => t(CHECK_TEXT[c.id], { min: String(c.v.min ?? ''), max: String(c.v.max ?? ''), x: o.exit.lossAlertPct, d: o.exit.expiryReminderDays ?? '—' })
+
+  return (
+    <details className="card lt-details-card lt-call">
+      <summary className="card-title">{t('Long-dated call check')}</summary>
+      <p className="subtle">{t('Lesson 5: a long call on a stock that passes, at least a year out, strike at or just above the price, and a potential of 100% or more to the future value (FY EPS × exit P/E). Only long positions are covered; writing options was not taught for this sleeve.')} <span className="lt-src" dir="ltr">{CRITERIA_SOURCES_V2['options.longDated.mode']}</span></p>
+      <div className="lt-form-row">
+        <div className="field"><label htmlFor="lt-call-s">{t('Symbol')}</label><input id="lt-call-s" dir="ltr" value={f.s} onChange={set('s')} autoCapitalize="characters" spellCheck={false} /></div>
+        <div className="field"><label htmlFor="lt-call-spot">{t('Stock price')}</label><input id="lt-call-spot" inputMode="decimal" value={f.spot} onChange={set('spot')} /></div>
+        <div className="field"><label htmlFor="lt-call-k">{t('Strike')}</label><input id="lt-call-k" inputMode="decimal" value={f.strike} onChange={set('strike')} /></div>
+        <div className="field"><label htmlFor="lt-call-prem">{t('Premium per share')}</label><input id="lt-call-prem" inputMode="decimal" value={f.premium} onChange={set('premium')} /></div>
+        <div className="field"><label htmlFor="lt-call-exp">{t('Expiry')}</label><input id="lt-call-exp" type="date" value={f.expiry} onChange={set('expiry')} /></div>
+        <div className="field"><label htmlFor="lt-call-n">{t('Contracts')}</label><input id="lt-call-n" inputMode="numeric" value={f.contracts} onChange={set('contracts')} placeholder={String(o.sizing.contractsDefault)} /></div>
+      </div>
+      <div className="lt-form-row">
+        <div className="field"><label htmlFor="lt-call-eps">{t('EPS of the estimate year')}</label><input id="lt-call-eps" inputMode="decimal" value={f.eps} onChange={set('eps')} /></div>
+        <div className="field"><label htmlFor="lt-call-pe">{t('Exit P/E')}</label><input id="lt-call-pe" inputMode="decimal" value={f.exitPe} onChange={set('exitPe')} /></div>
+        <div className="field"><label htmlFor="lt-call-an">{t('Analysts on that year')}</label><input id="lt-call-an" inputMode="numeric" value={f.analysts} onChange={set('analysts')} /></div>
+        <div className="field"><label htmlFor="lt-call-kind">{t('Type')}</label>
+          <select id="lt-call-kind" value={`${side}:${kind}`} onChange={e => { const [a, b] = e.target.value.split(':'); setSide(a as OptionSide); setKind(b as OptionKind) }}>
+            <option value="long:call">{t('Long call')}</option><option value="long:put">{t('Long put')}</option>
+            <option value="short:call">{t('Short call (written)')}</option><option value="short:put">{t('Short put (written)')}</option>
+          </select>
+        </div>
+      </div>
+      <div className="lt-checks-row">
+        <label><input type="checkbox" checked={farthest === true} onChange={e => setFarthest(e.target.checked ? true : null)} /> {t('This is the farthest listed expiry')}</label>
+        <label><input type="checkbox" checked={checklistDone} onChange={e => setChecklistDone(e.target.checked)} /> {t('I did the stock’s checklist')}</label>
+      </div>
+      <div className="btn-row">
+        <button type="button" className="btn secondary" onClick={fill}>{t('Fill from the second way')}</button>
+        <button type="button" className="btn secondary" onClick={() => { setF(blankCall); setFillNote(null); setFarthest(null); setChecklistDone(false); setFundamental('unknown') }}>{t('Clear')}</button>
+      </div>
+      {fillNote && <p className="hint">{fillNote}</p>}
+
+      {be != null ? (
+        <div className="lt-tiles">
+          <div className="lt-tile"><span>{t('Break-even at expiry')}</span><b dir="ltr">{money(be)}</b></div>
+          <div className="lt-tile"><span>{t('Required move')}</span><b dir="ltr">{move == null ? '—' : signedPct(move / 100, 2)}</b></div>
+          <div className="lt-tile"><span>{t('Maximum loss')}</span><b dir="ltr">{side === 'long' && prem != null ? money(maxLossLong(prem, contracts)) : t('Unlimited for a written call')}</b></div>
+          <div className="lt-tile"><span>{t('Potential vs {x}%', { x: o.longDated.minPotentialPct })}</span><b dir="ltr" className={potential == null ? '' : potential >= o.longDated.minPotentialPct ? 'positive' : 'warn'}>{potential == null ? '—' : signedPct(potential / 100, 2)}</b></div>
+          {svc && <div className="lt-tile"><span>{t('Stock / call to the future value')}</span><b dir="ltr">{signedPct(svc.stockToFvPct / 100, 1)} · {signedPct(svc.callToFvPct / 100, 1)}</b></div>}
+        </div>
+      ) : <p className="hint">{t('Example from the lesson: strike 12.5 + premium 3.5 on a price of 10.88 needs +47%.')}</p>}
+      {K != null && prem != null && <PayoffChart kind={kind} side={side} strike={K} premium={prem} contracts={contracts} spot={spot} fv={fv} />}
+      {fv != null && <p className="hint">{t('The future value is not discounted for the option, while the second way discounts it for the stock; both are shown as in the lesson (assumption).')}</p>}
+
+      {checks.length > 0 && (
+        <ul className="check-list lt-rules">{checks.map(c => (
+          <li key={c.id} className={`lt-rule ${c.st}`}>
+            <span className="lt-mark" aria-hidden="true">{ST_MARK[c.st]}</span>
+            <span>{label(c)} <span className="subtle">· {t(MODE_TEXT[c.mode] ?? c.mode)}{detail(c) ? ` · ${detail(c)}` : ''}</span></span>
+            <span className="lt-src lt-chip-src" dir="ltr">{c.src}</span>
+          </li>
+        ))}</ul>
+      )}
+
+      <details className="lt-details">
+        <summary>{t('Position already open')}</summary>
+        <div className="lt-form-row">
+          <div className="field"><label htmlFor="lt-call-cur">{t('Premium now, per share')}</label><input id="lt-call-cur" inputMode="decimal" value={f.current} onChange={set('current')} /></div>
+          <div className="field"><label htmlFor="lt-call-fund">{t('Did something fundamental change in the company?')}</label>
+            <select id="lt-call-fund" value={fundamental} onChange={e => setFundamental(e.target.value as typeof fundamental)}>
+              <option value="unknown">{t('Not answered')}</option><option value="no">{t('No')}</option><option value="yes">{t('Yes')}</option>
+            </select>
+          </div>
+        </div>
+        <ul className="check-list lt-rules">
+          {exitC && (
+            <li className={`lt-rule ${exitC.st === 'fail' ? 'fail' : exitC.st}`}>
+              <span className="lt-mark" aria-hidden="true">{exitC.st === 'fail' ? '!' : ST_MARK[exitC.st]}</span>
+              <span>{label(exitC)} <span className="subtle">· {exitC.v.pnlPct == null ? '—' : signedPct(Number(exitC.v.pnlPct) / 100, 2)}{exitC.code ? ` · ${t(EXIT_TEXT[exitC.code], { x: o.exit.lossAlertPct })}` : ''}</span></span>
+              <span className="lt-src" dir="ltr">{exitC.src}</span>
+            </li>
+          )}
+          {expC && (
+            <li className={`lt-rule ${expC.st}`}>
+              <span className="lt-mark" aria-hidden="true">{expC.st === 'fail' ? '!' : ST_MARK[expC.st]}</span>
+              <span>{label(expC)} <span className="subtle">· {expC.v.days == null ? '—' : t('{n} days', { n: String(expC.v.days) })}{expC.st === 'fail' ? ` · ${t('The lesson’s two choices: exit before expiry, or let it be exercised and take the shares (capital {c}).', { c: money(Number(expC.v.exerciseCapital)) })}` : ''}</span></span>
+              <span className="lt-src" dir="ltr">{expC.src}</span>
+            </li>
+          )}
+          {contracts > 1 && (() => { const pc = partialExit(contracts, o.exit.mode); return (
+            <li className="lt-rule na"><span className="lt-mark" aria-hidden="true">–</span><span>{t('With {n} contracts, the lesson allows exiting part of the position.', { n: contracts })}</span><span className="lt-src" dir="ltr">{pc.src}</span></li>
+          ) })()}
+        </ul>
+        {!exitC && !expC && <p className="hint">{t('Type the premium paid, the premium now and the expiry to run the lesson’s checks.')}</p>}
+        <p className="hint">{t('No profit target and no rolling were taught; a large open gain with time left is held in the lesson (lesson5-options@1:38:57–1:39:14).')}</p>
+      </details>
+    </details>
+  )
+}
+
+/** Payoff at expiry in dollars for the typed position, always left to right. Piecewise linear, so three points draw it. */
+function PayoffChart({ kind, side, strike, premium, contracts, spot, fv }: { kind: OptionKind; side: OptionSide; strike: number; premium: number; contracts: number; spot: number | null; fv: number | null }) {
+  const t = useT()
+  const W = 320, H = 150, P = 18
+  const be = breakEven(kind, strike, premium)
+  const xmax = Math.max(strike * 1.6, (be ?? 0) * 1.25, (fv ?? 0) * 1.1, (spot ?? 0) * 1.4)
+  const at = (S: number) => optionPayoff({ kind, side, strike, premium, contracts }, S)?.total ?? 0
+  const xs = [0, strike, xmax]
+  const ys = xs.map(at)
+  let lo = Math.min(0, ...ys), hi = Math.max(0, ...ys)
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1 }
+  const x = (S: number) => P + (S / xmax) * (W - 2 * P)
+  const y = (v: number) => P + (1 - (v - lo) / (hi - lo)) * (H - 2 * P)
+  const marks = [
+    { k: 'K', v: strike, cls: 'k' },
+    ...(be != null && be > 0 ? [{ k: 'BE', v: be, cls: 'be' }] : []),
+    ...(spot != null ? [{ k: 'S', v: spot, cls: 'spot' }] : []),
+    ...(fv != null && fv < xmax ? [{ k: 'FV', v: fv, cls: 'fv' }] : []),
+  ]
+  const fvPay = fv != null ? at(fv) : null
+  return (
+    <figure className="lt-payoff" dir="ltr">
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" fontSize={9} fill="currentColor" role="img" aria-label={t('Payoff at expiry in dollars, by the stock price at expiry')}>
+        <line className="lt-payoff-zero" stroke="currentColor" strokeOpacity={0.4} x1={P} x2={W - P} y1={y(0)} y2={y(0)} />
+        {marks.map(m => (
+          <g key={m.k} className={`lt-payoff-mark ${m.cls}`}>
+            <line x1={x(m.v)} x2={x(m.v)} y1={P} y2={H - P} stroke="currentColor" strokeOpacity={0.35} strokeDasharray="3 3" />
+            <text x={x(m.v)} y={P - 4} textAnchor="middle">{m.k}</text>
+          </g>
+        ))}
+        <polyline className={`lt-payoff-line ${side}`} fill="none" stroke="currentColor" strokeWidth={2} points={xs.map((S, i) => `${x(S).toFixed(1)},${y(ys[i]).toFixed(1)}`).join(' ')} />
+        <text className="lt-payoff-axis" x={P} y={H - 4}>0</text>
+        <text className="lt-payoff-axis" x={W - P} y={H - 4} textAnchor="end">{money(xmax)}</text>
+      </svg>
+      <figcaption className="hint">
+        {t('Payoff at expiry for {n} contract(s) of {m} shares: K strike, BE break-even, S price now, FV future value.', { n: contracts, m: CONTRACT_SIZE })}
+        {fvPay != null && ` ${t('At the future value: {v}.', { v: money(fvPay) })}`}
+      </figcaption>
+    </figure>
   )
 }
 

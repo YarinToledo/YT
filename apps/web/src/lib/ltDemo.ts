@@ -2,10 +2,12 @@
  * No network and no AI. The symbols have six letters, which no US exchange lists, so they cannot be mistaken for real
  * tickers; the core ETF closes are fictional too. Every screen that shows this data says "Fictional example data".
  * Pure: `today` is passed in; nothing reads the clock or storage. */
-import type { LtInputs, LtMetrics, RuleResult, RuleStatus, ScreenRow } from './ltTypes'
+import type { LtChecklist, LtInputs, LtMetrics, LtSectorMed, ScreenRow } from './ltTypes'
 import type { Closes } from './ltTrack'
 import type { Trade } from './types'
 import { prevSessionDay } from './marketClock'
+import { LT_CRITERIA_V2 } from './ltCriteria'
+import { screenAll } from './ltRules'
 
 export const DEMO_SYMBOLS = ['ORBITL', 'CEDARH', 'NORTHW', 'HARBRL', 'MERIDP', 'SOLACE', 'PINNAC', 'TIDALC'] as const
 /** Fictional closes of the core ETFs on the last demo session. */
@@ -60,59 +62,40 @@ export function demoMetrics(today: string): Record<string, LtMetrics> {
 const est = (label: string, periodEnd: string, avg: number, analysts: number): NonNullable<LtInputs['fy1']> =>
   ({ label, periodEnd, low: r2(avg * 0.92), avg, high: r2(avg * 1.08), analysts, basis: 'adjusted' })
 
-/** Calculator inputs for seven of the companies (Solace has negative EPS, so the calculator does not apply). */
+/** A fictional checklist: two analyses for and two against, a thesis with its risks, the chart looked at. */
+const CHECKLIST: LtChecklist = {
+  thesis: 'Fictional example: demand for its products keeps growing.', risks: 'Fictional example: one large customer.',
+  articlesBull: 2, articlesBear: 2, countryRisk: false, cyclical: false, chartViewed: true,
+}
+
+/** Calculator inputs for seven of the companies (Solace has negative EPS, so the calculator does not apply). Three of
+ * them carry a third estimate year and medians copied from their own (fictional) Seeking Alpha pages. */
 export function demoInputs(today: string): Record<string, LtInputs> {
   const asOf = demoDay(today), y = Number(asOf.slice(0, 4))
-  const fy1 = `${y + 1}-12-31`, fy2 = `${y + 2}-12-31`
-  const mk = (ltgPct: number, waccPct: number, e1: number, e2: number, n: number): LtInputs =>
-    ({ asOf, ltgPct, waccPct, fy1: est('FY1', fy1, e1, n), fy2: est('FY2', fy2, e2, Math.max(1, n - 3)), urls: {} })
+  const end = (k: number) => `${y + k}-12-31`
+  const mk = (ltgPct: number, waccPct: number, e1: number, e2: number, n: number, more?: { e3: number; med: Omit<LtSectorMed, 'asOf'> }): LtInputs => {
+    const fy1 = est('FY1', end(1), e1, n), fy2 = est('FY2', end(2), e2, Math.max(1, n - 3))
+    const d: LtInputs = { asOf, ltgPct, waccPct, fy1, fy2, checklist: { ...CHECKLIST }, urls: {} }
+    if (more) {
+      d.estimates = [fy1, fy2, est('FY3', end(3), more.e3, Math.max(1, n - 6))]
+      d.sectorMed = { asOf, ...more.med }
+    }
+    return d
+  }
   return {
-    ORBITL: mk(22, 9.5, 4.9, 5.8, 22),
+    ORBITL: mk(22, 9.5, 4.9, 5.8, 22, { e3: 6.9, med: { peTtm: 33.5, peFwd: 27.8, pegFwd: 1.9, ltgPct: 14.2, nmPct: 12.4 } }),
     CEDARH: mk(12, 8, 3.2, 3.5, 14),
-    NORTHW: mk(28, 10.5, 1.55, 1.95, 9),
+    NORTHW: mk(28, 10.5, 1.55, 1.95, 9, { e3: 2.4, med: { peTtm: 33.5, peFwd: 27.8, pegFwd: 1.9, ltgPct: 14.2, nmPct: 12.4 } }),
     HARBRL: mk(22, 9, 1.25, 1.45, 6),
     MERIDP: mk(14, 9.8, 8.4, 9.3, 18),
     PINNAC: mk(15.5, 7.5, 2.25, 2.4, 11),
-    TIDALC: mk(30, 11, 8.1, 10.2, 35),
+    TIDALC: mk(30, 11, 8.1, 10.2, 35, { e3: 12.6, med: { peTtm: 33.5, peFwd: 27.8, pegFwd: 1.9, ltgPct: 14.2, nmPct: 12.4 } }),
   }
 }
 
-type DemoRow = [s: string, status: ScreenRow['status'], score: number, valFactor: number, prof: string, growth: string, val: string, peMed: number, psMed: number]
-const ROWS: DemoRow[] = [
-  ['ORBITL', 'pass', 7.6, 0.58, 'A', 'A-', 'B', 33.5, 6.1],
-  ['TIDALC', 'pass', 7.4, 0.41, 'A', 'A+', 'C', 33.5, 6.1],
-  ['NORTHW', 'pass', 6.9, 0.52, 'A-', 'A+', 'B-', 33.5, 6.1],
-  ['HARBRL', 'pass', 6.1, 0.77, 'C+', 'B+', 'A-', 21.2, 1.3],
-  ['PINNAC', 'near', 5.2, 0.66, 'B-', 'C+', 'B+', 19.4, 1.1],
-  ['SOLACE', 'data', 2.1, 0.3, 'D', 'D-', 'C-', 14.8, 1.4],
-  ['CEDARH', 'fail', 4.4, 0.55, 'B', 'C', 'B', 24.9, 2.2],
-  ['MERIDP', 'fail', 4.8, 0.36, 'A-', 'B-', 'C+', 19.6, 3.9],
-]
-
-/** Fictional screen results (what ltRules will return once the data pipeline runs). */
+/** The demo screen: the real rule screen (ltRules, built-in version 2) over the fictional metrics and inputs. */
 export function demoScreen(today: string): ScreenRow[] {
-  const m = demoMetrics(today)
-  return ROWS.map(([s, status, score, valFactor, prof, growth, val, peMed, psMed]) => {
-    const x = m[s]
-    const valueSt: RuleStatus = status === 'pass' ? 'pass' : status === 'data' ? 'unknown' : 'fail'
-    const rules: RuleResult[] = [
-      { id: 'cap', mode: 'gate', st: x.cap != null && x.cap >= 3e8 ? 'pass' : 'fail', v: { cap: x.cap } },
-      { id: 'profit', mode: 'score', st: (x.ni ?? 0) > 0 ? 'pass' : 'fail', v: { ni: x.ni, eps: x.eps } },
-      { id: 'value', mode: 'gate', st: valueSt, v: {} },
-      { id: 'analysts', mode: 'gate', st: status === 'data' ? 'unknown' : 'pass', v: {} },
-      {
-        id: 'val', mode: 'info', st: 'pass', v: { grade: val },
-        items: [
-          { k: 'pe', val: x.pe, med: peMed, medSrc: 'sector', pct: null, n: 12, better: x.pe == null ? null : x.pe < peMed },
-          { k: 'ps', val: x.ps, med: psMed, medSrc: 'sector', pct: null, n: 12, better: x.ps == null ? null : x.ps < psMed },
-        ],
-      },
-      { id: 'debt', mode: 'score', st: x.fin ? 'na' : (x.debtCap ?? 1) <= 0.04 ? 'pass' : 'fail', v: { debtCap: x.debtCap } },
-      { id: 'ocfNi', mode: 'score', st: x.ocfNi == null ? 'na' : x.ocfNi >= 0.9 ? 'pass' : 'fail', v: { ocfNi: x.ocfNi } },
-      { id: 'current', mode: 'score', st: x.curRatio == null ? 'na' : x.curRatio >= 1 ? 'pass' : 'fail', v: { curRatio: x.curRatio } },
-    ]
-    return { s, status, score, valFactor, grades: { prof, growth, val }, rules, flags: [] }
-  })
+  return screenAll(Object.values(demoMetrics(today)), LT_CRITERIA_V2, demoInputs(today), { today })
 }
 
 /** Small deterministic generator (mulberry32) seeded by the symbol, so the demo looks the same on every load. */

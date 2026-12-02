@@ -2,6 +2,7 @@
  * Each LONG_TERM lot buys cost ÷ close(ET open day) shadow units of every benchmark and sells them on the lot's close
  * day. Return = value ÷ invested − 1 per session, price-only (no dividends, fees or taxes; A).
  * Closes come from lt_prices, or the worker's daily_scan bars (tws.loadDailyScan) as a fallback. */
+import type { EvaluationPeriod, LtCriteria } from './ltCriteria'
 import { addSessions, calendarKnown, etDay } from './marketClock'
 import { companyKey } from './shareClass'
 import type { Trade } from './types'
@@ -206,4 +207,123 @@ export function trackVsBenchmarks(trades: Trade[], closes: Closes, opts: { today
     .reduce((s, t) => s + t.entry_price * t.quantity, 0)
   const trackedCost = live.reduce((s, L) => s + L.lot.cost, 0)
   return { points, lots: live.map(L => L.lot), missing, benchmarks, coveragePct: totalCost > 0 ? trackedCost / totalCost * 100 : 0 }
+}
+
+// ---- Review: period returns, market-drop steps and the trim condition (invest3 §4, item 10) ----
+
+export interface PeriodReturn {
+  /** 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD'. */
+  period: string
+  from: string
+  to: string
+  /** Time-weighted return of the sleeve in the period, percent. */
+  pct: number
+  bench: Record<string, number>
+  /** The sleeve started inside the period, or it is the last period in the data (it may still be running). */
+  partial: boolean
+}
+
+const periodKey = (day: string, p: EvaluationPeriod) => day.slice(0, p === 'year' ? 4 : p === 'month' ? 7 : 10)
+
+/** Track points → returns per calendar period (review.evaluationPeriod: judge strategies yearly,
+ * invest-workshop-2@1:23:16–1:23:24). Time-weighted: each session's new lots enter at cost before its return,
+ * r = value ÷ (previous value + new cost) − 1, so money added during a year does not count as gain. The shadow
+ * benchmarks get the same flows (A). */
+export function periodReturns(points: TrackPoint[], period: EvaluationPeriod = 'year'): PeriodReturn[] {
+  const out: PeriodReturn[] = []
+  const benches = points.length ? Object.keys(points[0].bench) : []
+  let prev: TrackPoint | null = null
+  let cur: { key: string; from: string; to: string; g: number; b: Record<string, number>; first: boolean } | null = null
+  const flush = (last: boolean) => {
+    if (!cur) return
+    out.push({
+      period: cur.key, from: cur.from, to: cur.to, pct: (cur.g - 1) * 100,
+      bench: Object.fromEntries(benches.map(b => [b, (cur!.b[b] - 1) * 100])), partial: cur.first || last,
+    })
+  }
+  for (const p of points) {
+    const key = periodKey(p.day, period)
+    if (!cur || cur.key !== key) {
+      flush(false)
+      cur = { key, from: prev?.day ?? p.day, to: p.day, g: 1, b: Object.fromEntries(benches.map(b => [b, 1])), first: prev == null }
+    }
+    const flow = p.invested - (prev?.invested ?? 0)
+    const step = (v: number, pv: number) => { const base = pv + flow; return base > 0 ? v / base : 1 }
+    cur.g *= step(p.value, prev?.value ?? 0)
+    for (const b of benches) cur.b[b] *= step(p.bench[b]?.value ?? 0, prev?.bench[b]?.value ?? 0)
+    cur.to = p.day
+    prev = p
+  }
+  flush(true)
+  return out
+}
+
+export interface MarketDrop {
+  symbol: string
+  high: number
+  highDay: string
+  last: number
+  lastDay: string
+  /** % below the highest close, ≥ 0. */
+  dropPct: number
+  /** ⌊drop ÷ stepPctMin⌋ and ⌊drop ÷ stepPctMax⌋: one tranche per 10–15% fall (invest-workshop-2@1:54:15–1:54:34). */
+  stepsAtMin: number
+  stepsAtMax: number
+  stepPctMin: number
+  stepPctMax: number
+  src: string
+}
+
+/** The index's % below its highest close in the loaded closes (lt_prices, A: the window is what is stored) and the
+ * steps crossed. INFO only. Null without a close on or before `today`. */
+export function marketDrop(closes: Closes, a: LtCriteria['review']['addOnDrop'], today?: string): MarketDrop | null {
+  const m = closes[a.index] ?? {}
+  let high: { day: string; close: number } | null = null, last: { day: string; close: number } | null = null
+  for (const day of Object.keys(m).filter(d => DAY_RE.test(d) && (!today || d <= today)).sort()) {
+    const close = m[day]
+    if (!(Number.isFinite(close) && close > 0)) continue
+    if (!high || close > high.close) high = { day, close }
+    last = { day, close }
+  }
+  if (!high || !last) return null
+  const dropPct = Math.max(0, (1 - last.close / high.close) * 100)
+  const steps = (step: number) => (step > 0 ? Math.floor(dropPct / step + 1e-9) : 0)
+  return {
+    symbol: a.index, high: high.close, highDay: high.day, last: last.close, lastDay: last.day, dropPct,
+    stepsAtMin: steps(a.stepPctMin), stepsAtMax: steps(a.stepPctMax), stepPctMin: a.stepPctMin, stepPctMax: a.stepPctMax,
+    src: 'invest-workshop-2@1:54:15–1:54:34',
+  }
+}
+
+export interface TrimCheck {
+  s: string
+  /** Open gain, percent of cost; null when the value is unknown. */
+  gainPct: number | null
+  pe: number | null
+  peAbove: number | null
+  /** P/E above review.trim.peAbove (A: 30, the only ceiling taught). */
+  peOver: boolean | null
+  /** null when no gain number is set: the lesson teaches no number for the gain ("large gains"). */
+  gainMet: boolean | null
+  gainRule: 'no_number_taught' | 'min_gain'
+  /** The lesson condition needs both parts (invest-workshop-2@1:48:52–1:50:12): false when either is not met, null
+   * when one is unknown. */
+  both: boolean | null
+  src: string
+}
+
+/** Trim condition for one held name: a large gain and an "astronomical" P/E. A check, not a trade. Null when the rule
+ * is off. */
+export function trimCheck(h: { s: string; cost: number; value: number | null; pe: number | null }, t: LtCriteria['review']['trim']): TrimCheck | null {
+  if (t.mode === 'off') return null
+  const gainPct = h.value != null && Number.isFinite(h.value) && h.cost > 0 ? (h.value / h.cost - 1) * 100 : null
+  const pe = h.pe != null && Number.isFinite(h.pe) ? h.pe : null
+  // A negative P/E (a loss) is not an "astronomical" one.
+  const peOver = pe == null || t.peAbove == null ? null : pe > t.peAbove
+  const gainMet = gainPct == null ? null : gainPct <= 0 ? false : t.minGainPct == null ? null : gainPct >= t.minGainPct
+  const both = peOver === false || gainMet === false ? false : peOver && gainMet ? true : null
+  return {
+    s: h.s, gainPct, pe, peAbove: t.peAbove, peOver, gainMet, gainRule: t.minGainPct == null ? 'no_number_taught' : 'min_gain', both,
+    src: 'invest-workshop-2@1:48:52–1:50:12',
+  }
 }
