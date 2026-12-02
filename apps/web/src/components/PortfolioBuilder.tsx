@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useStore } from '../lib/store'
+import { canShowAccountData } from '../lib/loadState'
+import { AccountDataUnavailable } from './PortfolioSummary'
 import { useT } from '../lib/i18n'
 import { usePref } from '../lib/prefs'
 import { fetchMarketData, fetchQuotes } from '../lib/market'
@@ -12,7 +14,13 @@ import { money, pct, qty } from '../lib/format'
 const STATUS_CLS: Record<PlanRow['status'], string> = { missing: 'muted', under: 'warn', ok: 'ok', over: 'danger', outside: 'muted' }
 
 /** Long-term portfolio builder: the diversification lesson's model next to the long-term holdings. Display only. */
+/** Amounts here come from the account settings and equity, which are placeholders until the account data loads. */
 export default function PortfolioBuilder() {
+  if (!canShowAccountData(useStore())) return <AccountDataUnavailable />
+  return <Builder />
+}
+
+function Builder() {
   const t = useT()
   const { trades, usage, settings } = useStore()
   const [model, setModel] = usePref<AllocModel>('allocModel', LESSON_MODEL, isAllocModel)

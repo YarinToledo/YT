@@ -1,13 +1,27 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { useT } from './i18n'
 import { api, type Prefs } from './data'
 import { contributedCapital, riskUsage, type RiskUsage } from './calc'
 import { DEFAULT_SETTINGS, type AccountSettings, type CashFlow, type Trade, type TradeInput, type WatchItem } from './types'
 import { cachedPrefs, cachePrefs, legacyPrefs } from './prefs'
+import { INITIAL_LOAD_STATE, isFirstLoad, loadReducer, reloadGate, type LoadStatus } from './loadState'
 
 interface Store {
+  /** True only until the first load finishes (success or failure); reloads after a save do not set it. */
   loading: boolean
+  /** Raw message of the last failed load, or null. Show it only behind a "details" toggle. */
   error: string | null
+  /** 'loading' | 'ready' | 'error' for the latest load attempt. */
+  status: LoadStatus
+  /**
+   * True once a load succeeded. Until then settings/trades/cashFlows are placeholders
+   * (DEFAULT_SETTINGS, empty lists) and money screens must not show numbers from them.
+   */
+  hasData: boolean
+  /** Epoch ms of the last successful load. */
+  loadedAt: number | null
+  /** Load the account data again (used by the "Try again" button). */
+  retry(): Promise<void>
   settings: AccountSettings
   trades: Trade[]
   watchlist: WatchItem[]
@@ -38,8 +52,7 @@ const Ctx = createContext<Store | null>(null)
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const t = useT()
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [load, dispatchLoad] = useReducer(loadReducer, INITIAL_LOAD_STATE)
   const [settings, setSettings] = useState<AccountSettings>(DEFAULT_SETTINGS)
   const [trades, setTrades] = useState<Trade[]>([])
   const [watchlist, setWatchlist] = useState<WatchItem[]>([])
@@ -56,16 +69,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     window.setTimeout(() => setToast(t => (t === msg ? null : t)), 3200)
   }, [])
 
+  // Reloads can overlap (a save and a "Try again"). Only the newest one may apply its data or its failure, so a slow old
+  // request can neither put older data on screen nor report "the last refresh failed" over fresh data.
+  const gate = useRef(reloadGate()).current
   const reload = useCallback(async () => {
+    const id = gate.begin()
+    dispatchLoad({ type: 'start' })
     try {
       const [s, t, w, f] = await Promise.all([api.getSettings(), api.listTrades(), api.listWatchlist(), api.listCashFlows()])
-      setSettings(s); setTrades(t); setWatchlist(w); setCashFlows(f ?? []); setFlowsAvailable(f != null); setError(null)
+      if (!gate.isLatest(id)) return
+      setSettings(s); setTrades(t); setWatchlist(w); setCashFlows(f ?? []); setFlowsAvailable(f != null)
+      dispatchLoad({ type: 'success', at: Date.now() })
     } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setLoading(false)
+      if (!gate.isLatest(id)) return
+      dispatchLoad({ type: 'failure', error: (e as Error)?.message ?? String(e) })
     }
-  }, [])
+  }, [gate])
 
   useEffect(() => { reload() }, [reload])
 
@@ -105,7 +124,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [reload, notify, t])
 
   const value = useMemo<Store>(() => ({
-    loading, error, settings, trades, watchlist, toast, notify, reload,
+    loading: isFirstLoad(load), error: load.error, status: load.status, hasData: load.hasData, loadedAt: load.loadedAt, retry: reload,
+    settings, trades, watchlist, toast, notify, reload,
     usage: riskUsage(settings, trades, new Date(), cashFlows),
     cashFlows, flowsAvailable, capital: contributedCapital(settings, cashFlows),
     addCashFlow: f => run(() => api.addCashFlow(f), t(f.amount > 0 ? 'Deposit recorded' : 'Withdrawal recorded')),
@@ -117,7 +137,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     deleteTrade: id => run(() => api.deleteTrade(id), t('Trade deleted')),
     addWatch: w => run(() => api.addWatch(w), t('{s} added to watchlist', { s: w.symbol })),
     removeWatch: s => run(() => api.removeWatch(s), t('{s} removed', { s })),
-  }), [loading, error, settings, trades, watchlist, cashFlows, flowsAvailable, prefs, prefsSynced, setPref, toast, notify, reload, run, t])
+  }), [load, settings, trades, watchlist, cashFlows, flowsAvailable, prefs, prefsSynced, setPref, toast, notify, reload, run, t])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

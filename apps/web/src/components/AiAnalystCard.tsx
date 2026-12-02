@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { planPosition } from '../lib/calc'
+import { canShowAccountData } from '../lib/loadState'
 import { money, qty, ratio } from '../lib/format'
 import { useT } from '../lib/i18n'
 import { fetchAiAnalysis, type AiResult } from '../lib/market'
@@ -21,7 +22,9 @@ function readCache(symbol: string): AiResult | null {
  */
 export default function AiAnalystCard({ symbol, context, onAnalyze }: { symbol: string; context: unknown; onAnalyze(symbol: string): void }) {
   const t = useT()
-  const { settings, usage } = useStore()
+  const store = useStore()
+  const { settings, usage } = store
+  const showAmounts = canShowAccountData(store)
   const [result, setResult] = useState<AiResult | null>(() => readCache(symbol))
   const [state, setState] = useState<{ loading: boolean; error: string | null }>({ loading: false, error: null })
 
@@ -43,7 +46,7 @@ export default function AiAnalystCard({ symbol, context, onAnalyze }: { symbol: 
   const tr = a?.trade
   const hasPlan = tr && tr.entry != null && tr.stop != null && tr.target != null && tr.entry > tr.stop
   const rr = hasPlan ? (tr!.target! - tr!.entry!) / (tr!.entry! - tr!.stop!) : null
-  const sized = hasPlan
+  const sized = hasPlan && showAmounts
     ? planPosition({ direction: 'LONG', entry: tr!.entry!, stop: tr!.stop!, target: tr!.target!, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares })
     : null
   const verdictLabel = { enter: t('Enter long'), wait: t('Wait for a setup'), avoid: t('Avoid') }
@@ -97,6 +100,7 @@ export default function AiAnalystCard({ symbol, context, onAnalyze }: { symbol: 
                 {sized?.ok && <div><span>{t('Position size:')}</span><b>{t('{n} shares', { n: qty(sized.quantity) })}</b></div>}
                 {sized?.ok && <div><span>{t('Risk:')}</span><b className="negative">{money(sized.riskAmount)}</b></div>}
               </div>
+              {!showAmounts && <p className="subtle">{t('No amounts are shown until the account data loads.')}</p>}
               {tr!.trigger && <p className="ai-text"><b>{t('Entry trigger:')}</b> {tr!.trigger}</p>}
               <p className="ai-text">{tr!.rationale}</p>
               <div className="btn-row">

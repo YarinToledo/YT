@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useStore } from '../lib/store'
 import { useT } from '../lib/i18n'
 import { planPosition } from '../lib/calc'
+import { canShowAccountData } from '../lib/loadState'
 import { money, qty } from '../lib/format'
 import { scanStrategies, STRATEGY_TAG, STRATEGY_TIMING, type StrategyHit, type StrategyId } from '../lib/strategyScan'
 import type { Bar } from '../lib/indicators'
@@ -24,7 +25,9 @@ const RULES: Record<StrategyId, string> = {
 /** Lesson strategy screens over the same scan data as the hot-stocks list. */
 export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws, opening }: { scan: ScanRaw | null; bars: Map<string, Bar[]>; onScan?(): void; busy?: boolean; tws?: Set<string>; opening?: OpeningData | null }) {
   const t = useT()
-  const { settings, usage } = useStore()
+  const store = useStore()
+  const { settings, usage } = store
+  const showAmounts = canShowAccountData(store)
   const [targetR, setTargetR] = useState(3)
   const [only, setOnly] = useState<'ALL' | StrategyId>('ALL')
   const [showNear, setShowNear] = useState(false)
@@ -35,7 +38,7 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
   const groups = ORDER.map(s => ({ s, items: shown.filter(h => h.strategy === s) })).filter(g => g.items.length)
 
   const card = (h: StrategyHit) => {
-    const sized = h.levels ? planPosition({ direction: 'LONG', entry: h.levels.entry, stop: h.levels.stop, target: h.levels.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
+    const sized = h.levels && showAmounts ? planPosition({ direction: 'LONG', entry: h.levels.entry, stop: h.levels.stop, target: h.levels.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
     const ago = h.daysSince == null ? null : h.daysSince === 0 ? t('Signal day: the last session') : h.daysSince === 1 ? t('Signal day: one session before the last') : t('Signal day: {n} sessions ago', { n: h.daysSince })
     return (
       <article key={h.strategy + h.symbol} className={`card strat-hit${h.pass ? '' : ' near'}`}>
@@ -52,6 +55,7 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
             <div><span>{t('Stop loss')}</span><b className="negative">{money(h.levels.stop)}</b></div>
             <div><span>{t('Target')} ({h.levels.rr}R)</span><b className="positive">{money(h.levels.target)}</b></div>
             {sized && 'quantity' in sized && sized.ok && <div><span>{t('Size at {p}% risk', { p: settings.risk_per_trade_pct })}</span><b>{qty(sized.quantity)}</b></div>}
+            {!showAmounts && <p className="subtle">{t('No amounts are shown until the account data loads.')}</p>}
           </div>
         ) : h.strategy === 'dayAfter' ? (
           <p className="hint">{t('Big day high {h}; last session {l}–{u}. Entry and stop come from the first 30-minute candle of the session, so they are set on the day.', { h: money(h.refs.bigHigh), l: money(h.refs.lastLow), u: money(h.refs.lastHigh) })}</p>

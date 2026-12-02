@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { planPosition } from '../lib/calc'
 import { compact, money, qty, ratio, signedPct, times } from '../lib/format'
 import { DEFAULT_FILTERS, evaluate, type Candidate, type ScanFilters } from '../lib/hotstocks'
 import { useT } from '../lib/i18n'
 import { fetchRanking, type RankResult, type ScanRaw } from '../lib/market'
 import { useStore } from '../lib/store'
+import { canShowAccountData } from '../lib/loadState'
 import MiniChart from '../components/MiniChart'
 import { barsOf, loadScan, runScan as fetchAndSaveScan } from '../lib/scan'
 import { detectLeverage, leverageLabel } from '../lib/leveraged'
@@ -27,7 +28,12 @@ const verdictBias = { enter: 'bullish', wait: 'neutral', avoid: 'bearish' } as c
 
 export default function HotStocks() {
   const t = useT()
-  const { settings, usage, watchlist, addWatch } = useStore()
+  const store = useStore()
+  const { settings, usage, watchlist, addWatch } = store
+  // Placeholder settings (starting capital 1,000) are never used for sizes and never sent to the AI ranking.
+  const showAmounts = canShowAccountData(store)
+  // Inside /opportunities the scanner is a tab on the same screen, so stay there.
+  const inOpportunities = useLocation().pathname === '/opportunities'
   const [filters, setFilters] = useState<ScanFilters>(() => load(FILTERS_KEY, DEFAULT_FILTERS))
   const [scan, setScan] = useState<ScanRaw | null>(() => loadScan())
   const [rank, setRank] = useState<RankResult | null>(() => loadRaw(RANK_KEY))
@@ -69,7 +75,7 @@ export default function HotStocks() {
   }
 
   async function runRank() {
-    if (passed.length === 0) return
+    if (passed.length === 0 || !showAmounts) return
     setBusy('rank'); setError(null)
     try {
       const candidates = passed.slice(0, 12).map(c => ({
@@ -135,14 +141,15 @@ export default function HotStocks() {
 
       {error && <div className="risk-note danger">{t(error)}</div>}
 
-      <div className="risk-note"><Link to="/scanner">{t('The course strategy screens (SC Swing, day after, Bollinger, gap, SCM, SCR) are on the Strategy Scanner page →')}</Link></div>
+      <div className="risk-note"><Link to={inOpportunities ? '/opportunities?tab=scan' : '/scanner'}>{t('The course strategy screens (SC Swing, day after, Bollinger, gap, SCM, SCR) are on the Strategy Scanner page →')}</Link></div>
 
       {scan && (
         <section className="card table-card">
           <div className="card-head">
             <div><div className="card-title">{t('Hot stocks')}</div><div className="subtle">{t('Stocks that passed every rule, best first')}</div></div>
-            <button className="btn" disabled={busy != null || passed.length === 0} onClick={runRank}>{busy === 'rank' ? t('Analyzing…') : rank ? t('Rank again with AI') : t('Rank with AI')}</button>
+            <button className="btn" disabled={busy != null || passed.length === 0 || !showAmounts} onClick={runRank}>{busy === 'rank' ? t('Analyzing…') : rank ? t('Rank again with AI') : t('Rank with AI')}</button>
           </div>
+          {!showAmounts && <div className="subtle" style={{ padding: '0 20px' }}>{t('No amounts are shown until the account data loads.')}</div>}
           {busy === 'rank' && <div className="subtle" style={{ padding: '0 20px' }}>{t('The analyst is checking the news behind each move. This can take up to a minute.')}</div>}
           {rank && <div className="risk-note" style={{ margin: '14px 20px 0' }}>{rank.ranking.market_note}</div>}
           {ordered.length === 0 ? (
@@ -154,7 +161,7 @@ export default function HotStocks() {
                 const lev = detectLeverage(c.symbol, c.name)
                 const levBase = lev && evaluated.find(x => x.symbol === lev.underlying)
                 const levKids = evaluated.filter(x => x.symbol !== c.symbol && detectLeverage(x.symbol, names.get(x.symbol))?.underlying === c.symbol)
-                const sized = c.plan ? planPosition({ direction: 'LONG', entry: c.plan.entry, stop: c.plan.stop, target: c.plan.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
+                const sized = c.plan && showAmounts ? planPosition({ direction: 'LONG', entry: c.plan.entry, stop: c.plan.stop, target: c.plan.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
                 return (
                   <div className="hot-item" key={c.symbol}>
                     <div className="hot-top">

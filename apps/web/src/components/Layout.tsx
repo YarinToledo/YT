@@ -1,30 +1,42 @@
-import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { isDemo } from '../lib/data'
-import { loadHeartbeat, workerChip, type Heartbeat } from '../lib/sessionData'
+import { useEffect } from 'react'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import { useStore } from '../lib/store'
 import { LangToggle, useT } from '../lib/i18n'
 import Icon from './Icon'
+import SystemStatus from './SystemStatus'
+import { loadErrorReason } from '../lib/loadState'
+import { dateTime } from '../lib/format'
+import { navSection, PRIMARY } from '../lib/navSection'
 
+/**
+ * Every page the shell knows. `label` is the full navigation name, `short` the bottom-bar name on phones,
+ * `title` the one heading shown in the header. Pages that are not in PRIMARY are reached from "More" (/more);
+ * /watch, /scanner and /hot also live inside /opportunities but keep their own URLs.
+ */
 export const PAGES = [
-  { path: '/', label: 'My portfolio', title: 'My portfolio', ico: 'overview', group: 'WORKSPACE' },
-  { path: '/plan', label: "Today's plan", title: "Today's trading plan", ico: 'plan', group: 'WORKSPACE' },
-  { path: '/long-term', label: 'Long-term plan', title: 'Long-term portfolio plan', ico: 'analytics', group: 'WORKSPACE' },
-  { path: '/positions', label: 'Open Positions', title: 'Open Positions', ico: 'positions', group: 'WORKSPACE' },
-  { path: '/journal', label: 'Trade Journal', title: 'Trade Journal', ico: 'journal', group: 'WORKSPACE' },
-  { path: '/watch', label: 'Market Watch', title: 'Market Watch', ico: 'watch', group: 'WORKSPACE' },
-  { path: '/agents', label: 'Research Desk', title: 'Seven-specialist Research Desk', ico: 'research', group: 'WORKSPACE' },
-  { path: '/scanner', label: 'Strategy Scanner', title: 'Strategy Scanner', ico: 'hot', group: 'WORKSPACE' },
-  { path: '/hot', label: 'Hot Stocks', title: 'Hot Stocks', ico: 'hot', group: 'WORKSPACE' },
-  { path: '/analyze', label: 'Stock Analysis', title: 'Stock Analysis', ico: 'analyze', group: 'WORKSPACE' },
-  { path: '/research', label: 'Research', title: 'Company Research', ico: 'research', group: 'WORKSPACE' },
-  { path: '/risk', label: 'Risk Management', title: 'Risk Management', ico: 'risk', group: 'MANAGEMENT' },
-  { path: '/analytics', label: 'Analytics', title: 'Analytics', ico: 'analytics', group: 'MANAGEMENT' },
-  { path: '/settings', label: 'Settings', title: 'Settings', ico: 'settings', group: 'MANAGEMENT' },
+  { path: '/', label: 'My portfolio', short: 'My portfolio', title: 'My portfolio', ico: 'overview' },
+  { path: '/plan', label: "Today's plan", short: 'Today', title: "Today's trading plan", ico: 'plan' },
+  { path: '/long-term', label: 'Long-term plan', short: 'Long term', title: 'Long-term portfolio plan', ico: 'longterm' },
+  { path: '/opportunities', label: 'Opportunities & watch', short: 'Opportunities', title: 'Opportunities & watch', ico: 'watch' },
+  { path: '/analyze', label: 'Stock Analysis', short: 'Analysis', title: 'Stock Analysis', ico: 'analyze' },
+  { path: '/more', label: 'More', short: 'More', title: 'More', ico: 'more' },
+  { path: '/positions', label: 'Open Positions', short: 'Open Positions', title: 'Open Positions', ico: 'positions' },
+  { path: '/journal', label: 'Trade Journal', short: 'Trade Journal', title: 'Trade Journal', ico: 'journal' },
+  { path: '/watch', label: 'Market Watch', short: 'Market Watch', title: 'Market Watch', ico: 'watch' },
+  { path: '/agents', label: 'Research Desk', short: 'Research Desk', title: 'Seven-specialist Research Desk', ico: 'research' },
+  { path: '/scanner', label: 'Strategy Scanner', short: 'Strategy Scanner', title: 'Strategy Scanner', ico: 'hot' },
+  { path: '/hot', label: 'Hot Stocks', short: 'Hot Stocks', title: 'Hot Stocks', ico: 'hot' },
+  { path: '/research', label: 'Research', short: 'Research', title: 'Company Research', ico: 'research' },
+  { path: '/risk', label: 'Risk Management', short: 'Risk Management', title: 'Risk Management', ico: 'risk' },
+  { path: '/analytics', label: 'Analytics', short: 'Analytics', title: 'Analytics', ico: 'analytics' },
+  { path: '/settings', label: 'Settings', short: 'Settings', title: 'Settings', ico: 'settings' },
 ] as const
 
-/** Always-visible links; the rest sit under "More tools". */
-const PRIMARY: string[] = ['/', '/plan', '/long-term', '/journal', '/scanner', '/watch', '/analyze']
+const PRIMARY_PAGES = PRIMARY.map(path => PAGES.find(p => p.path === path)!)
+
+/** My portfolio shows its own load card and stale-data note. Settings, Risk and Today's plan replace the whole page with the
+ * "data did not load" card until the first load succeeds. The shell banner would repeat those. */
+const OWN_LOAD_CARD = new Set(['/settings', '/risk', '/plan'])
 
 export function Brand() {
   const t = useT()
@@ -36,86 +48,69 @@ export function Brand() {
   )
 }
 
-/** The IBKR worker's newest heartbeat, re-read every minute (read-only; null in demo mode or without one). */
-function useHeartbeat(): { hb: Heartbeat | null; now: number; loaded: boolean } {
-  const [state, setState] = useState<{ hb: Heartbeat | null; now: number; loaded: boolean }>({ hb: null, now: Date.now(), loaded: false })
-  useEffect(() => {
-    if (isDemo) return
-    let alive = true
-    const tick = () => { loadHeartbeat().then(hb => { if (alive) setState({ hb, now: Date.now(), loaded: true }) }) }
-    tick()
-    const id = setInterval(tick, 60_000)
-    return () => { alive = false; clearInterval(id) }
-  }, [])
-  return state
-}
-
 export default function Layout({ email }: { email: string | null }) {
-  const [open, setOpen] = useState(false)
-  const { pathname } = useLocation()
-  const { toast, loading, error } = useStore()
+  const { pathname, hash } = useLocation()
+  const { toast, loading, error, hasData, loadedAt, retry, status } = useStore()
   const t = useT()
   const page = PAGES.find(p => p.path === pathname) ?? PAGES[0]
   const initials = email ? email.slice(0, 2) : 'DM'
-  const beat = useHeartbeat()
-  const chip = isDemo || !beat.loaded ? null : workerChip(beat.hb, beat.now)
-  // Same texts as the SessionBar's worker chip
-  const status = isDemo ? t('DEMO DATA · STORED IN THIS BROWSER')
-    : !chip ? t('Loading…')
-      : chip.state === 'online' ? t('Worker online')
-        : chip.state === 'offline' ? t('Worker offline for {min} min', { min: chip.ageMin ?? 0 })
-          : chip.state === 'idle' ? t('Worker idle')
-            : chip.state === 'disconnected' ? t('TWS disconnected')
-              : t('No worker heartbeat')
-  const dot = isDemo ? ' demo' : chip?.state === 'online' ? '' : ' demo'
-  const bad = chip?.state === 'offline' || chip?.state === 'disconnected'
+  const section = navSection(pathname)
+  // The active item comes from the section, not from exact URL matching: secondary pages mark "More", /watch, /scanner
+  // and /hot mark "Opportunities & watch". (Plain Links: NavLink only sets aria-current when its own URL matches.)
+  const navProps = (path: string, extra = '') => ({
+    className: [extra, section === path ? 'active' : ''].filter(Boolean).join(' ') || undefined,
+    'aria-current': section === path ? ('page' as const) : undefined,
+  })
+
+  // A new page opens at its top. Hash links (/settings#data) scroll themselves; ?tab= changes keep the position.
+  useEffect(() => { if (!hash) window.scrollTo(0, 0) }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="app">
-      <aside className={`sidebar${open ? ' open' : ''}`}>
+      <aside className="sidebar">
         <Brand />
         <nav className="nav primary-nav" aria-label={t('Main navigation')}>
-          {PAGES.filter(p => PRIMARY.includes(p.path)).map(p => (
-            <NavLink key={p.path} to={p.path} end onClick={() => setOpen(false)}>
+          {PRIMARY_PAGES.map(p => (
+            <Link key={p.path} to={p.path} {...navProps(p.path)}>
               <span className="ico"><Icon name={p.ico} /></span>{t(p.label)}
-            </NavLink>
+            </Link>
           ))}
         </nav>
-        <div className="side-tools">
-          <NavLink className="settings-link" to="/settings" onClick={() => setOpen(false)}><Icon name="settings" />{t('Settings')}</NavLink>
-          <details className="advanced-nav"><summary>{t('More tools')}</summary><nav className="nav">
-            {PAGES.filter(p => !PRIMARY.includes(p.path) && p.path !== '/settings').map(p => (
-              <NavLink key={p.path} to={p.path} onClick={() => setOpen(false)}>{t(p.label)}</NavLink>
-            ))}
-          </nav></details>
-        </div>
-        <div className="side-bottom">
-          {t('PERSONAL TRADING TERMINAL')}<br />
-          <span className="ver">VERSION 0.2 · {isDemo ? t('DEMO MODE') : 'SUPABASE'}</span>
-        </div>
+        <nav className="nav side-more" aria-label={t('More')}>
+          <Link to="/more" {...navProps('/more')}><span className="ico"><Icon name="more" /></span>{t('More')}</Link>
+        </nav>
       </aside>
-      <div className={`scrim${open ? ' open' : ''}`} onClick={() => setOpen(false)} />
       <main>
         <header className="topbar">
           <div className="topbar-left">
-            <button className="mobile-menu" aria-label={t('Open menu')} onClick={() => setOpen(o => !o)}>☰</button>
-            <div>
-              <div className="eyebrow">TRADEPILOT / {t(page.label)}</div>
-              <h1 className="page-title">{t(page.title)}</h1>
-            </div>
+            <img className="topbar-mark" src="/logo-mark.png" alt="" width="28" height="28" />
+            <h1 className="page-title">{t(page.title)}</h1>
           </div>
           <div className="top-actions">
-            <div className="market-status">
-              <span className={`live-dot${dot}`} style={bad ? { background: 'var(--red)', boxShadow: 'none' } : undefined} />
-              {status}
-            </div>
+            {/* System status slot: the shared status component (service / TWS / market data) renders here. */}
+            <SystemStatus compact />
             <LangToggle />
+            <Link to="/more" {...navProps('/more', 'header-more')} aria-label={t('More')}><Icon name="more" size={20} /><span>{t('More')}</span></Link>
             <div className="avatar" title={email ?? t('Demo user')}>{initials}</div>
           </div>
         </header>
-        {error && <div className="risk-note danger" style={{ marginBottom: 16 }}>{t('Could not load data: {msg}', { msg: error })}</div>}
+        {error && pathname !== '/' && !(OWN_LOAD_CARD.has(pathname) && !hasData) && (
+          <div className="risk-note load-banner" role="alert">
+            {hasData && loadedAt != null ? t('The last refresh failed. Showing data loaded at {time}.', { time: dateTime(new Date(loadedAt).toISOString()) }) : t('Data did not load')}{' '}
+            {t(loadErrorReason(error))}{' '}
+            <button className="btn secondary sm" disabled={status === 'loading'} onClick={() => { retry() }}>{t('Try again')}</button>
+            <details className="load-error-details"><summary className="subtle">{t('Details')}</summary><code dir="ltr">{error}</code></details>
+          </div>
+        )}
         {loading ? <div className="subtle">{t('Loading…')}</div> : <Outlet />}
       </main>
+      <nav className="bottom-nav" aria-label={t('Main navigation')}>
+        {PRIMARY_PAGES.map(p => (
+          <Link key={p.path} to={p.path} {...navProps(p.path)}>
+            <Icon name={p.ico} size={22} /><span>{t(p.short)}</span>
+          </Link>
+        ))}
+      </nav>
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   )

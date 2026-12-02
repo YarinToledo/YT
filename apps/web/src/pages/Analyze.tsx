@@ -4,6 +4,7 @@ import { useT, type T } from '../lib/i18n'
 import { useStore } from '../lib/store'
 import { annualRevenueGrowth, explainDataErrors, fetchMarketData, researchOnlyData, type CacheInfo, type Fundamentals, type MarketData } from '../lib/market'
 import { planPosition } from '../lib/calc'
+import { canShowAccountData } from '../lib/loadState'
 import { longScenario, sma, technicals, type Bar, type Bias, type Technicals } from '../lib/indicators'
 import { compact, qty, money, num2, pct, signedPct, ratio, shortDate, tone } from '../lib/format'
 import { normalizeSymbol } from '../lib/validate'
@@ -160,7 +161,9 @@ function FundamentalCard({ data, t, lens = 'valuation' }: { data: MarketData; t:
 
 export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical' | 'news' }) {
   const t = useT()
-  const { watchlist, addWatch, settings, usage } = useStore()
+  const store = useStore()
+  const { watchlist, addWatch, settings, usage } = store
+  const showAmounts = canShowAccountData(store)
   const [params, setParams] = useSearchParams()
   const [lens, setLens] = useState<AnalysisLens>('overview')
   const evidenceRef = useRef<HTMLDivElement>(null)
@@ -204,7 +207,7 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
   const weekTech = useMemo(() => technicals(weekly), [weekly])
   function selectSymbol(s: string) { setParams(p => { p.set('s', s); return p }) }
   const scenario = tech ? longScenario(tech, settings.min_reward_risk > 0 ? settings.min_reward_risk : 2) : null
-  const sized = scenario ? planPosition({ direction: 'LONG', entry: scenario.entry, stop: scenario.stop, target: scenario.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
+  const sized = scenario && showAmounts ? planPosition({ direction: 'LONG', entry: scenario.entry, stop: scenario.stop, target: scenario.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
   const p = data?.profile
   const price = p?.price ?? tech?.price ?? null
   const inWatchlist = data ? watchlist.some(w => w.symbol === data.symbol) : false
@@ -294,6 +297,7 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
                 {sized?.ok && <div><span>{t('Position size:')}</span><b>{t('{n} shares', { n: qty(sized.quantity) })}</b></div>}
                 {sized?.ok && <div><span>{t('Risk:')}</span><b className="negative">{money(sized.riskAmount)}</b></div>}
               </div>
+              {!showAmounts && <p className="subtle">{t('No amounts are shown until the account data loads.')}</p>}
               {scenario.resistanceInWay != null && <div className="warning" style={{ marginTop: 12 }}>{t('Resistance at {v} sits before the target; price has to break it.', { v: money(scenario.resistanceInWay) })}</div>}
               {tech.bias === 'bearish' && <div className="warning" style={{ marginTop: 12 }}>{t('The technical picture is bearish. A long trade here goes against the trend.')}</div>}
               <div className="btn-row" style={{ marginTop: 14 }}>

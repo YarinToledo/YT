@@ -13,6 +13,8 @@ import { riskBudget } from '../lib/planSizing'
 import { usePref } from '../lib/prefs'
 import { ACT_NOW_MIN, loadPlanView, loadScanInputs, loadSessionBars, PLAN_DISCLAIMER, tradesOpenedOn, type PlanView, type SectionId } from '../lib/sessionData'
 import { useStore } from '../lib/store'
+import { canShowAccountData } from '../lib/loadState'
+import { AccountDataUnavailable } from '../components/PortfolioSummary'
 
 const isUnit = (v: unknown): v is 'pct' | 'usd' => v === 'pct' || v === 'usd'
 const isStr = (v: unknown): v is string => typeof v === 'string'
@@ -41,7 +43,13 @@ function pollEveryMs(now: number): number | null {
  * is a rule check from the course lessons, not a recommendation; statuses describe what the rule's order would have
  * done on the bars we have, not your fills. Data comes from sessionData.loadPlanView (the backend's day_plan rows, the
  * browser engine on the evening scan, or the fictional demo day). */
+/** Amounts here come from the account settings and equity, which are placeholders until the account data loads. */
 export default function TodayPlan() {
+  if (!canShowAccountData(useStore())) return <AccountDataUnavailable />
+  return <TodayPlanPage />
+}
+
+function TodayPlanPage() {
   const t = useT()
   const lv = useLocalVars()
   const { settings, usage, trades, watchlist } = useStore()

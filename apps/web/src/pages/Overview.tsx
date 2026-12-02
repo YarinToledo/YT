@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import PortfolioSummary from '../components/PortfolioSummary'
+import PortfolioSummary, { AccountDataUnavailable } from '../components/PortfolioSummary'
 import Top10Card from '../components/Top10Card'
 import CashFlowsCard from '../components/CashFlowsCard'
 import { useT } from '../lib/i18n'
@@ -12,8 +12,15 @@ import ActivityFeed from '../components/ActivityFeed'
 import { tradeStats } from '../lib/calc'
 import { money, pct, signedMoney, tone } from '../lib/format'
 import { useStore } from '../lib/store'
+import { canShowAccountData } from '../lib/loadState'
 
 export function MetricCards() {
+  const store = useStore()
+  if (!canShowAccountData(store)) return <AccountDataUnavailable />
+  return <MetricCardsLoaded />
+}
+
+function MetricCardsLoaded() {
   const { settings, trades, usage, capital } = useStore()
   const t = useT()
   const s = tradeStats(trades)
@@ -29,6 +36,14 @@ export function MetricCards() {
 }
 
 export default function Overview() {
+  const store = useStore()
+  // Before a successful load the store holds placeholders (starting capital 1,000, no trades):
+  // show the "not loaded" card instead of any account total, chart, risk panel or cash-flow card.
+  if (!canShowAccountData(store)) return <><AccountDataUnavailable /><Top10Card /></>
+  return <OverviewLoaded />
+}
+
+function OverviewLoaded() {
   const { trades } = useStore()
   const t = useT()
   const planner = useRef<HTMLElement>(null)

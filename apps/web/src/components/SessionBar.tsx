@@ -1,8 +1,9 @@
 import { useLang } from '../lib/i18n'
 import { phaseAt } from '../lib/marketClock'
 import { planDayAt } from '../lib/planEngine'
-import { planState, workerChip, type PlanBanner, type PlanView } from '../lib/sessionData'
+import { planState, type PlanBanner, type PlanView } from '../lib/sessionData'
 import { bothTimes, dayLabel, Tx, useLocalVars, type Vars } from './PlanRow'
+import SystemStatus from './SystemStatus'
 
 /** Banners about the calendar (holiday, half day, unknown year). The SessionBar shows them; the page shows the rest. */
 export const CALENDAR_BANNERS: readonly PlanBanner['id'][] = ['holiday', 'halfDay', 'calendar']
@@ -18,7 +19,7 @@ function countdown(min: number): { key: string; vars: Vars } {
 }
 
 /** Sticky session bar (spec §5): phase and countdown in Israel and NY time, the holiday / half-day banner, the IBKR
- * worker chip, the data delay chip ("IBKR data 15 min delayed · as of 10:05 NY / 17:05 Israel") whenever statuses come
+ * system status (service, TWS, market data: SystemStatus, compact), the data delay chip ("IBKR data 15 min delayed · as of 10:05 NY / 17:05 Israel") whenever statuses come
  * from bars, and Refresh. Computed locally from the clock, so it shows while the plan loads. In demo mode `now` is the
  * demo's fictional clock. */
 export default function SessionBar({ view, now, demo, busy, onRefresh }: { view: PlanView | null; now: number; demo: boolean; busy: boolean; onRefresh(): void }) {
@@ -41,20 +42,11 @@ export default function SessionBar({ view, now, demo, busy, onRefresh }: { view:
   const day = view?.day ?? planDayAt(now)
   const calendar = planState({ source: 'none', day, now, plans: 0 }).filter(b => CALENDAR_BANNERS.includes(b.id))
 
-  // Worker chip (not in demo mode: no worker is involved)
-  const chip = demo ? null : workerChip(view?.heartbeat ?? null, now)
-  const chipText = !chip ? null
-    : chip.state === 'online' ? { key: 'Worker online', cls: 'ok' }
-      : chip.state === 'offline' ? { key: 'Worker offline for {min} min', cls: 'danger', vars: { min: chip.ageMin ?? 0 } }
-        : chip.state === 'idle' ? { key: 'Worker idle', cls: 'muted' }
-          : chip.state === 'disconnected' ? { key: 'TWS disconnected', cls: 'danger' }
-            : { key: 'No worker heartbeat', cls: 'muted' }
-
-  // Delay chip: whenever statuses come from bars (the newest bar time is known)
+  // Delay chip: whenever statuses come from bars (the newest bar time is known). The demo never names IBKR.
   const asOf = view?.asOf ? bothTimes(view.day, view.asOf) : null
   const lag = view?.heartbeat?.lagS ?? null
   const delay = !asOf || !view ? null
-    : view.delayed
+    : view.delayed && !demo
       ? (lag != null && lag > 0
         ? { key: 'IBKR data {min} min delayed · as of {et} NY / {israel} Israel', vars: { ...asOf, min: Math.round(lag / 60) }, cls: 'warn' }
         : { key: 'IBKR data delayed · as of {et} NY / {israel} Israel', vars: asOf, cls: 'warn' })
@@ -72,9 +64,9 @@ export default function SessionBar({ view, now, demo, busy, onRefresh }: { view:
         </div>
         <button type="button" className="btn secondary plan-btn plan-refresh" onClick={onRefresh} disabled={busy}>{busy ? t('Refreshing…') : t('Refresh')}</button>
       </div>
-      {(chipText || delay) && <div className="top10-chips plan-sb-chips">
-        {chipText && <span className={`top10-chip ${chipText.cls}`}><Tx k={chipText.key} v={chipText.vars} /></span>}
-        {delay && <span className={`top10-chip ${delay.cls}`}><Tx k={delay.key} v={delay.vars} /></span>}
+      <SystemStatus compact />
+      {delay && <div className="top10-chips plan-sb-chips">
+        <span className={`top10-chip ${delay.cls}`}><Tx k={delay.key} v={delay.vars} /></span>
       </div>}
       {calendar.map(b => <p key={b.id} className={`plan-banner ${b.tone}`}><Tx k={b.key} v={lv(b.vars)} /></p>)}
     </section>

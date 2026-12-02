@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useStore } from '../lib/store'
+import { canShowAccountData } from '../lib/loadState'
+import { AccountDataUnavailable } from './PortfolioSummary'
 import { useLang, useT } from '../lib/i18n'
 import { money, signedMoney, tone } from '../lib/format'
 import { parseNum } from '../lib/validate'
@@ -7,7 +9,13 @@ import { parseNum } from '../lib/validate'
 const today = () => new Date().toLocaleDateString('en-CA')
 
 /** Deposits and withdrawals after the starting capital. They change equity, risk limits and cash, not P&L. */
+/** Amounts here come from the account settings and equity, which are placeholders until the account data loads. */
 export default function CashFlowsCard() {
+  if (!canShowAccountData(useStore())) return <AccountDataUnavailable />
+  return <CashFlows />
+}
+
+function CashFlows() {
   const t = useT()
   const { lang } = useLang()
   const { cashFlows, flowsAvailable, addCashFlow, deleteCashFlow, settings, capital, usage } = useStore()

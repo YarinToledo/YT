@@ -8,6 +8,7 @@ import { ALLOCATION_HE } from './allocation-he'
 import { STRATEGYSCAN_HE } from './strategyscan-he'
 import { TODAYPLAN_HE } from './todayplan-he'
 import { LONGTERM_HE } from './longterm-he'
+import { SHELL_HE } from './shell-he'
 
 export type Lang = 'en' | 'he'
 const KEY = 'tradepilot-lang'
@@ -26,6 +27,7 @@ const HE: Record<string, string> = {
   ...STRATEGYSCAN_HE,
   ...TODAYPLAN_HE,
   ...LONGTERM_HE,
+  ...SHELL_HE,
   "Unrealized P&L": "רווח והפסד לא ממומש",
   "Estimated portfolio value": "שווי תיק משוער",
   "Based on recorded capital and trades \u00b7 USD": "לפי ההון והעסקאות שנרשמו · דולר",
@@ -70,7 +72,29 @@ const HE: Record<string, string> = {
   'The long-term plan page builds on this model: the lesson checklist, the fair-value calculator, the Top 10 review and tracking.': 'דף התוכנית לטווח ארוך מרחיב את המודל הזה: רשימת הבדיקות מהשיעורים, מחשבון השווי ההוגן, סקירת ה-Top 10 ומעקב.',
   'Open the long-term plan': 'פתיחת התוכנית לטווח ארוך',
   'Main navigation': 'ניווט ראשי',
-  'More tools': 'כלים נוספים',
+  // Primary navigation (sidebar, phone bottom bar) and the "More" page
+  'Opportunities & watch': 'הזדמנויות ומעקב',
+  'Opportunities & watch sections': 'חלקי הזדמנויות ומעקב',
+  'Scan': 'סריקה',
+  'More': 'עוד',
+  'Opportunities': 'הזדמנויות',
+  'Analysis': 'ניתוח',
+  'Settings and data': 'הגדרות ונתונים',
+  'Records and rules': 'תיעוד וכללים',
+  'Advanced research tools': 'כלי מחקר מתקדמים',
+  'System status': 'מצב המערכת',
+  'Data & backups': 'נתונים וגיבויים',
+  'Detailed journal': 'יומן מפורט',
+  'Statistics': 'סטטיסטיקות',
+  'Strategy rules': 'כללי אסטרטגיה',
+  'Starting capital, fractional shares and sign-out.': 'הון התחלתי, מניות חלקיות ויציאה מהחשבון.',
+  'Export trades as CSV or download a full JSON backup.': 'ייצוא העסקאות ל-CSV או הורדת גיבוי JSON מלא.',
+  'Every trade you recorded, open and closed.': 'כל העסקאות שרשמת, פתוחות וסגורות.',
+  'Open and planned trades, with close and edit.': 'עסקאות פתוחות ומתוכננות, עם סגירה ועריכה.',
+  'How your closed trades performed.': 'ביצועי העסקאות הסגורות שלך.',
+  'Risk limits and position-size rules.': 'מגבלות סיכון וכללי גודל פוזיציה.',
+  'Strategy tester, portfolio risk and journal review.': 'בדיקת אסטרטגיה, סיכון התיק וסקירת היומן.',
+  'Company search, reported figures and your decision rules.': 'חיפוש חברה, נתונים מדווחים וכללי ההחלטה שלך.',
   'Analysis map': 'מפת הניתוח',
   'One company. The full picture.': 'מניה אחת. התמונה המלאה.',
   'Choose a lens to explore the data behind it.': 'בחר תחום כדי לפתוח את הנתונים שמאחוריו.',

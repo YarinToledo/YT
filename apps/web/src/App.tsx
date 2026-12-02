@@ -17,6 +17,8 @@ import HotStocks from './pages/HotStocks'
 import Scanner from './pages/Scanner'
 import Research from './pages/Research'
 import Agents from './pages/Agents'
+import Opportunities from './pages/Opportunities'
+import More from './pages/More'
 import { useT } from './lib/i18n'
 
 // The two plan pages carry the rule engines; load them on first visit so the main bundle stays small.
@@ -37,7 +39,9 @@ function Shell({ email }: { email: string | null }) {
           <Route path="positions" element={<Positions />} />
           <Route path="journal" element={<Journal />} />
           <Route path="watch" element={<MarketWatch />} />
+          <Route path="opportunities" element={<Opportunities />} />
           <Route path="analyze" element={<Analyze />} />
+          <Route path="more" element={<More />} />
           <Route path="hot" element={<HotStocks />} />
           <Route path="scanner" element={<Scanner />} />
           <Route path="research" element={<Research />} />

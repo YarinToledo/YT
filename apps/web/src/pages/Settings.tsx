@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useStore } from '../lib/store'
 import { useT } from '../lib/i18n'
 import { isDemo, resetDemo, supabase } from '../lib/data'
@@ -6,6 +7,9 @@ import { tradePnl } from '../lib/calc'
 import type { Trade } from '../lib/types'
 import { SettingsFields } from './Risk'
 import { downloadFullBackup, type BackupClient } from '../lib/backup'
+import SystemStatus from '../components/SystemStatus'
+import { AccountDataUnavailable } from '../components/PortfolioSummary'
+import { canShowAccountData } from '../lib/loadState'
 
 export function downloadTradesCsv(trades: Trade[]) {
   const cols = ['symbol', 'company', 'direction', 'status', 'entry_price', 'stop_loss', 'take_profit', 'quantity', 'exit_price', 'best_price', 'eod_price', 'fees', 'pnl', 'opened_at', 'closed_at', 'setup', 'notes', 'created_at'] as const
@@ -24,8 +28,21 @@ export function downloadTradesCsv(trades: Trade[]) {
   URL.revokeObjectURL(a.href)
 }
 
+/** Before the first successful load the store holds DEFAULT_SETTINGS (starting capital 1,000). Showing or saving those
+ * would overwrite the real settings, so the page waits for the account data. */
 export default function Settings({ email }: { email: string | null }) {
+  if (!canShowAccountData(useStore())) return <AccountDataUnavailable />
+  return <SettingsPage email={email} />
+}
+
+function SettingsPage({ email }: { email: string | null }) {
   const { settings, trades, saveSettings } = useStore()
+  const { hash } = useLocation()
+  // /settings#data (from "More") lands on the Data card.
+  useEffect(() => {
+    if (!hash) return
+    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ block: 'start' })
+  }, [hash])
   const t = useT()
   const [backup, setBackup] = useState<'idle' | 'busy' | 'error'>('idle')
   const runBackup = async () => {
@@ -49,7 +66,7 @@ export default function Settings({ email }: { email: string | null }) {
             {t('Allow fractional shares in position sizing')}
           </label>
         </article>
-        <article className="card">
+        <article className="card" id="data" style={{ scrollMarginTop: 16 }}>
           <div className="card-head"><div className="card-title">{t('Data')}</div></div>
           <div className="btn-row">
             <button className="btn secondary" onClick={() => downloadTradesCsv(trades)}>{t('Export trades (CSV)')}</button>
@@ -66,9 +83,11 @@ export default function Settings({ email }: { email: string | null }) {
           <dt>{t('Mode')}</dt><dd>{isDemo ? t('Demo · browser storage') : 'Supabase'}</dd>
           <dt>{t('Signed in as')}</dt><dd>{email ?? '—'}</dd>
           <dt>{t('Trades stored')}</dt><dd>{trades.length}</dd>
-          <dt>{t('Market data')}</dt><dd>{t('Not connected')}</dd>
-          <dt>{t('Broker')}</dt><dd>{t('Not connected')}</dd>
         </dl>
+        <div style={{ marginTop: 16 }}>
+          <div className="card-title" style={{ marginBottom: 6 }}>{t('System status')}</div>
+          <SystemStatus />
+        </div>
         {isDemo ? (
           <div className="risk-note">{t('Demo mode stores data only in this browser. Add your Supabase URL and anon key to apps/web/.env to sync across devices.')}</div>
         ) : (

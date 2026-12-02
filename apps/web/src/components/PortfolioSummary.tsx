@@ -6,8 +6,52 @@ import { fetchQuotes, type Quote } from '../lib/market'
 import { portfolioSnapshot, type Horizon } from '../lib/portfolio'
 import { money, pct, px, qty, signedMoney, signedPct, tone, dateTime } from '../lib/format'
 import { isDemo } from '../lib/data'
+import { canShowAccountData, loadErrorReason } from '../lib/loadState'
+
+/**
+ * Shown instead of account numbers while the account data is not loaded (first load or failure).
+ * The store's placeholders (starting capital 1,000, empty lists) are never presented as the account.
+ */
+export function AccountDataUnavailable() {
+  const { status, error, retry } = useStore()
+  const t = useT()
+  const [busy, setBusy] = useState(false)
+  const loading = status === 'loading' || busy
+  async function again() {
+    setBusy(true)
+    try { await retry() } finally { setBusy(false) }
+  }
+  return (
+    <section className="card data-unavailable" role={loading ? 'status' : 'alert'} aria-live="polite">
+      <h2 className="card-title">{loading ? t('Loading account data…') : t('Data did not load')}</h2>
+      {!loading && <p>{t(loadErrorReason(error))} {t('No amounts are shown until the account data loads.')}</p>}
+      {!loading && <div className="btn-row"><button className="btn" onClick={again}>{t('Try again')}</button></div>}
+      {!loading && error && <details className="load-error-details"><summary className="subtle">{t('Details')}</summary><code dir="ltr" style={{ overflowWrap: 'anywhere' }}>{error}</code></details>}
+    </section>
+  )
+}
+
+/** A failed refresh after a successful load: the numbers are the last loaded ones. */
+function StaleDataNote() {
+  const { status, error, loadedAt, retry } = useStore()
+  const t = useT()
+  if (status !== 'error' || loadedAt == null) return null
+  return (
+    <div className="risk-note" role="status">
+      {t('The last refresh failed. Showing data loaded at {time}.', { time: dateTime(new Date(loadedAt).toISOString()) })} {t(loadErrorReason(error))}{' '}
+      <button className="btn secondary sm" onClick={() => { retry() }}>{t('Try again')}</button>
+      {error && <details className="load-error-details"><summary className="subtle">{t('Details')}</summary><code dir="ltr" style={{ overflowWrap: 'anywhere' }}>{error}</code></details>}
+    </div>
+  )
+}
 
 export default function PortfolioSummary() {
+  const store = useStore()
+  if (!canShowAccountData(store)) return <AccountDataUnavailable />
+  return <><StaleDataNote /><PortfolioSummaryLoaded /></>
+}
+
+function PortfolioSummaryLoaded() {
   const { trades, settings, updateTrade, capital, cashFlows } = useStore()
   const t = useT()
   const [quotes, setQuotes] = useState<Record<string, Quote>>({})

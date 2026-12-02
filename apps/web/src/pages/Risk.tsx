@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useT } from '../lib/i18n'
 import RiskPanel from '../components/RiskPanel'
 import { useStore } from '../lib/store'
+import { canShowAccountData } from '../lib/loadState'
+import { AccountDataUnavailable } from '../components/PortfolioSummary'
 import type { AccountSettings } from '../lib/types'
 import { money } from '../lib/format'
 
@@ -45,7 +47,13 @@ export function SettingsFields({ fields }: { fields: { key: NumKey; label: strin
   )
 }
 
+/** Settings-derived limits and equity are placeholders until the account data loads; saving here would overwrite the real settings. */
 export default function Risk() {
+  if (!canShowAccountData(useStore())) return <AccountDataUnavailable />
+  return <RiskPage />
+}
+
+function RiskPage() {
   const { usage } = useStore()
   const t = useT()
   return (

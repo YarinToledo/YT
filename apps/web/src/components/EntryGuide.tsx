@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useStore } from '../lib/store'
+import { canShowAccountData } from '../lib/loadState'
 import { useT } from '../lib/i18n'
 import { planPosition } from '../lib/calc'
 import { money, qty } from '../lib/format'
@@ -28,7 +29,14 @@ const KIND: Record<string, string> = {
 }
 
 /** "How to enter" for one scan result: the lesson's steps, a trigger-candle calculator and an on-demand news check. */
-export default function EntryGuide({ hit, opening }: { hit: StrategyHit; opening?: { day: string; candles: OpeningCandles } | null }) {
+/** Amounts here come from the account settings and equity, which are placeholders until the account data loads. */
+export default function EntryGuide(props: { hit: StrategyHit; opening?: { day: string; candles: OpeningCandles } | null }) {
+  const t = useT()
+  if (!canShowAccountData(useStore())) return <p className="subtle">{t('No amounts are shown until the account data loads.')}</p>
+  return <Guide {...props} />
+}
+
+function Guide({ hit, opening }: { hit: StrategyHit; opening?: { day: string; candles: OpeningCandles } | null }) {
   const t = useT()
   const { settings, usage } = useStore()
   const g = entryGuide(hit)

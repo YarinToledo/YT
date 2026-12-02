@@ -4,6 +4,8 @@ import { useSearchParams } from 'react-router-dom'
 import { planPosition } from '../lib/calc'
 import { money, qty, ratio } from '../lib/format'
 import { useStore } from '../lib/store'
+import { canShowAccountData } from '../lib/loadState'
+import { AccountDataUnavailable } from './PortfolioSummary'
 import type { Direction } from '../lib/types'
 import { normalizeSymbol, parseNum } from '../lib/validate'
 import { openBlockReason } from './PositionsTable'
@@ -11,7 +13,7 @@ import { usePref } from '../lib/prefs'
 import { canonicalSetup } from '../lib/strategies'
 import SetupInput from './SetupInput'
 
-const TradePlanner = forwardRef<HTMLElement>(function TradePlanner(_, ref) {
+const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
   const { settings, usage, watchlist, createTrade } = useStore()
   const t = useT()
   const [params, setParams] = useSearchParams()
@@ -167,6 +169,12 @@ const TradePlanner = forwardRef<HTMLElement>(function TradePlanner(_, ref) {
       </form>
     </article>
   )
+})
+
+/** Amounts here come from the account settings and equity, which are placeholders until the account data loads. */
+const TradePlanner = forwardRef<HTMLElement>(function TradePlanner(_, ref) {
+  if (!canShowAccountData(useStore())) return <AccountDataUnavailable />
+  return <Planner ref={ref} />
 })
 
 export default TradePlanner

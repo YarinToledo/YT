@@ -14,6 +14,8 @@ import { addDays, epsOf, heldSymbols, inputsFor, loadCloses, loadPrices, loadSna
 import { CRITERIA_SOURCES_V2 } from '../../lib/ltCriteria'
 import { companyKey } from '../../lib/shareClass'
 import { money, num2, pct, qty, signedPct } from '../../lib/format'
+import { canShowAccountData } from '../../lib/loadState'
+import { AccountDataUnavailable } from '../PortfolioSummary'
 import type { LtCtx } from '../../pages/LongTerm'
 
 const TAG_TEXT: Record<SlotTag, string> = {
@@ -69,6 +71,13 @@ const pctText = (x: number) => `${Math.round(x * 100) / 100}%`
 /** Plan tab (spec §5, §3.10–3.11): the diversification lesson's allocation filled from the screen, the Top 10 list,
  * the holdings and the user's pins; the course calculator's margin and implied %/year per slot; the portfolio target. */
 export default function PlanTab({ ctx }: { ctx: LtCtx }) {
+  // The base, model amounts, gaps and share counts come from account equity. Until the account data has loaded, the
+  // store holds placeholders (starting capital 1,000), so nothing on this tab may be computed from them.
+  if (!canShowAccountData(useStore())) return <AccountDataUnavailable />
+  return <PlanTabBody ctx={ctx} />
+}
+
+function PlanTabBody({ ctx }: { ctx: LtCtx }) {
   const t = useT()
   const { usage, settings, trades: storeTrades } = useStore()
   const [model, setModel] = usePref<AllocModel>('allocModel', LESSON_MODEL, isAllocModel)
