@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { compact, num2 } from '../lib/format'
+import { Link, useSearchParams } from 'react-router-dom'
+import { num2 } from '../lib/format'
 import { useLang, useT } from '../lib/i18n'
 import { useStore } from '../lib/store'
 import {
   applyCompany, assess, blankDraft, positive, safeUrl, withDefaults, wouldReplace, DECISION_LABEL, DECISIONS,
-  type Assessment, type DecisionKind, type Draft, type Fact, type Policy,
+  type Assessment, type DecisionKind, type Draft, type Policy,
 } from '../lib/research/engine'
-import { loadCompany, parseBackup, researchApi, searchCompany, type CompanyHit, type Decision } from '../lib/research/api'
+import { loadCompany, parseBackup, researchApi, type Decision } from '../lib/research/api'
 import { PRINCIPLES } from '../lib/research/principles'
+import CompanySearch from '../components/analyze/CompanySearch'
+import CompanyFacts, { useDay } from '../components/analyze/CompanyFacts'
 
 type Tab = 'research' | 'decisions' | 'principles' | 'policy'
 const TABS: { id: Tab; label: string }[] = [
@@ -20,16 +22,14 @@ const TABS: { id: Tab; label: string }[] = [
 
 const money2 = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 })
 
-const METRIC_LABEL: Record<string, string> = {
-  revenue: 'Annual revenue', netIncome: 'Annual net income', operatingCash: 'Operating cash flow (annual)',
-  cash: 'Cash and equivalents', assets: 'Total assets', liabilities: 'Total liabilities',
-}
-
 export default function Research() {
   const t = useT()
   const { settings, notify } = useStore()
   const [params, setParams] = useSearchParams()
   const tab = (TABS.some(x => x.id === params.get('tab')) ? params.get('tab') : 'research') as Tab
+  // /research?s=NVDA (from the stock analysis "Record a decision"): the search starts with that symbol; the draft is
+  // only replaced after the user picks the company and confirms.
+  const sParam = useMemo(() => { const v = (params.get('s') ?? '').trim().toUpperCase(); return /^[A-Z0-9.\-]{1,12}$/.test(v) ? v : null }, [params])
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft>(blankDraft())
@@ -87,7 +87,7 @@ export default function Research() {
       </div>
 
       {tab === 'research' && (
-        <ResearchTab draft={draft} setDraft={setDraft} policy={policy}
+        <ResearchTab draft={draft} setDraft={setDraft} policy={policy} initialQuery={sParam}
           onSaved={d => { setDecisions(list => [d, ...list]); notify(t('Decision saved to the log')); openTab('decisions') }} />
       )}
       {tab === 'decisions' && <DecisionsTab decisions={decisions} setDecisions={setDecisions} onNew={() => openTab('research')} />}
@@ -101,7 +101,7 @@ export default function Research() {
 
 // ======================================================================== research tab
 
-function ResearchTab({ draft, setDraft, policy, onSaved }: { draft: Draft; setDraft: (d: Draft) => void; policy: Policy; onSaved: (d: Decision) => void }) {
+function ResearchTab({ draft, setDraft, policy, onSaved, initialQuery }: { draft: Draft; setDraft: (d: Draft) => void; policy: Policy; onSaved: (d: Decision) => void; initialQuery: string | null }) {
   const t = useT()
   const [result, setResult] = useState<Assessment | null>(null)
   const [saving, setSaving] = useState(false)
@@ -140,8 +140,24 @@ function ResearchTab({ draft, setDraft, policy, onSaved }: { draft: Draft; setDr
           <button className="btn sm secondary" onClick={reset}>{t('Clear draft')}</button>
         </div>
 
-        <CompanySearch draft={draft} onLoaded={(payload, replacing) => { setDraft(applyCompany(draft, payload, replacing)); setResult(null) }} />
-        {draft.companyData && <CompanyFacts draft={draft} onRefresh={payload => setDraft(applyCompany(draft, payload, false))} />}
+        <CompanySearch id="company-search" label="Search a company to auto-fill" placeholder="NVIDIA, MSFT or פלנטיר"
+          idleStatus="US-listed companies · search by English name or symbol" loadingStatus="Loading company details and reported data…"
+          initialQuery={initialQuery}
+          confirmChoice={c => c.kind !== 'company' || !wouldReplace(draft, c.hit.ticker)
+            || confirm(t('Switch to {name}? The current analysis will be replaced by a new draft for this company. Decisions in the log stay.', { name: c.hit.name }))}
+          onChoose={async c => {
+            if (c.kind !== 'company') return false
+            const replacing = wouldReplace(draft, c.hit.ticker)
+            const payload = await loadCompany(c.hit)
+            setDraft(applyCompany(draft, payload, replacing)); setResult(null)
+            return { status: 'Company details and available data were filled in. Each figure shows its period and source.' }
+          }} />
+        {draft.companyData && <CompanyFacts company={draft.companyData} quote={draft.quote} onRefresh={payload => setDraft(applyCompany(draft, payload, false))} />}
+        {draft.ticker.trim() && (
+          <p className="az-crosslink">
+            <Link to={`/analyze?s=${encodeURIComponent(draft.ticker.trim().toUpperCase())}`}>{t('Open the full stock analysis for {s}', { s: `\u2066${draft.ticker.trim().toUpperCase()}\u2069` })}</Link>
+          </p>
+        )}
 
         <div className="tabs" style={{ margin: '16px 0' }} role="group" aria-label={t('Analysis type')}>
           {(['investment', 'trade'] as const).map(m => (
@@ -202,132 +218,6 @@ function ResearchTab({ draft, setDraft, policy, onSaved }: { draft: Draft; setDr
           onSaved(saved)
         } finally { setSaving(false) }
       }} />
-    </div>
-  )
-}
-
-function CompanySearch({ draft, onLoaded }: { draft: Draft; onLoaded: (p: Awaited<ReturnType<typeof loadCompany>>, replacing: boolean) => void }) {
-  const t = useT()
-  const [q, setQ] = useState('')
-  const [hits, setHits] = useState<CompanyHit[]>([])
-  const [status, setStatus] = useState<string>('US-listed companies · search by English name or symbol')
-  const [busy, setBusy] = useState(false)
-  const seq = useRef(0)        // search requests
-  const loadSeq = useRef(0)    // company loads (separate, so a search can't cancel a load)
-  const picked = useRef('')    // label written into the box after a pick; not a new search
-
-  useEffect(() => {
-    const query = q.trim()
-    if (q === picked.current) return
-    picked.current = ''
-    if (!query) { setHits([]); setStatus('US-listed companies · search by English name or symbol'); return }
-    const n = ++seq.current
-    const id = window.setTimeout(() => {
-      setStatus('Searching the official company list…')
-      searchCompany(query)
-        .then(r => { if (n !== seq.current) return; setHits(r); setStatus(r.length ? 'Select a company to fill in its data.' : 'No company found. Try a symbol or an English name.') })
-        .catch(e => { if (n === seq.current) { setHits([]); setStatus((e as Error).message) } })
-    }, 400)
-    return () => window.clearTimeout(id)
-  }, [q])
-
-  async function choose(hit: CompanyHit) {
-    const replacing = wouldReplace(draft, hit.ticker)
-    if (replacing && !confirm(t('Switch to {name}? The current analysis will be replaced by a new draft for this company. Decisions in the log stay.', { name: hit.name }))) return
-    seq.current++ // drop any search still in flight
-    const n = ++loadSeq.current
-    const label = `${hit.name} · ${hit.ticker}`
-    picked.current = label
-    setHits([]); setBusy(true); setQ(label)
-    setStatus('Loading company details and reported data…')
-    try {
-      const payload = await loadCompany(hit)
-      if (n !== loadSeq.current) return
-      onLoaded(payload, replacing)
-      setStatus('Company details and available data were filled in. Each figure shows its period and source.')
-    } catch (e) {
-      if (n === loadSeq.current) setStatus((e as Error).message)
-    } finally { setBusy(false) }
-  }
-
-  return (
-    <div className="company-search">
-      <div className="field">
-        <label htmlFor="company-search">{t('Search a company to auto-fill')}</label>
-        <input id="company-search" type="search" autoComplete="off" value={q} disabled={busy} placeholder={t('NVIDIA, MSFT or פלנטיר')}
-          onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setHits([]) }} aria-describedby="company-search-status" />
-        <div id="company-search-status" className="hint" role="status">{t(status)}</div>
-      </div>
-      {hits.length > 0 && (
-        <div className="company-results" role="listbox" aria-label={t('Company search results')}>
-          {hits.map(h => (
-            <button key={`${h.cik}-${h.ticker}`} type="button" role="option" aria-selected={false} className="company-option" onClick={() => choose(h)}>
-              <span><b dir="ltr">{h.ticker}</b><small>{h.exchange}</small></span>
-              <span dir="auto">{h.name}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function useDay() {
-  const { lang } = useLang()
-  return (v: string | null | undefined) => (v ? new Intl.DateTimeFormat(lang === 'he' ? 'he-IL' : 'en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(v)) : '—')
-}
-
-function CompanyFacts({ draft, onRefresh }: { draft: Draft; onRefresh: (p: Awaited<ReturnType<typeof loadCompany>>) => void }) {
-  const t = useT()
-  const day = useDay()
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  const c = draft.companyData!
-  const q = draft.quote
-  return (
-    <section className="company-facts" aria-label={t('Reported company data')}>
-      <div className="card-head" style={{ padding: 0 }}>
-        <div>
-          <div className="eyebrow">{c.provider} · {t('reported data')}</div>
-          <div className="card-title" dir="auto">{c.name} <span className="ticker" dir="ltr">{c.ticker}</span></div>
-          <div className="subtle">{c.exchange}{c.industry ? ` · ${c.industry}` : ''}</div>
-        </div>
-        <button className="btn sm secondary" disabled={busy} onClick={async () => {
-          setBusy(true); setErr(null)
-          try { onRefresh(await loadCompany(c)) } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
-        }}>{busy ? t('Loading…') : t('Refresh data')}</button>
-      </div>
-      {err && <div className="risk-note danger">{t(err)} {t('Earlier data was not replaced.')}</div>}
-      <div className="facts-grid">
-        {Object.entries(c.metrics).map(([k, f]) => <FactBox key={k} label={METRIC_LABEL[k] ?? k} f={f} day={day} />)}
-      </div>
-      <div className="subtle facts-note">
-        <p>{t('Retrieved from the filings source: {d}. Figures may refer to different periods; each shows its period and filing date. Liabilities are not necessarily financial debt.', { d: day(c.retrievedAt) })}</p>
-        <p>
-          {q?.available
-            ? t('{kind} price from {p}: ${price} · {d}. Not real-time.', { kind: q.kind === 'end_of_day' ? t('Closing') : t('Delayed'), p: q.provider ?? '', price: q.price ?? '', d: new Date(q.asOf!).toLocaleString() })
-            : t(q?.message || 'Share price is not part of SEC filings. Enter the price and its date manually.')}
-        </p>
-        {c.warnings.map(w => <p key={w} className="negative">{t(w)}</p>)}
-      </div>
-    </section>
-  )
-}
-
-function FactBox({ label, f, day }: { label: string; f: Fact | null; day: (v: string | null) => string }) {
-  const t = useT()
-  const src = f?.source ? safeUrl(f.source) : null
-  return (
-    <div className="fact">
-      <span>{t(label)}</span>
-      <strong dir="ltr">{f && Number.isFinite(f.value) ? `$${compact(f.value)}` : t('Not available')}</strong>
-      {f ? (
-        <>
-          <small>{f.kind === 'annual' ? t('Fiscal year ended {d}', { d: day(f.periodEnd) }) : t('As of {d}', { d: day(f.periodEnd) })}</small>
-          <small>{t('Filed {d} · {form}', { d: day(f.filed), form: f.form })}</small>
-          {src && <a href={src} target="_blank" rel="noopener noreferrer">{t('Open source')}</a>}
-        </>
-      ) : <small>{t('No matching USD filing found')}</small>}
     </div>
   )
 }

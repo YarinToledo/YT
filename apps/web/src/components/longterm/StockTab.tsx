@@ -109,7 +109,7 @@ const EVIDENCE_VALUE_TEXT: Record<string, string> = {
   gaap: 'GAAP', non_gaap: 'non-GAAP', net: 'net', gross: 'gross', worse: 'expected to get worse', not_worse: 'not expected to get worse',
   eps5y_pe_wacc: 'course calculator', fy_eps_pe_disc: 'second way',
 }
-const CHECK_TEXT: Record<string, string> = {
+export const CHECK_TEXT: Record<string, string> = {
   universe: 'In the universe: a US-listed company above the ~$300M floor',
   thesis: 'An economic reason to own it and its risks, in your own words',
   fairValue: 'Course calculator: a margin of at least 40% at the middle multiple',
@@ -122,7 +122,7 @@ const CHECK_TEXT: Record<string, string> = {
   chart: 'Look at the price chart, for context only: no direction rule',
   guidance: 'Company guidance from the latest report',
 }
-const CHECK_SRC: Record<string, string> = {
+export const CHECK_SRC: Record<string, string> = {
   universe: 'find-stocks-1@01:17', thesis: 'invest-edu@00:00–01:57; invest-workshop-1@1:27:47–1:27:57', fairValue: 'invest-summary@02:27–02:36',
   estimates: 'future-earnings@01:24–01:55; invest-workshop-2@1:38:01–1:38:24', statements: 'invest-summary@03:42–08:13',
   sectorRelative: 'profitability@10:14–10:39', valuationContext: 'invest-summary@08:35–09:57', ratingSites: 'invest-edu@26:57–27:17',
@@ -291,7 +291,7 @@ function StockView({ ctx, s, screen }: { ctx: LtCtx; s: string; screen: LtScreen
 const itemFmt = (k: string, v: number | null) => (v == null ? '—' : k === 'pe' || k === 'ps' ? num2(v, 1) : `${num2(v * 100, 1)}%`)
 
 /** What the saved checklist says for the items it covers. */
-function checklistState(id: string, cl: LtChecklist | undefined, c: LtCriteria): { done: boolean; note?: { key: string; vars?: Record<string, string | number> } } | null {
+export function checklistState(id: string, cl: LtChecklist | undefined, c: LtCriteria): { done: boolean; note?: { key: string; vars?: Record<string, string | number> } } | null {
   if (id === 'thesis') {
     const th = !!cl?.thesis?.trim(), rk = !!cl?.risks?.trim()
     return { done: th && (rk || !c.thesis.requireRisks), note: th || rk ? { key: th && rk ? 'Thesis and risks written' : th ? 'Thesis written; risks not yet' : 'Risks written; thesis not yet' } : undefined }
@@ -307,7 +307,7 @@ function checklistState(id: string, cl: LtChecklist | undefined, c: LtCriteria):
 
 /** Every rule of the screen row, grouped (spec §5 RuleEvidence): ✓/✗/n/a/?, the level, the evidence it read, the
  * sector comparison items and the citation or "Assumption" badge. Statuses describe the lesson rules, not advice. */
-function RuleEvidence({ row, draft }: { row: ScreenRow; draft: boolean }) {
+export function RuleEvidence({ row, draft }: { row: ScreenRow; draft: boolean }) {
   const t = useT()
   const groups = useMemo(() => {
     const out = new Map<Group, RuleResult[]>()

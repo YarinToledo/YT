@@ -8,19 +8,45 @@ import { fetchMarketData, type MarketData, type CacheInfo } from '../lib/market'
 import { backtest, portfolioStress, reviewJournal, type BacktestConfig, type BacktestResult } from '../lib/desk'
 import { money, pct, qty, ratio } from '../lib/format'
 import { normalizeSymbol } from '../lib/validate'
-import Analyze from './Analyze'
-import HotStocks from './HotStocks'
 import PortfolioBuilder from '../components/PortfolioBuilder'
 
-const SPECIALISTS = [
-  { id: 'scout', title: 'Opportunity scout', detail: 'Scan and filter', icon: 'hot', method: 'Market screen' },
-  { id: 'technical', title: 'Technical analyst', detail: 'Daily and weekly trends', icon: 'analyze', method: 'Calculated' },
-  { id: 'news', title: 'News researcher', detail: 'Business, news and catalysts', icon: 'research', method: 'AI on demand' },
+/** Seven tools. Three of them moved to the primary screens and are links now (the route ?tool=scout|technical|news keeps
+ * working and points to the new place): the scout was the Hot Stocks screen (/opportunities), the technical and company
+ * lenses were the Stock Analysis screen (/analyze?lens=…). The company lens never ran AI: it shows reported data. */
+type Specialist = { id: string; title: string; detail: string; icon: string; method: string; moved?: 'opportunities' | 'technical' | 'news' }
+const SPECIALISTS: readonly Specialist[] = [
+  { id: 'scout', title: 'Opportunity scout', detail: 'Scan and filter', icon: 'hot', method: 'Moved to Opportunities & watch', moved: 'opportunities' },
+  { id: 'technical', title: 'Technical analyst', detail: 'Daily and weekly trends', icon: 'analyze', method: 'Moved to Stock Analysis', moved: 'technical' },
+  { id: 'news', title: 'Company research', detail: 'Business description, reported figures and filings', icon: 'research', method: 'Moved to Stock Analysis', moved: 'news' },
   { id: 'backtest', title: 'Strategy tester', detail: 'Test explicit trading rules', icon: 'analytics', method: 'Historical simulation' },
   { id: 'risk', title: 'Portfolio risk manager', detail: 'Exposure and a 20% stress test', icon: 'risk', method: 'Your saved portfolio' },
   { id: 'journal', title: 'Journal reviewer', detail: 'Learn from your last 20 trades', icon: 'journal', method: 'Your recorded trades' },
   { id: 'portfolio', title: 'Long-term portfolio builder', detail: 'Lesson model vs your holdings', icon: 'risk', method: 'Course rules' },
-] as const
+]
+
+/** Where a moved tool lives now. Keeps the symbol of a Research Desk link (?s=) for the analysis lenses. */
+export function movedHref(moved: NonNullable<Specialist['moved']>, symbol: string | null): string {
+  if (moved === 'opportunities') return '/opportunities?h=short&src=hot'
+  const q = new URLSearchParams()
+  const s = (symbol ?? '').trim().toUpperCase()
+  if (/^[A-Z0-9.\-]{1,12}$/.test(s)) q.set('s', s)
+  q.set('lens', moved)
+  return `/analyze?${q.toString()}`
+}
+
+function MovedTool({ tool, symbol }: { tool: Specialist; symbol: string | null }) {
+  const t = useT()
+  const toOpp = tool.moved === 'opportunities'
+  return <article className="card desk-moved">
+    <h2 className="card-title">{t(tool.title)}</h2>
+    <p>{t(toOpp
+      ? 'This tool was the Hot Stocks screen. Hot Stocks is now part of Opportunities & watch.'
+      : tool.moved === 'technical'
+        ? 'This tool was the technical view of Stock Analysis. It now opens there, on the technical section.'
+        : 'This tool showed the company section of Stock Analysis: description, reported figures and filings, without AI. It now opens there.')}</p>
+    <Link className="btn desk-moved-link" to={movedHref(tool.moved!, symbol)}>{t(toOpp ? 'Open Opportunities & watch' : 'Open Stock Analysis')}</Link>
+  </article>
+}
 
 function useDeskData() {
   const [params, setParams] = useSearchParams()
@@ -172,23 +198,25 @@ function JournalReview() {
 
 export default function Agents() {
   const t = useT(), [params, setParams] = useSearchParams()
-  const selected = SPECIALISTS.find(s => s.id === params.get('tool')) ?? SPECIALISTS[1]
+  const symbol = params.get('s')
+  const selected = SPECIALISTS.find(s => s.id === params.get('tool')) ?? SPECIALISTS.find(s => s.id === 'backtest')!
   return <div className="stack desk">
     <article className="card desk-intro">
       <div className="eyebrow">TRADEPILOT / RESEARCH DESK</div>
       <h2>{t('Seven specialists. One trading process.')}</h2>
       <p>{t('Find candidates, examine the evidence, test your rules and learn from your trades.')}</p>
-      <p className="subtle">{t('AI research runs only when requested. Market screens and calculations are identified separately; no brokerage orders are sent.')}</p>
+      <p className="subtle">{t('No AI runs on this page. Tests and reviews use provider price history and your own records; no brokerage orders are sent.')}</p>
       <div className="desk-specialists" aria-label={t('Choose a specialist')}>
-        {SPECIALISTS.map(s => <button type="button" key={s.id} className={`desk-specialist${s.id === selected.id ? ' selected' : ''}`} aria-pressed={s.id === selected.id} onClick={() => setParams(p => { p.set('tool', s.id); return p })}>
-          <span className="desk-specialist-top"><Icon name={s.icon} size={22} /><small>{t(s.method)}</small></span><b>{t(s.title)}</b><span>{t(s.detail)}</span>
-        </button>)}
+        {SPECIALISTS.map(s => {
+          const body = <><span className="desk-specialist-top"><Icon name={s.icon} size={22} /><small>{t(s.method)}{s.moved && <span className="desk-specialist-go" aria-hidden="true"> ›</span>}</small></span><b>{t(s.title)}</b><span>{t(s.detail)}</span></>
+          return s.moved
+            ? <Link key={s.id} className="desk-specialist desk-specialist-link" to={movedHref(s.moved, symbol)}>{body}</Link>
+            : <button type="button" key={s.id} className={`desk-specialist${s.id === selected.id ? ' selected' : ''}`} aria-pressed={s.id === selected.id} onClick={() => setParams(p => { p.set('tool', s.id); return p })}>{body}</button>
+        })}
       </div>
     </article>
     <section className="stack" aria-label={t(selected.title)} key={selected.id}>
-      {selected.id === 'scout' && <><p className="desk-context">{t('Candidates must pass your filters. Zero matches is a valid result; a passing screen is not a probability of profit.')}</p><HotStocks /></>}
-      {selected.id === 'technical' && <Analyze focus="technical" />}
-      {selected.id === 'news' && <><p className="desk-context">{t('Load a symbol, then request the AI review. Check retrieved sources and report dates before acting; AI confidence is not a measured success rate.')}</p><Analyze focus="news" /></>}
+      {selected.moved && <MovedTool tool={selected} symbol={symbol} />}
       {selected.id === 'backtest' && <StrategyTester />}
       {selected.id === 'risk' && <PortfolioRisk />}
       {selected.id === 'journal' && <JournalReview />}

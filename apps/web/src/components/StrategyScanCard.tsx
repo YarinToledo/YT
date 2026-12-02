@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useStore } from '../lib/store'
 import { useT } from '../lib/i18n'
@@ -6,10 +6,13 @@ import { planPosition } from '../lib/calc'
 import { canShowAccountData } from '../lib/loadState'
 import { money, qty } from '../lib/format'
 import { scanStrategies, STRATEGY_TAG, STRATEGY_TIMING, type StrategyHit, type StrategyId } from '../lib/strategyScan'
+import { checksStatus, emptyKind, freshness as freshnessOf, scanState, validLevels, type Freshness, type ScanStateInput } from '../lib/resultView'
 import type { Bar } from '../lib/indicators'
 import type { ScanRaw } from '../lib/market'
 import MiniChart from './MiniChart'
 import EntryGuide from './EntryGuide'
+import ResultCard, { ResultDataTime } from './opportunities/ResultCard'
+import EmptyStateScan from './opportunities/EmptyStateScan'
 import type { OpeningData } from '../lib/tws'
 
 const ORDER: StrategyId[] = ['scSwing', 'dayAfter', 'bollinger', 'gap', 'scm', 'scr']
@@ -22,8 +25,30 @@ const RULES: Record<StrategyId, string> = {
   scr: 'Same-day strategy on 5-minute charts: above the first 5-minute high after 2–5 stall candles, above the 9 average, stop at least 6¢, target 2–4R. Shown for review.',
 }
 
+export interface StrategyScanCardProps {
+  scan: ScanRaw | null
+  bars: Map<string, Bar[]>
+  onScan?(): void
+  busy?: boolean
+  tws?: Set<string>
+  opening?: OpeningData | null
+  /** Time that came with the data (worker send time / function fetch time), or null when unknown. Never the device clock. */
+  sentAt?: string | null
+  sentLabel?: 'sent' | 'fetched'
+  /** Freshness of the scan as a whole (newest bar date). */
+  freshness?: Freshness
+  /** Load state from the page; `matches` is filled here. When omitted: loaded, no error, not demo. */
+  state?: Omit<ScanStateInput, 'matches' | 'freshness'>
+  /** Shown in the "not run yet" empty state. */
+  notRunText?: string
+  /** Technical hint (CLI command and the like) for the "פרטים טכניים" disclosure of the not-run state. */
+  technical?: ReactNode
+  /** Embedded as a section of another screen: no card title or description. */
+  section?: boolean
+}
+
 /** Lesson strategy screens over the same scan data as the hot-stocks list. */
-export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws, opening }: { scan: ScanRaw | null; bars: Map<string, Bar[]>; onScan?(): void; busy?: boolean; tws?: Set<string>; opening?: OpeningData | null }) {
+export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws, opening, sentAt = null, sentLabel = 'sent', freshness, state, notRunText, technical, section = false }: StrategyScanCardProps) {
   const t = useT()
   const store = useStore()
   const { settings, usage } = store
@@ -36,74 +61,109 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
   const near = hits.filter(h => !h.pass && (only === 'ALL' || h.strategy === only)).length
   const count = (s: StrategyId) => hits.filter(h => h.strategy === s && h.pass).length
   const groups = ORDER.map(s => ({ s, items: shown.filter(h => h.strategy === s) })).filter(g => g.items.length)
+  const now = Date.now()
+  const fresh = freshness ?? freshnessOf(null, now)
+  const st = scanState({
+    demo: false, loaded: true, error: null, total: scan?.candidates.length ?? 0, withoutBars: scan ? scan.candidates.filter(c => !c.bars?.length).length : 0,
+    ...state, hasScan: state?.hasScan ?? scan != null, freshness: fresh, matches: hits.filter(h => h.pass).length,
+  })
+  const empty = emptyKind(st)
+  const missing = { n: scan ? scan.candidates.filter(c => !c.bars?.length).length : 0, m: scan?.candidates.length ?? 0 }
 
   const card = (h: StrategyHit) => {
-    const sized = h.levels && showAmounts ? planPosition({ direction: 'LONG', entry: h.levels.entry, stop: h.levels.stop, target: h.levels.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
+    const levels = validLevels(h.levels)
+    const sized = levels && showAmounts ? planPosition({ direction: 'LONG', entry: levels.entry, stop: levels.stop, target: levels.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
     const ago = h.daysSince == null ? null : h.daysSince === 0 ? t('Signal day: the last session') : h.daysSince === 1 ? t('Signal day: one session before the last') : t('Signal day: {n} sessions ago', { n: h.daysSince })
+    const lead = h.checks[0]
+    const noScenario = h.strategy === 'dayAfter'
+      ? t('Big day high {h}; last session {l}–{u}. Entry and stop come from the first 30-minute candle of the session, so they are set on the day.', { h: money(h.refs.bigHigh), l: money(h.refs.lastLow), u: money(h.refs.lastHigh) })
+      : h.strategy === 'bollinger'
+        ? t('Bands: lower {l} · middle {m} · upper {u}', { l: money(h.refs.lower), m: money(h.refs.mid), u: money(h.refs.upper) })
+        : STRATEGY_TIMING[h.strategy] === 'today' ? t('Same-day strategy: no levels are computed for the next session.') : null
     return (
-      <article key={h.strategy + h.symbol} className={`card strat-hit${h.pass ? '' : ' near'}`}>
-        <div className="card-head">
-          <div><Link className="ticker" to={`/analyze?s=${h.symbol}`}>{h.symbol}</Link>{tws?.has(h.symbol) && <span className="sweep-best">TWS</span>}{h.name && <span className="company">{h.name}</span>}</div>
-          <span className={`top10-chip ${h.pass ? 'ok' : 'muted'}`}>{h.pass ? t('Meets all conditions') : t('Near miss')}</span>
-        </div>
-        <div className="subtle">{h.date} · {t('Close')} {money(h.price)}{ago && <> · {ago}</>}</div>
-        <ul className="check-list">{h.checks.map(c => <li key={c.key} className={c.pass ? 'positive' : 'negative'}>{c.pass ? '✓' : '✗'} {t(c.key, c.vars)} <span className="subtle" dir="ltr">{c.value}</span></li>)}</ul>
-        {bars.has(h.symbol) && <MiniChart bars={bars.get(h.symbol)!} plan={h.levels} />}
-        {h.levels ? (
-          <div className="perf-row" style={{ marginTop: 10, marginBottom: 8 }}>
-            <div><span>{t('Entry (buy-stop)')}</span><b>{money(h.levels.entry)}</b></div>
-            <div><span>{t('Stop loss')}</span><b className="negative">{money(h.levels.stop)}</b></div>
-            <div><span>{t('Target')} ({h.levels.rr}R)</span><b className="positive">{money(h.levels.target)}</b></div>
-            {sized && 'quantity' in sized && sized.ok && <div><span>{t('Size at {p}% risk', { p: settings.risk_per_trade_pct })}</span><b>{qty(sized.quantity)}</b></div>}
-            {!showAmounts && <p className="subtle">{t('No amounts are shown until the account data loads.')}</p>}
-          </div>
-        ) : h.strategy === 'dayAfter' ? (
-          <p className="hint">{t('Big day high {h}; last session {l}–{u}. Entry and stop come from the first 30-minute candle of the session, so they are set on the day.', { h: money(h.refs.bigHigh), l: money(h.refs.lastLow), u: money(h.refs.lastHigh) })}</p>
-        ) : h.strategy === 'bollinger' ? (
-          <p className="hint">{t('Bands: lower {l} · middle {m} · upper {u}', { l: money(h.refs.lower), m: money(h.refs.mid), u: money(h.refs.upper) })}</p>
-        ) : null}
-        <div className="btn-row">
-          {h.levels && h.pass && <Link className="btn sm" style={{ textDecoration: 'none' }} to={`/?symbol=${h.symbol}&entry=${h.levels.entry}&stop=${h.levels.stop}&target=${h.levels.target}&setup=${encodeURIComponent(STRATEGY_TAG[h.strategy])}`}>{t('Send to trade planner')}</Link>}
-          {!h.levels && STRATEGY_TIMING[h.strategy] === 'next' && <Link className="btn sm secondary" style={{ textDecoration: 'none' }} to={`/?symbol=${h.symbol}&setup=${encodeURIComponent(STRATEGY_TAG[h.strategy])}`}>{t('Plan with tag')}</Link>}
-        </div>
-        <EntryGuide hit={h} opening={opening?.candles.has(h.symbol) ? { day: opening.day, candles: opening.candles.get(h.symbol)! } : null} />
-      </article>
+      <ResultCard
+        key={h.strategy + h.symbol}
+        symbol={h.symbol}
+        name={h.name}
+        dim={!h.pass}
+        tags={<>
+          {tws?.has(h.symbol) && <span className="res-tag" title={t('Listed by the TWS scanners')}>TWS</span>}
+        </>}
+        status={checksStatus(h.checks)}
+        reason={<>{lead ? t(lead.key, lead.vars) : t(STRATEGY_TAG[h.strategy])}{ago && <> · {ago}</>}</>}
+        freshness={freshnessOf(h.date, now)}
+        sentAt={sentAt}
+        sentLabel={sentLabel}
+        scenario={levels}
+        rr={levels ? h.levels!.rr : null}
+        noScenario={noScenario}
+        actions={<>
+          {levels && h.pass && <Link className="btn sm" to={`/?symbol=${h.symbol}&entry=${levels.entry}&stop=${levels.stop}&target=${levels.target}&setup=${encodeURIComponent(STRATEGY_TAG[h.strategy])}`}>{t('Send to trade planner')}</Link>}
+          {!h.levels && STRATEGY_TIMING[h.strategy] === 'next' && <Link className="btn sm secondary" to={`/?symbol=${h.symbol}&setup=${encodeURIComponent(STRATEGY_TAG[h.strategy])}`}>{t('Plan with tag')}</Link>}
+        </>}
+        details={<>
+          <p className="subtle"><bdi dir="ltr">{h.date}</bdi> · {t('Close')} {money(h.price)}</p>
+          <ul className="check-list">{h.checks.map(c => <li key={c.key} className={c.pass ? 'positive' : 'negative'}><span aria-hidden="true">{c.pass ? '✓' : '✗'}</span> <span className="res-sr">{t(c.pass ? 'Met:' : 'Not met:')}</span> {t(c.key, c.vars)} <span className="subtle" dir="ltr">{c.value}</span></li>)}</ul>
+          {bars.has(h.symbol) && <MiniChart bars={bars.get(h.symbol)!} plan={levels ? h.levels : null} />}
+          {levels && (showAmounts
+            ? sized && 'quantity' in sized && sized.ok && <p>{t('Size at {p}% risk', { p: settings.risk_per_trade_pct })}: <b><bdi>{qty(sized.quantity)}</bdi></b></p>
+            : <p className="subtle">{t('No amounts are shown until the account data loads.')}</p>)}
+          <EntryGuide hit={h} opening={opening?.candles.has(h.symbol) ? { day: opening.day, candles: opening.candles.get(h.symbol)! } : null} />
+        </>}
+      />
     )
   }
 
+  const run = onScan && <button className="btn" disabled={busy} onClick={onScan}>{busy ? t('Scanning…') : t('Run scan')}</button>
+
   return (
-    <article className="card strat-scan">
+    <article className={`card strat-scan${section ? ' res-section' : ''}`}>
       <div className="card-head">
-        <div>
-          <div className="card-title">{t('Strategy scanner (course lessons)')}</div>
-          <div className="subtle">{t('Checks every stock from the last scan against each lesson’s daily-chart conditions. Run the scan after the US close.')}</div>
-        </div>
+        {!section && (
+          <div>
+            <div className="card-title">{t('Strategy scanner (course lessons)')}</div>
+            <div className="subtle">{t('Checks every stock from the last scan against each lesson’s daily-chart conditions. Run the scan after the US close.')}</div>
+          </div>
+        )}
         <div className="btn-row">
           <label className="target-select">{t('SC Swing target')}
             <select value={targetR} onChange={e => setTargetR(Number(e.target.value))}>{[2, 3, 4, 5].map(x => <option key={x} value={x}>{x}R</option>)}</select>
           </label>
-          {onScan && <button className="btn" disabled={busy} onClick={onScan}>{busy ? t('Scanning…') : t('Run scan')}</button>}
+          {run}
         </div>
       </div>
-      {scan && <div className="subtle" style={{ marginBottom: 10 }}>{t('Last scan {d} · {n} stocks checked', { d: new Date(scan.fetchedAt).toLocaleString(), n: bars.size })}</div>}
-      {!scan ? <div className="empty">{t('Press Run scan to check the strategies.')}</div> : <>
-        <div className="sweep-filters" style={{ padding: 0 }}>
-          <div className="tabs" role="tablist">
-            <button role="tab" aria-selected={only === 'ALL'} className={only === 'ALL' ? 'active' : ''} onClick={() => setOnly('ALL')}>{t('All')} · {hits.filter(h => h.pass).length}</button>
-            {ORDER.map(s => <button key={s} role="tab" aria-selected={only === s} className={only === s ? 'active' : ''} onClick={() => setOnly(s)}>{t(STRATEGY_TAG[s])} · {count(s)}</button>)}
+      {st.kind === 'loading' ? <p className="subtle" role="status">{t('Loading…')}</p>
+        : st.kind === 'demo' ? <p className="subtle">{t('Not available in demo mode.')}</p>
+        : st.kind === 'failed' ? <div className="risk-note danger" role="alert">{t('The scan could not be loaded. This is not the same as zero matches.')} {st.message && <span className="subtle">{st.message}</span>}</div>
+        : st.kind === 'not-run' ? <EmptyStateScan kind="not-run" freshness={fresh} notRunText={notRunText ?? t('Press Run scan to check the strategies.')} technical={technical} />
+        : <>
+          <div className="res-scan-meta">
+            <span>{t('{n} stocks checked', { n: bars.size })}</span>
+            <ResultDataTime f={fresh} sentAt={sentAt} sentLabel={sentLabel} />
           </div>
-          <label className="check"><input type="checkbox" checked={showNear} onChange={e => setShowNear(e.target.checked)} /> {t('Show near misses ({n})', { n: near })}</label>
-        </div>
-        {groups.length === 0 ? <div className="empty" style={{ marginTop: 14 }}>{t('No stock in this scan meets the conditions. Zero matches is a normal result.')}</div> : groups.map(g => (
-          <section key={g.s} className="strat-group">
-            <h3>{t(STRATEGY_TAG[g.s])} <small className="subtle">{t(STRATEGY_TIMING[g.s] === 'next' ? 'For the next session' : 'Today’s movers · same-day strategy')}</small></h3>
-            <p className="hint">{t(RULES[g.s])}</p>
-            <div className="strat-grid">{g.items.map(card)}</div>
-          </section>
-        ))}
-        <p className="hint">{t('Which stocks are checked depends on the data source: the TWS scanners only list stocks that moved or traded heavily, so a quiet stock is not covered.')}</p>
-        <p className="subtle top10-note">{t('A stock that meets a lesson’s conditions is not a recommendation or a probability of profit. Check the news, the chart and the intraday trigger yourself; the app sends no orders.')}</p>
-      </>}
+          {st.kind === 'ready' && st.issue && st.matches > 0 && <EmptyStateScan kind={st.issue} freshness={fresh} missing={missing} />}
+          <div className="sweep-filters res-filters" style={{ padding: 0 }}>
+            <div className="tabs" role="tablist">
+              <button role="tab" aria-selected={only === 'ALL'} className={only === 'ALL' ? 'active' : ''} onClick={() => setOnly('ALL')}>{t('All')} · {hits.filter(h => h.pass).length}</button>
+              {ORDER.map(s => <button key={s} role="tab" aria-selected={only === s} className={only === s ? 'active' : ''} onClick={() => setOnly(s)}>{t(STRATEGY_TAG[s])} · {count(s)}</button>)}
+            </div>
+            <label className="check"><input type="checkbox" checked={showNear} onChange={e => setShowNear(e.target.checked)} /> {t('Show near misses ({n})', { n: near })}</label>
+          </div>
+          {empty && <EmptyStateScan kind={empty} freshness={fresh} missing={missing} action={empty === 'stale' ? run : undefined} />}
+          {!empty && groups.length === 0 && <div className="empty" style={{ marginTop: 14 }}>{t('No stock meets this strategy’s conditions in this scan. Zero matches is a normal result.')}</div>}
+          {groups.map(g => (
+              <section key={g.s} className="strat-group">
+                <h3>{t(STRATEGY_TAG[g.s])} <small className="subtle">{t(STRATEGY_TIMING[g.s] === 'next' ? 'For the next session' : 'Today’s movers · same-day strategy')}</small></h3>
+                <details className="res-rules">
+                  <summary>{t('Strategy rules and lesson figures')}</summary>
+                  <p className="hint">{t(RULES[g.s])}</p>
+                </details>
+                <div className="res-list">{g.items.map(card)}</div>
+              </section>
+            ))}
+          <p className="hint">{t('Which stocks are checked depends on the data source: the TWS scanners only list stocks that moved or traded heavily, so a quiet stock is not covered.')}</p>
+          <p className="subtle top10-note">{t('A stock that meets a lesson’s conditions is not a recommendation or a probability of profit. Check the news, the chart and the intraday trigger yourself; the app sends no orders.')}</p>
+        </>}
     </article>
   )
 }

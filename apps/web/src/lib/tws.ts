@@ -58,9 +58,12 @@ export async function loadDailyScan(): Promise<DailyScan | null> {
   if (isDemo || !supabase) return null
   const latest = await supabase.from('market_signals').select('trading_day').eq('kind', 'daily_scan').order('trading_day', { ascending: false }).limit(1)
   const day = (latest.data?.[0] as { trading_day?: string } | undefined)?.trading_day
-  if (latest.error || !day) return null
+  // A failed query is not "no scan": throw so the screen shows the failure instead of "not run yet".
+  if (latest.error) throw new Error(latest.error.message)
+  if (!day) return null
   const { data, error } = await supabase.from('market_signals').select('symbol, payload, created_at').eq('kind', 'daily_scan').eq('trading_day', day).limit(200)
-  if (error || !data) return null
+  if (error) throw new Error(error.message)
+  if (!data) return null
   return toDailyScan(day, data as { symbol: string | null; payload: Record<string, unknown>; created_at: string }[])
 }
 

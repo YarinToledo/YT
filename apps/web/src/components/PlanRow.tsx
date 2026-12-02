@@ -7,6 +7,7 @@ import { addSessions, israelTime } from '../lib/marketClock'
 import { sizePlan, type PlanSize, type RiskBudget } from '../lib/planSizing'
 import { PLAN_STRATEGIES, r2, sideSign, type DayPlanRow, type Plan, type PlanCheck, type PlanNote, type PlanSettings, type PlanStatus, type PlanStrategy } from '../lib/planTypes'
 import { qty } from '../lib/format'
+import { hasOpenManualCheck, QUALITY_KEYS, QUALITY_MANUAL_KEY } from '../lib/resultView'
 import MiniChart from './MiniChart'
 import NewsCheck, { useNewsChecked } from './NewsCheck'
 
@@ -309,7 +310,7 @@ export default function PlanRow({ row, plan: p, day, demo, name, budget, equity,
         <span className="plan-row-tags">
           <span className={`plan-strat ${p.side}`}>{t(strategyName(p.strategy))} <span aria-hidden="true">{long ? '▲' : '▼'}</span><span className="plan-sr">{t(long ? 'Long' : 'Short')}</span></span>
           <span className={`plan-status ${p.status}`}>{t(statusKey)}</span>
-          {p.quality && <span className={`top10-chip ${p.quality === 'A' ? 'ok' : 'muted'}`}>{t('Grade {q}', { q: p.quality })}</span>}
+          {p.quality && <span className={`top10-chip ${p.quality === 'A' ? 'ok' : 'muted'}`}><span aria-hidden="true">{p.quality === 'A' ? '✓' : '○'}</span> {t(QUALITY_KEYS[p.quality])}{hasOpenManualCheck(p.checks) && <> · {t(QUALITY_MANUAL_KEY)}</>}</span>}
           {row.halted && <span className="top10-chip warn">{t('Possible halt')}</span>}
         </span>
         <span className="plan-chev" aria-hidden="true">{open ? '▴' : '▾'}</span>

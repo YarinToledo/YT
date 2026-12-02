@@ -11,7 +11,7 @@ import { SHELL_HE } from './shell-he'
 
 const src = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')
 const noComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
-const hasHe = (k: string) => translate('he', k) !== k || /^[A-Z]{2,5}$/.test(k) // TWS stays TWS
+const hasHe = (k: string) => translate('he', k) !== k || /^[A-Z]{2,5}$/.test(k) || k === 'Top 10' // TWS and Top 10 stay in English
 
 /** Literal keys: t('…') and the label/short/title/desc/title fields of the page tables. */
 function keys(rel: string): string[] {
