@@ -42,12 +42,32 @@ describe('SC Swing', () => {
     expect(p.quality).toBe('A')
     expect(p.key).toBe('2026-12-01:scSwing:SCS:long:1')
     expect(p.lastEntryDay).toBe('2026-12-03')
-    expect(p.checks.every(c => /@\d\d:\d\d/.test(c.cite))).toBe(true)
+    expect(p.checks.every(c => /@(\d:)?\d\d:\d\d/.test(c.cite))).toBe(true)
   })
 
   it('unknown contract type is not computable (grade B); an ETF is a near miss', () => {
     expect(scSwingPlan({ symbol: 'SCS', daily: daily(), day, settings: S })!.quality).toBe('B')
     expect(scSwingPlan({ symbol: 'SCS', daily: daily(), day, settings: S, stockType: 'ETF' })!.status).toBe('near')
+  })
+
+  it('a stop more than 25% under the entry fails a preferred assumption check: grade B, the plan stays (APUS)', () => {
+    const base = series(30, addSessions('2026-11-30', -2), flat(2, 200_000))
+    const wide = [...base, { date: '2026-11-27', open: 2.2, high: 10, low: 2.1, close: 4.5, volume: 5_000_000 },
+      { date: '2026-11-30', open: 4.2, high: 4.58, low: 2.95, close: 3.6, volume: 1_500_000 }]
+    const p = scSwingPlan({ symbol: 'APUS', daily: wide, day, settings: S, stockType: 'COMMON' })!
+    expect([p.order.entry, p.stop]).toEqual([4.59, 2.94])
+    const c = p.checks.find(x => x.key === 'Stop within {v} of the entry (≤{max}%)')!
+    expect(c).toMatchObject({ pass: false, level: 'preferred', assumption: true, value: '35.9%', cite: 'lesson3@0:28:08-0:29:02' })
+    expect(c.vars).toEqual({ v: '35.9%', max: 25 })
+    expect(p.status).toBe('waiting')
+    expect(p.quality).toBe('B')
+    // a looser setting lets it pass
+    expect(scSwingPlan({ symbol: 'APUS', daily: wide, day, settings: { ...S, scSwingMaxStopPct: 0.4 }, stockType: 'COMMON' })!.quality).toBe('A')
+  })
+
+  it('a normal inside bar passes the stop-distance check', () => {
+    const p = scSwingPlan({ symbol: 'SCS', daily: daily(), day, settings: S, stockType: 'COMMON' })!
+    expect(p.checks.find(x => x.key === 'Stop within {v} of the entry (≤{max}%)')).toMatchObject({ pass: true, value: '10.1%' })
   })
 
   it('the stop trails to each session low; an unfilled order expires after 3 sessions', () => {

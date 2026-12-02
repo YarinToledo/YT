@@ -153,6 +153,9 @@ DAILY_SYMBOLS_FILE = os.path.join(HERE, ".daily_symbols.json")
 CONTEXT_FILE = os.path.join(HERE, ".daily_context.json")
 # The day-plan preopen reply: next-session symbols to watch and the symbols to keep in the scan.
 NEXT_FILE = os.path.join(HERE, ".next_symbols.json")
+# The once-a-day jobs that finished today, so a restart does not run them again (duplicate requests and messages).
+DONE_FILE = os.path.join(HERE, ".done_jobs.json")
+ONCE_A_DAY = ("orb", "opening", "gap", "daily", "final", "lt_prices")
 MOVER_DAYS = 5
 
 # Day plan (DAY_PLAN=1)
@@ -504,6 +507,60 @@ def load_keep(today: date) -> list[str]:
     except ValueError:
         return []
     return [s for s in d.get("keep", []) if isinstance(s, str) and SYMBOL.match(s)] if fresh else []
+
+
+def _read_done(today: date, path: str | None = None) -> dict:
+    """The done-jobs file for `today` ({} for another day, a missing file or a corrupt one)."""
+    path = path or DONE_FILE
+    try:
+        with open(path) as f:
+            d = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        log.warning("ignoring the done-jobs file %s: %s", os.path.basename(path), e)
+        return {}
+    if not isinstance(d, dict) or not isinstance(d.get("jobs"), list):
+        log.warning("ignoring the done-jobs file %s: unexpected content", os.path.basename(path))
+        return {}
+    return d if d.get("day") == today.isoformat() else {}
+
+
+def load_done(today: date, path: str | None = None) -> set[str]:
+    """The once-a-day jobs already finished on `today` (empty for another day, a missing file or a corrupt one)."""
+    return {j for j in _read_done(today, path).get("jobs", []) if j in ONCE_A_DAY}
+
+
+def save_done(today: date, done: Iterable[str], path: str | None = None, orb_rows: list[dict] | None = None) -> bool:
+    """Write today's finished once-a-day jobs (tmp file + rename, so a crash never leaves half a file), with the ORB
+    signals, which run_hot keeps following for the rest of the day."""
+    try:
+        _write_json(path or DONE_FILE, {"day": today.isoformat(), "jobs": sorted(j for j in done if j in ONCE_A_DAY),
+                                        "orb_rows": list(orb_rows or []), "at": wall_et().isoformat()})
+        return True
+    except OSError as e:
+        log.warning("could not save the done jobs: %s", e)
+        return False
+
+
+def restore_done(d: Day, path: str | None = None, now: datetime | None = None) -> None:
+    """On start (and at midnight ET): the jobs that already finished today stay done. 'orb' stays done only with its
+    signals (else ORB runs again while its window is open). 'gap' builds its candidates, previous closes and focus in
+    memory only, so inside its window (`now`, naive ET) it runs again; after the window nothing would use them."""
+    state = _read_done(d.day, path)
+    got = {j for j in state.get("jobs", []) if j in ONCE_A_DAY}
+    if "orb" in got:
+        rows = [r for r in state.get("orb_rows") or [] if isinstance(r, dict) and isinstance(r.get("payload"), dict)
+                and isinstance(r.get("symbol"), str)]
+        if rows:
+            d.orb_rows = rows
+        else:
+            got.discard("orb")
+    if "gap" in got and d.times is not None and now is not None and now < d.times.gap[1]:
+        got.discard("gap")
+    if got:
+        d.done.update(got)
+        log.info("%s: already done today (before the restart): %s", d.day.isoformat(), ", ".join(sorted(got)))
 
 
 def plan_symbols(today: date) -> list[tuple[str, int]]:
@@ -1511,13 +1568,18 @@ async def main() -> None:
     jobs = Jobs()
     backoff = Backoff()
     d: Day | None = None
+    saved_done: set[str] = set()
     last_beat = datetime.min
 
     while True:
         now = now_et()
         if d is None or d.day != now.date():
             d = new_day(now.date(), cal, now)
+            restore_done(d, now=now)
+            saved_done = set(d.done)
             CURRENT["day"] = d
+        if d.done != saved_done and save_done(d.day, d.done, orb_rows=d.orb_rows):  # jobs finish in tasks: persist once a loop
+            saved_done = set(d.done)
         connected = await ensure_connected(ib, backoff)
 
         if now - last_beat >= timedelta(minutes=15):

@@ -256,6 +256,7 @@ export const TODAYPLAN_HE: Record<string, string> = {
   'Close within 3% of the band, or beyond it': 'סגירה בטווח 3% מהרצועה או מעבר לה',
   'Recent listing: {n} sessions of history': 'הנפקה חדשה: {n} ימי מסחר של היסטוריה',
   'Stop within 25% of the entry': 'סטופ בטווח 25% מהכניסה',
+  'Stop within {v} of the entry (≤{max}%)': 'סטופ במרחק {v} מהכניסה (עד {max}%)',
   'Not a clinical-stage biotech (check by hand)': 'לא חברת ביוטק בשלב קליני (בדיקה ידנית)',
   'Gap of at least {pct} at the open': 'גאפ של {pct} לפחות בפתיחה',
   'First 5 minutes at least 2× the volume of the previous sessions’ first 5 minutes': 'מחזור 5 הדקות הראשונות לפחות פי 2 מ-5 הדקות הראשונות של ימי המסחר הקודמים',

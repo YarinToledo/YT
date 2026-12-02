@@ -43,6 +43,7 @@ export const DEFAULT_PLAN_SETTINGS: Readonly<PlanSettings> = Object.freeze({
   minRR: PLAN_MIN_TARGET_R,                // the plan's own minimum (lesson3 §4.11), not the app's min_reward_risk (3)
   statusAlerts: false,
   muteFastWhenDelayed: true,
+  scSwingMaxStopPct: 0.25,                 // A: mirrors the 25% IPO-swing limit (lesson3@0:28:08-0:29:02)
 } as PlanSettings)
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
@@ -51,7 +52,7 @@ const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object'
 
 /** `prefs.plan` → settings. Anything malformed falls back to the default. Clamps: minRR ≥ 1.5 and every R target ≥ minRR
  * (risk-full@15:03-15:24); bollK 2–3 (≥ 2, bollinger@14:44-14:52; 3 cap A); boll2Pct 1–3% (@22:11-22:29);
- * stpLmtPct 0.5–5% (A); commission $0–50 (A); R targets ≤ 10 (A). */
+ * stpLmtPct 0.5–5% (A); commission $0–50 (A); R targets ≤ 10 (A); scSwingMaxStopPct 5–50% (A). */
 export function parsePlanSettings(v: unknown): PlanSettings {
   const p = obj(v), d = DEFAULT_PLAN_SETTINGS
   const minRR = numIn(p.minRR, PLAN_MIN_TARGET_R, 10, d.minRR)
@@ -73,6 +74,7 @@ export function parsePlanSettings(v: unknown): PlanSettings {
     minRR,
     statusAlerts: typeof p.statusAlerts === 'boolean' ? p.statusAlerts : d.statusAlerts,
     muteFastWhenDelayed: typeof p.muteFastWhenDelayed === 'boolean' ? p.muteFastWhenDelayed : d.muteFastWhenDelayed,
+    scSwingMaxStopPct: numIn(p.scSwingMaxStopPct, 0.05, 0.5, d.scSwingMaxStopPct ?? 0.25),
   }
 }
 

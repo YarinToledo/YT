@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import { useStore } from '../lib/store'
 import { useT } from '../lib/i18n'
 import { isDemo, resetDemo, supabase } from '../lib/data'
 import { tradePnl } from '../lib/calc'
 import type { Trade } from '../lib/types'
 import { SettingsFields } from './Risk'
+import { downloadFullBackup, type BackupClient } from '../lib/backup'
 
 export function downloadTradesCsv(trades: Trade[]) {
   const cols = ['symbol', 'company', 'direction', 'status', 'entry_price', 'stop_loss', 'take_profit', 'quantity', 'exit_price', 'best_price', 'eod_price', 'fees', 'pnl', 'opened_at', 'closed_at', 'setup', 'notes', 'created_at'] as const
@@ -25,6 +27,17 @@ export function downloadTradesCsv(trades: Trade[]) {
 export default function Settings({ email }: { email: string | null }) {
   const { settings, trades, saveSettings } = useStore()
   const t = useT()
+  const [backup, setBackup] = useState<'idle' | 'busy' | 'error'>('idle')
+  const runBackup = async () => {
+    if (!supabase || backup === 'busy') return
+    setBackup('busy')
+    try {
+      await downloadFullBackup(supabase as unknown as BackupClient)
+      setBackup('idle')
+    } catch {
+      setBackup('error')
+    }
+  }
   return (
     <section className="grid two-col">
       <div className="stack">
@@ -40,8 +53,11 @@ export default function Settings({ email }: { email: string | null }) {
           <div className="card-head"><div className="card-title">{t('Data')}</div></div>
           <div className="btn-row">
             <button className="btn secondary" onClick={() => downloadTradesCsv(trades)}>{t('Export trades (CSV)')}</button>
+            {!isDemo && <button className="btn secondary" disabled={backup === 'busy'} onClick={runBackup}>{t(backup === 'busy' ? 'Preparing backup…' : 'Download full backup (JSON)')}</button>}
             {isDemo && <button className="btn danger" onClick={() => { if (confirm(t('Erase all demo data in this browser and restore the sample trades?'))) { resetDemo(); location.reload() } }}>{t('Reset demo data')}</button>}
           </div>
+          {!isDemo && <div className="subtle" style={{ marginTop: 10 }}>{t('The full backup holds every table of your account: trades, deposits, settings, research and long-term inputs.')}</div>}
+          {backup === 'error' && <div className="risk-note">{t('The backup failed. Check the connection and try again.')}</div>}
         </article>
       </div>
       <article className="card">

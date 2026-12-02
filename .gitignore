@@ -6,3 +6,4 @@ dist
 .claude/
 *.tsbuildinfo
 supabase/.temp/
+scripts/backup/.env

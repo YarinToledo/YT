@@ -7,3 +7,7 @@ worker.log
 .daily_context.json
 .next_symbols.json
 *.tmp
+.done_jobs.json
+.worker.pid
+launchd.out.log
+launchd.err.log

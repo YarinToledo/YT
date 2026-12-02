@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { etInstant } from './marketClock'
 import {
-  alertMessages, diffEvents, eodMessages, esc, FOOTER, MAX_UPDATES, MESSAGE_MAX, preopenMessages, type MessageContext, type SentAlert,
+  alertMessages, diffEvents, eodMessages, esc, FOOTER, MAX_UPDATES, MESSAGE_MAX, pctOfEntry, preopenMessages, type MessageContext, type SentAlert,
 } from './planAlerts'
 import { DEFAULT_PLAN_SETTINGS } from './planRisk'
 import { makePlan, type DayPlanRow, type Plan } from './planTypes'
@@ -109,7 +109,7 @@ describe('messages', () => {
     expect(pct).not.toContain('מניות לסיכון')
     expect(pct).toContain('1R = 0.52 למניה')
     expect(pct).toContain('יחידת סיכון ב-$')
-    expect(pct).toContain('קנייה STP 13.51 · סטופ 12.99 · יעד 2R 14.55')
+    expect(pct).toContain('קנייה STP 13.51 · סטופ 12.99 (−3.8%) · יעד 2R 14.55 (+7.7%)')
     expect(pct).toContain('אם לא נגעו לא בסטופ ולא ביעד: הכלל מוכר במחיר שוק עד 15:55 ניו יורק / 22:55 ישראל')
   })
 
@@ -131,11 +131,23 @@ describe('messages', () => {
     const sc = makePlan({ symbol: 'SCSW', strategy: 'scSwing', side: 'long', entryDay: next, lastEntryDay: null, order: { type: 'STP LMT', entry: 3.38, limit: 3.45, tif: 'GTC' }, stop: 3.04, target: 4.4, targetR: 3, risk: 0.34, quality: 'A' })
     const da = makePlan({ symbol: 'DAFT', strategy: 'dayAfter', side: 'long', entryDay: next, status: 'forming', order: { type: 'STP', entry: 0, limit: null, tif: 'DAY' }, stop: null, target: null, risk: 0 })
     const [m] = preopenMessages([{ ...row([sc]), day: next }, { ...row([da]), day: next }], { scanDay: DAY, nextDay: next, ctx: R })
-    expect(m).toContain('קנייה STP LMT 3.38, לימיט 3.45, GTC · סטופ 3.04 · יעד 3R 4.40')
+    expect(m).toContain('קנייה STP LMT 3.38, לימיט 3.45, GTC · סטופ 3.04 (−10.1%) · יעד 3R 4.40 (+30.2%)')
     expect(m).toContain('למעקב בפתיחה')
     expect(m).toContain('10:00 ניו יורק / 17:00 ישראל')
     expect(m).toContain(FOOTER)
     expect(preopenMessages([], { scanDay: DAY, nextDay: next, ctx: R })[0]).toContain('אפס הוא תוצאה רגילה')
+  })
+
+  it('shows the stop and target distance as percentages of the entry (APUS-like wide inside bar)', () => {
+    const next = '2026-12-03'
+    const ap = makePlan({ symbol: 'APUS', strategy: 'scSwing', side: 'long', entryDay: next, lastEntryDay: null, order: { type: 'STP LMT', entry: 4.59, limit: 4.68, tif: 'GTC' }, stop: 2.94, target: 9.54, targetR: 3, risk: 1.65, quality: 'B' })
+    const [m] = preopenMessages([{ ...row([ap]), day: next }], { scanDay: DAY, nextDay: next, ctx: R })
+    expect(m).toContain('סטופ 2.94 (−35.9%) · יעד 3R 9.54 (+107.8%)')
+    const [a] = alertMessages([{ key: ap.key, event: 'setup', kind: 'setup', symbol: 'APUS', late: false, plan: ap, row: row([ap]) }], next, R)
+    expect(a).toContain('סטופ 2.94 (−35.9%) · יעד 3R 9.54 (+107.8%)')
+    expect(pctOfEntry(13, 10)).toBe(' (+30.0%)')
+    expect(pctOfEntry(null, 10)).toBe('')
+    expect(pctOfEntry(9, 0)).toBe('')
   })
 
   it('the end-of-day summary says it is not your fills', () => {

@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest'
+import {
+  authorize, classify, decide, DISCONNECT_CONFIRM_MIN, durationHe, INITIAL_STATE, israelStamp, parseBeat, parseState, silenceWindow,
+  SILENT_CLOSED_MIN, SILENT_SESSION_MIN, SILENT_WEEKDAY_MIN, type Beat, type WatchState,
+} from './logic.ts'
+
+// 2026-12-02 is a Wednesday session; Israel is UTC+2, New York UTC-5 (09:30 ET = 14:30 UTC = 16:30 Israel).
+const at = (iso: string) => Date.parse(iso)
+const beat = (iso: string, connected: boolean | null = true): Beat => ({ at: iso, connected })
+const SECRET = 'x'.repeat(30)
+
+describe('authorize', () => {
+  it('accepts only the exact cron secret', () => {
+    expect(authorize(SECRET, SECRET)).toEqual({ ok: true })
+    expect(authorize('y'.repeat(30), SECRET)).toMatchObject({ ok: false, status: 401 })
+    expect(authorize(null, SECRET)).toMatchObject({ ok: false, status: 401 })
+    expect(authorize(SECRET.slice(1), SECRET)).toMatchObject({ ok: false, status: 401 })
+  })
+  it('fails closed when the secret is missing or short, without echoing it', () => {
+    const r = authorize('short', 'short')
+    expect(r).toMatchObject({ ok: false, status: 500 })
+    expect(JSON.stringify(r)).not.toContain('"short"')
+    expect(authorize(SECRET, undefined)).toMatchObject({ ok: false, status: 500 })
+  })
+})
+
+describe('parseBeat / parseState', () => {
+  it('reads the worker heartbeat shape', () => {
+    expect(parseBeat({ v: 2, connected: false, at: '2026-12-02T09:00:00-05:00' }, '2026-12-02T14:00:01Z')).toEqual({ at: '2026-12-02T14:00:01Z', connected: false })
+    expect(parseBeat({ connected: true, at: '2026-12-02T09:00:00-05:00' }, null)).toEqual({ at: '2026-12-02T09:00:00-05:00', connected: true })
+    expect(parseBeat({ v: 2 }, 'nope')).toBeNull()
+    expect(parseBeat(null, '2026-12-02T14:00:00Z')).toBeNull()
+    expect(parseBeat([], '2026-12-02T14:00:00Z')).toBeNull()
+  })
+  it('falls back to the initial state', () => {
+    expect(parseState(null)).toEqual(INITIAL_STATE)
+    expect(parseState({ status: 'weird' }).status).toBe('ok')
+    expect(parseState({ status: 'silent', since: '2026-12-02T05:14:00Z', last_sent: null, last_beat_at: '2026-12-02T05:14:00Z' }))
+      .toEqual({ status: 'silent', since: '2026-12-02T05:14:00Z', lastSent: null, lastBeatAt: '2026-12-02T05:14:00Z' })
+  })
+})
+
+describe('silenceWindow', () => {
+  it('uses 20 min from 30 min before the open to the close', () => {
+    expect(silenceWindow(at('2026-12-02T14:00:00Z'))).toEqual({ kind: 'session', limitMin: SILENT_SESSION_MIN })   // 09:00 ET
+    expect(silenceWindow(at('2026-12-02T20:59:00Z'))).toEqual({ kind: 'session', limitMin: SILENT_SESSION_MIN })   // 15:59 ET
+  })
+  it('uses 3 h on other weekday hours', () => {
+    expect(silenceWindow(at('2026-12-02T13:59:00Z')).kind).toBe('weekday')   // 08:59 ET
+    expect(silenceWindow(at('2026-12-02T21:00:00Z'))).toEqual({ kind: 'weekday', limitMin: SILENT_WEEKDAY_MIN })   // 16:00 ET
+  })
+  it('ends the window at an early close', () => {
+    expect(silenceWindow(at('2026-11-27T18:30:00Z')).kind).toBe('weekday')   // day after Thanksgiving, 13:30 ET
+  })
+  it('uses 24 h on weekends and holidays', () => {
+    expect(silenceWindow(at('2026-12-05T16:00:00Z'))).toEqual({ kind: 'closed', limitMin: SILENT_CLOSED_MIN })   // Saturday
+    expect(silenceWindow(at('2026-12-25T16:00:00Z')).kind).toBe('closed')   // Christmas
+  })
+})
+
+describe('classify', () => {
+  const now = at('2026-12-02T16:00:00Z')   // 11:00 ET, session
+  it('is ok with a fresh connected beat', () => {
+    expect(classify(beat('2026-12-02T15:50:00Z'), INITIAL_STATE, now)).toMatchObject({ status: 'ok', ageMin: 10 })
+  })
+  it('is silent past 20 min in the session', () => {
+    expect(classify(beat('2026-12-02T15:39:00Z'), INITIAL_STATE, now)).toMatchObject({ status: 'silent', ageMin: 21 })
+    expect(classify(beat('2026-12-02T15:40:00Z'), INITIAL_STATE, now).status).toBe('ok')
+  })
+  it('allows 3 h on a weekday night and 24 h on a weekend', () => {
+    expect(classify(beat('2026-12-02T23:00:00Z'), INITIAL_STATE, at('2026-12-03T01:30:00Z')).status).toBe('ok')    // 2.5 h
+    expect(classify(beat('2026-12-02T23:00:00Z'), INITIAL_STATE, at('2026-12-03T02:01:00Z')).status).toBe('silent')
+    expect(classify(beat('2026-12-05T10:00:00Z'), INITIAL_STATE, at('2026-12-06T09:00:00Z')).status).toBe('ok')    // Sat→Sun, 23 h
+    expect(classify(beat('2026-12-05T10:00:00Z'), INITIAL_STATE, at('2026-12-06T10:01:00Z')).status).toBe('silent')
+  })
+  it('is silent with no beat ever, and uses the stored beat when the rows were pruned', () => {
+    expect(classify(null, INITIAL_STATE, now)).toMatchObject({ status: 'silent', ageMin: null, beatAt: null })
+    const prev: WatchState = { ...INITIAL_STATE, lastBeatAt: '2026-12-02T15:55:00Z' }
+    expect(classify(null, prev, now)).toMatchObject({ status: 'ok', beatAt: '2026-12-02T15:55:00Z' })
+  })
+  it('is disconnected when a fresh beat says connected=false in the session', () => {
+    expect(classify(beat('2026-12-02T15:58:00Z', false), INITIAL_STATE, now).status).toBe('disconnected')
+    expect(classify(beat('2026-12-02T15:58:00Z', null), INITIAL_STATE, now).status).toBe('ok')
+  })
+  it('does not open a disconnect at night, but keeps an open one', () => {
+    const night = at('2026-12-03T04:00:00Z')
+    expect(classify(beat('2026-12-03T03:55:00Z', false), INITIAL_STATE, night).status).toBe('ok')
+    expect(classify(beat('2026-12-03T03:55:00Z', false), { ...INITIAL_STATE, status: 'disconnected' }, night).status).toBe('disconnected')
+  })
+})
+
+describe('decide', () => {
+  it('sends one message when the worker goes silent, then nothing while it stays silent', () => {
+    const b = beat('2026-12-02T05:14:00Z')   // 07:14 Israel
+    const first = decide(b, INITIAL_STATE, at('2026-12-02T14:40:00Z'))   // 09:40 ET
+    expect(first.send).toBe('down')
+    expect(first.text).toContain('ה-worker שותק מאז 07:14')
+    expect(first.text).toContain('שעון ישראל')
+    expect(first.next).toMatchObject({ status: 'silent', since: '2026-12-02T05:14:00Z', lastSent: '2026-12-02T14:40:00.000Z' })
+    const second = decide(b, first.next, at('2026-12-02T14:45:00Z'))
+    expect(second.send).toBeNull()
+    expect(second.next).toEqual(first.next)
+  })
+  it('sends one "back" message with how long it was silent', () => {
+    const prev: WatchState = { status: 'silent', since: '2026-12-02T05:14:00Z', lastSent: '2026-12-02T14:40:00Z', lastBeatAt: '2026-12-02T05:14:00Z' }
+    const d = decide(beat('2026-12-02T06:22:00Z'), prev, at('2026-12-02T06:25:00Z'))
+    expect(d.send).toBe('back')
+    expect(d.text).toContain('חזר')
+    expect(d.text).toContain('08:22')
+    expect(d.text).toContain('1 שע׳ ו-11 דק׳')
+    expect(d.next).toMatchObject({ status: 'ok', since: null, lastBeatAt: '2026-12-02T06:22:00Z' })
+    expect(decide(beat('2026-12-02T06:30:00Z'), d.next, at('2026-12-02T06:35:00Z')).send).toBeNull()
+  })
+  it('reports a disconnect once it lasted the confirm time, and its recovery', () => {
+    expect(DISCONNECT_CONFIRM_MIN).toBe(10)
+    const first = decide(beat('2026-12-02T15:58:00Z', false), INITIAL_STATE, at('2026-12-02T16:00:00Z'))
+    expect(first.send).toBeNull()
+    expect(first.next).toMatchObject({ status: 'ok', since: '2026-12-02T15:58:00Z' })
+    const still = decide(beat('2026-12-02T16:03:00Z', false), first.next, at('2026-12-02T16:05:00Z'))
+    expect(still.send).toBeNull()
+    const down = decide(beat('2026-12-02T16:08:00Z', false), still.next, at('2026-12-02T16:10:00Z'))
+    expect(down.send).toBe('down')
+    expect(down.text).toContain('TWS לא מחובר')
+    expect(down.next).toMatchObject({ status: 'disconnected', since: '2026-12-02T15:58:00Z' })
+    const back = decide(beat('2026-12-02T16:18:00Z', true), down.next, at('2026-12-02T16:20:00Z'))
+    expect(back.send).toBe('back')
+    expect(back.text).toContain('TWS מחובר שוב')
+  })
+  it('sends nothing while the TWS link flaps every cycle', () => {
+    let state: WatchState = INITIAL_STATE
+    const sent: string[] = []
+    for (let i = 0; i < 12; i++) {
+      const t = Date.parse('2026-12-02T15:00:00Z') + i * 5 * 60_000   // 10:00-10:55 ET, session
+      const d = decide(beat(new Date(t - 60_000).toISOString(), i % 2 === 1), state, t)
+      if (d.send) sent.push(d.send)
+      state = d.next
+    }
+    expect(sent).toEqual([])
+    expect(state).toMatchObject({ status: 'ok', since: null })
+  })
+  it('a pending disconnect that goes silent is reported as silent', () => {
+    const prev: WatchState = { status: 'ok', since: '2026-12-02T15:58:00Z', lastSent: null, lastBeatAt: '2026-12-02T15:58:00Z' }
+    const d = decide(null, prev, at('2026-12-02T16:30:00Z'))
+    expect(d.send).toBe('down')
+    expect(d.next).toMatchObject({ status: 'silent', since: '2026-12-02T15:58:00Z' })
+  })
+  it('does not send a false "back" at the close when the limit grows (same old beat)', () => {
+    const old = beat('2026-12-02T20:25:00Z')   // 15:25 ET
+    const down = decide(old, INITIAL_STATE, at('2026-12-02T20:50:00Z'))   // 15:50 ET, session: 25 > 20
+    expect(down.send).toBe('down')
+    const close = decide(old, down.next, at('2026-12-02T21:00:00Z'))   // 16:00 ET, weekday limit 180
+    expect(close.send).toBeNull()
+    expect(close.next).toMatchObject({ status: 'silent', since: '2026-12-02T20:25:00Z' })
+    const evening = decide(old, close.next, at('2026-12-02T23:30:00Z'))   // 18:30 ET
+    expect(evening.send).toBeNull()
+    const back = decide(beat('2026-12-02T23:40:00Z'), evening.next, at('2026-12-02T23:45:00Z'))
+    expect(back.send).toBe('back')
+  })
+  it('does not send a false "back" from Friday evening into Saturday', () => {
+    const old = beat('2026-12-04T22:00:00Z')   // Fri 17:00 ET
+    const down = decide(old, INITIAL_STATE, at('2026-12-05T01:05:00Z'))   // Fri 20:05 ET, weekday: 185 > 180
+    expect(down.send).toBe('down')
+    const sat = decide(old, down.next, at('2026-12-05T05:05:00Z'))   // Sat 00:05 ET, closed limit 1440
+    expect(sat.send).toBeNull()
+    expect(sat.next.status).toBe('silent')
+    expect(decide(old, sat.next, at('2026-12-05T23:00:00Z')).send).toBeNull()   // still the same beat
+  })
+  it('stays quiet when a disconnect turns into silence and keeps the start time', () => {
+    const prev: WatchState = { status: 'disconnected', since: '2026-12-02T15:58:00Z', lastSent: '2026-12-02T16:00:00Z', lastBeatAt: '2026-12-02T15:58:00Z' }
+    const d = decide(null, prev, at('2026-12-02T16:30:00Z'))
+    expect(d.send).toBeNull()
+    expect(d.next).toMatchObject({ status: 'silent', since: '2026-12-02T15:58:00Z' })
+  })
+  it('says so when no heartbeat was ever seen', () => {
+    const d = decide(null, INITIAL_STATE, at('2026-12-02T16:00:00Z'))
+    expect(d.send).toBe('down')
+    expect(d.text).toContain('אין אף סימן חיים')
+  })
+})
+
+describe('formatting', () => {
+  it('durations in Hebrew', () => {
+    expect(durationHe(45)).toBe('45 דק׳')
+    expect(durationHe(120)).toBe('2 שע׳')
+    expect(durationHe(125)).toBe('2 שע׳ ו-5 דק׳')
+    expect(durationHe(10 * 1440 + 60)).toBe('10 ימים ו-1 שע׳')
+  })
+  it('Israel time with the date when it is another day', () => {
+    expect(israelStamp('2026-12-02T05:14:00Z', at('2026-12-02T10:00:00Z'))).toBe('07:14')
+    expect(israelStamp('2026-11-21T05:14:00Z', at('2026-12-02T10:00:00Z'))).toBe('21.11 07:14')
+  })
+})

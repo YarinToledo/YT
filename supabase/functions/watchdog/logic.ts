@@ -1,0 +1,227 @@
+// Worker watchdog logic (audit reliability finding 1). Pure: no Deno APIs, no wall clock; index.ts passes `now`, so
+// vitest runs this file. It decides whether the IBKR worker on the Mac is alive from its newest heartbeat row
+// (market_signals kind 'heartbeat', written through ingest by worker.py heartbeat_row) and whether a Telegram message is
+// due. One message when the worker goes bad (silent or TWS disconnected), one when it is back; nothing in between.
+import { ISRAEL_ZONE, phaseAt, zoneParts } from '../_shared/scan/marketClock.ts'
+
+/** Minimum length of LT_CRON_SECRET (as in long-term). */
+export const MIN_SECRET = 24
+/** Silence limits in minutes: in the session window, on other weekday hours, on weekends and holidays. */
+export const SILENT_SESSION_MIN = 20
+export const SILENT_WEEKDAY_MIN = 180
+export const SILENT_CLOSED_MIN = 1440
+/** The session window starts this long before the open (the worker's pre-open jobs). */
+export const PRE_OPEN_WINDOW_MIN = 30
+/** A TWS disconnect must last this long (first disconnected beat → now) before 'down' is sent, so a flapping link
+ * (connected false/true across 5-minute cycles) sends nothing (A: a short blip is not worth a message). */
+export const DISCONNECT_CONFIRM_MIN = 10
+
+export type WatchStatus = 'ok' | 'silent' | 'disconnected'
+
+/** The newest heartbeat, reduced to what the watchdog needs. */
+export interface Beat {
+  at: string                   // the row's created_at, else the worker's own `at`
+  connected: boolean | null    // payload.connected (TWS connected and its link to IBKR up)
+}
+
+/** The stored state (table worker_watchdog, one row). */
+export interface WatchState {
+  status: WatchStatus
+  since: string | null         // when the current bad state started (the last beat for silent); when ok, the first
+                               // beat of a disconnect not yet confirmed (DISCONNECT_CONFIRM_MIN), else null
+  lastSent: string | null      // when the last message went out
+  lastBeatAt: string | null    // newest heartbeat seen (heartbeat rows are pruned after 3 days by ingest)
+}
+
+export const INITIAL_STATE: WatchState = { status: 'ok', since: null, lastSent: null, lastBeatAt: null }
+
+// ------------------------------------------------------------------------------------------------ auth
+
+export function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+export type AuthResult = { ok: true } | { ok: false; status: 401 | 500; error: string }
+
+/** Only pg_cron may call: x-cron-secret must equal LT_CRON_SECRET (≥ 24 chars). The error never carries the value. */
+export function authorize(header: string | null, secret: string | undefined): AuthResult {
+  if (typeof secret !== 'string' || secret.length < MIN_SECRET) return { ok: false, status: 500, error: 'LT_CRON_SECRET is not set (min 24 chars)' }
+  if (header == null || !safeEqual(header, secret)) return { ok: false, status: 401, error: 'Unauthorized' }
+  return { ok: true }
+}
+
+// ------------------------------------------------------------------------------------------------ heartbeat
+
+const okTime = (x: unknown): string | null => (typeof x === 'string' && Number.isFinite(Date.parse(x)) ? x : null)
+
+/** A heartbeat row's payload and created_at (same rules as the app's parseHeartbeat). Null when unusable. */
+export function parseBeat(payload: unknown, createdAt: unknown): Beat | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
+  const p = payload as Record<string, unknown>
+  const at = okTime(createdAt) ?? okTime(p.at)
+  if (!at) return null
+  return { at, connected: typeof p.connected === 'boolean' ? p.connected : null }
+}
+
+/** A stored state row (snake_case) → WatchState; anything unusable → INITIAL_STATE. */
+export function parseState(row: unknown): WatchState {
+  if (!row || typeof row !== 'object') return INITIAL_STATE
+  const r = row as Record<string, unknown>
+  const status = r.status === 'silent' || r.status === 'disconnected' ? r.status : 'ok'
+  return { status, since: okTime(r.since), lastSent: okTime(r.last_sent), lastBeatAt: okTime(r.last_beat_at) }
+}
+
+export interface Window {
+  /** 'session' = from PRE_OPEN_WINDOW_MIN before the open to the close; 'weekday' = other hours of a session day;
+   * 'closed' = weekend or NYSE holiday (ET day). */
+  kind: 'session' | 'weekday' | 'closed'
+  limitMin: number
+}
+
+/** How long the worker may be silent at `now` (NYSE calendar, ET day). */
+export function silenceWindow(now: number): Window {
+  const ph = phaseAt(now)
+  const s = ph.session
+  if (s.openMin === null || s.closeMin === null) return { kind: 'closed', limitMin: SILENT_CLOSED_MIN }
+  if (ph.minEt >= s.openMin - PRE_OPEN_WINDOW_MIN && ph.minEt < s.closeMin) return { kind: 'session', limitMin: SILENT_SESSION_MIN }
+  return { kind: 'weekday', limitMin: SILENT_WEEKDAY_MIN }
+}
+
+export interface Check {
+  status: WatchStatus
+  window: Window
+  /** Newest beat time known (from the row, else from the stored state). */
+  beatAt: string | null
+  /** Whole minutes since beatAt; null when no beat was ever seen. */
+  ageMin: number | null
+}
+
+/** The worker's status now. Silent: no beat for longer than the window's limit (or none ever seen); once silent, it stays
+ * silent until a beat newer than the last one seen arrives, so a longer limit (the close, the weekend) does not turn the
+ * same old beat into a false "back". Disconnected: a fresh beat says connected=false. A disconnected beat raises an alert only in the session window (A: TWS restarts
+ * itself every night and IBKR has weekend maintenance); outside it an already-open 'disconnected' stays open, so a quiet
+ * evening does not send a false "back". */
+export function classify(beat: Beat | null, prev: WatchState, now: number): Check {
+  const window = silenceWindow(now)
+  const beatAt = newest(beat?.at ?? null, prev.lastBeatAt)
+  const ageMin = beatAt == null ? null : Math.max(0, Math.floor((now - Date.parse(beatAt)) / 60_000))
+  const fresh = beat != null && beat.at === beatAt
+  let status: WatchStatus = 'ok'
+  const staleSincePrev = prev.status === 'silent' && !newerThan(beatAt, prev.lastBeatAt ?? prev.since)
+  if (ageMin == null || ageMin > window.limitMin || staleSincePrev) status = 'silent'
+  else if (fresh && beat!.connected === false && (window.kind === 'session' || prev.status === 'disconnected')) status = 'disconnected'
+  return { status, window, beatAt, ageMin }
+}
+
+/** True when `a` is a time strictly after `b` (any time is newer than none). */
+function newerThan(a: string | null, b: string | null): boolean {
+  if (a == null) return false
+  if (b == null) return true
+  return Date.parse(a) > Date.parse(b)
+}
+
+function newest(a: string | null, b: string | null): string | null {
+  if (a == null) return b
+  if (b == null) return a
+  return Date.parse(a) >= Date.parse(b) ? a : b
+}
+
+// ------------------------------------------------------------------------------------------------ decision
+
+export interface Decision {
+  /** 'down' on ok → bad, 'back' on bad → ok, null otherwise. */
+  send: 'down' | 'back' | null
+  text: string | null
+  /** The state to store; when a send fails, index.ts stores nothing so the next run tries again. */
+  next: WatchState
+  check: Check
+}
+
+export function decide(beat: Beat | null, prev: WatchState, now: number): Decision {
+  const check = classify(beat, prev, now)
+  const nowIso = new Date(now).toISOString()
+  const base = { ...prev, lastBeatAt: check.beatAt }
+  if (check.status === 'ok') {
+    if (prev.status === 'ok') return { send: null, text: null, next: { ...base, since: null }, check }
+    return {
+      send: 'back', text: backMessage(prev, check, now),
+      next: { ...base, status: 'ok', since: null, lastSent: nowIso }, check,
+    }
+  }
+  if (prev.status !== 'ok') {
+    // still bad (perhaps silent after disconnected): keep the start time, send nothing
+    return { send: null, text: null, next: { ...base, status: check.status, since: prev.since ?? check.beatAt }, check }
+  }
+  if (check.status === 'disconnected') {
+    // hysteresis: wait until the disconnect has lasted DISCONNECT_CONFIRM_MIN; a connected beat in between clears it
+    const pending = prev.since ?? beat?.at ?? nowIso
+    if (now - Date.parse(pending) < DISCONNECT_CONFIRM_MIN * 60_000) {
+      return { send: null, text: null, next: { ...base, status: 'ok', since: pending }, check }
+    }
+    return {
+      send: 'down', text: downMessage(check, pending, now),
+      next: { ...base, status: 'disconnected', since: pending, lastSent: nowIso }, check,
+    }
+  }
+  const since = check.beatAt
+  return {
+    send: 'down', text: downMessage(check, since, now),
+    next: { ...base, status: check.status, since, lastSent: nowIso }, check,
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ messages
+
+/** 'HH:MM' Israel time, with 'DD.MM ' in front when it is not the same Israel day as `now`. */
+export function israelStamp(iso: string, now: number): string {
+  const t = zoneParts(Date.parse(iso), ISRAEL_ZONE)
+  const today = zoneParts(now, ISRAEL_ZONE).day
+  if (t.day === today) return t.time
+  const [, mo, d] = t.day.split('-')
+  return `${d}.${mo} ${t.time}`
+}
+
+/** '45 דק׳' / '2 שע׳ ו-5 דק׳' / '3 ימים ו-4 שע׳'. */
+export function durationHe(min: number): string {
+  const m = Math.max(0, Math.round(min))
+  if (m < 60) return `${m} דק׳`
+  if (m < 2880) {
+    const h = Math.floor(m / 60), r = m % 60
+    return r ? `${h} שע׳ ו-${r} דק׳` : `${h} שע׳`
+  }
+  const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60)
+  return h ? `${d} ימים ו-${h} שע׳` : `${d} ימים`
+}
+
+const WINDOW_HE: Record<Window['kind'], string> = {
+  session: 'בזמן המסחר',
+  weekday: 'ביום מסחר',
+  closed: 'ביום ללא מסחר',
+}
+
+export function downMessage(check: Check, since: string | null, now: number): string {
+  if (check.status === 'disconnected') {
+    return [
+      `⚠️ <b>TradePilot</b>: ה-worker רץ, אבל TWS לא מחובר ל-IBKR מאז ${since ? israelStamp(since, now) : 'עכשיו'} (שעון ישראל).`,
+      'אין נתונים חדשים ולא יגיעו התראות תוכנית עד שהחיבור יחזור. כדאי לבדוק את TWS או IB Gateway.',
+    ].join('\n')
+  }
+  const first = since == null
+    ? '⚠️ <b>TradePilot</b>: אין אף סימן חיים מה-worker ב-Supabase.'
+    : `⚠️ <b>TradePilot</b>: ה-worker שותק מאז ${israelStamp(since, now)} (שעון ישראל), כבר ${durationHe(check.ageMin ?? 0)}.`
+  return [
+    first,
+    `המגבלה ${WINDOW_HE[check.window.kind]} היא ${durationHe(check.window.limitMin)} בלי סימן חיים. אין נתונים חדשים ולא יגיעו התראות תוכנית.`,
+    'כדאי לבדוק שה-Mac ער ומחובר לרשת ושה-worker רץ.',
+  ].join('\n')
+}
+
+export function backMessage(prev: WatchState, check: Check, now: number): string {
+  const what = prev.status === 'disconnected' ? 'TWS מחובר שוב ל-IBKR' : 'ה-worker חזר לשלוח סימני חיים'
+  const at = israelStamp(check.beatAt ?? new Date(now).toISOString(), now)
+  const lasted = prev.since ? ` אחרי ${durationHe((now - Date.parse(prev.since)) / 60_000)}` : ''
+  return `✅ <b>TradePilot</b>: ${what}${lasted}. סימן חיים אחרון: ${at} (שעון ישראל).`
+}

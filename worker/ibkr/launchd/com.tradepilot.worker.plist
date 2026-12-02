@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- LaunchAgent for the IBKR worker. Do not copy by hand: launchd/install.sh replaces __WORKER_DIR__ with the real
+     path of worker/ibkr and loads it; launchd/uninstall.sh removes it. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.tradepilot.worker</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__WORKER_DIR__/run-local.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__WORKER_DIR__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/Library/Frameworks/Python.framework/Versions/Current/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <!-- Start at login, and again whenever it exits (a crash, or a second copy refused by the lock), at most once a minute. -->
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+  <!-- Only in the logged-in GUI session, where TWS runs. -->
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+  <key>ProcessType</key>
+  <string>Standard</string>
+  <key>StandardOutPath</key>
+  <string>__WORKER_DIR__/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__WORKER_DIR__/launchd.err.log</string>
+</dict>
+</plist>

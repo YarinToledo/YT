@@ -257,11 +257,27 @@ gain condition, Top 10 P/E). The rule screen (`ltRules`) runs in the browser and
 - The shared `lt_*` tables are read-only for signed-in users; your calculator inputs and criteria are owner-scoped by RLS.
 - Demo mode uses eight fictional companies, runs the real rule screen and stores calculator inputs in this browser only.
 
-Validation: `cd apps/web && npx vitest run` (53 files, 623 tests, including the long-term and market-data function
-tests), `npx tsc --noEmit -p tsconfig.json` and `npm run build` pass; `cd worker/ibkr && .venv/bin/python -m unittest
-discover -p 'test_*.py'` (127 tests) passes. The Deno files were type-checked with a scratch config (Deno is not
-installed). Nothing has been deployed: the live paths (SEC, Wikipedia, IBKR closes, Telegram, pg_cron) were not exercised.
+Validation: `cd apps/web && npx vitest run` (55 files, 653 tests, including the long-term, market-data and watchdog
+function tests), `npx tsc --noEmit -p tsconfig.json` and `npm run build` pass; `cd worker/ibkr && .venv/bin/python -m unittest
+discover -p 'test_*.py'` (136 tests) passes; `bash -n` passes on the new shell scripts and `plutil -lint` on the two
+plists. The Deno files were type-checked with a scratch config (Deno is not installed). Nothing has been deployed or
+installed: the live paths (SEC, Wikipedia, IBKR closes, Telegram, pg_cron, launchd, pg_dump) were not exercised.
 
 **Not a recommendation.** Both pages are rule checks from the course lessons. They do not pick, rank or recommend stocks,
 give personal advice or place orders; every status describes what the rule's order would have done, not your fills. Each
 page shows that disclaimer.
+
+## Worker watchdog, auto-start and backups
+
+- **Watchdog** (`supabase/functions/watchdog`, migration `20261204000000_worker_watchdog.sql`): a pg_cron job
+  `worker-watchdog` calls the function every 5 minutes through `worker_watchdog_invoke()`, using the same Vault secrets as
+  the long-term jobs (it sends nothing until they exist). It sends one Hebrew Telegram message when the IBKR worker goes
+  silent (over 20 min from 30 min before the open to the close, 3 h at other times on a session day, 24 h otherwise) or
+  reports TWS disconnected during market hours (**A**), and one message when it is back. Secrets: `LT_CRON_SECRET`,
+  `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. The top bar shows the worker status from the same heartbeat.
+- **Auto-start on the Mac** (`worker/ibkr/launchd`): `install.sh` installs a LaunchAgent that starts `run-local.sh` at
+  login and restarts it if it stops; `run-local.sh` keeps the Mac awake with `caffeinate` and allows one copy only. The
+  worker saves the day's finished once-a-day jobs to `.done_jobs.json`, so a restart does not run them again. See
+  `worker/ibkr/README.md`.
+- **Backup:** Settings → "Download full backup (JSON)" downloads every table of your account. For a weekly database dump
+  (`pg_dump`, Sunday 10:00, to `~/TradePilot-backups`) see `scripts/backup/README.md`.

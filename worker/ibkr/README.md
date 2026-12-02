@@ -30,7 +30,51 @@ for **Today's trading plan**. It never places, changes or cancels orders, and it
    tick *Enable ActiveX and Socket Clients* and *Read-Only API*, socket port **7497**, *Allow connections from localhost only*.
 3. `cp .env.example .env`, fill in the Supabase values and `INGEST_SECRET`, and uncomment `IB_HOST=127.0.0.1`, `IB_PORT=7497`.
    The TWS login itself is not needed in `.env` when you log in to TWS by hand.
-4. `./run-local.sh`: keep it running (and the Mac awake) during US market hours.
+4. `./run-local.sh`: keep it running during US market hours. It keeps the Mac awake while it runs
+   (`caffeinate -ims`: no idle sleep, no system sleep while on power; closing the lid still sleeps a MacBook unless an
+   external display is attached). Only one copy can run (TWS accepts one connection per client id): a second start
+   exits with "already running" (`.worker.pid` lock).
+
+### Start at login (launchd)
+
+Instead of a terminal, macOS can run the worker in the background: it starts at login and restarts within a minute if
+it stops. Stop any copy running in a terminal first (Ctrl+C), then:
+
+```bash
+worker/ibkr/launchd/install.sh     # copies com.tradepilot.worker.plist to ~/Library/LaunchAgents with this folder's path, then launchctl bootstrap
+launchctl print gui/$(id -u)/com.tradepilot.worker | grep -E 'state|pid|last exit'
+tail -f worker/ibkr/worker.log
+worker/ibkr/launchd/uninstall.sh   # launchctl bootout and remove the plist
+```
+
+- TWS still has to be open and logged in; until it is, the worker retries the connection on its own.
+- Output also goes to `launchd.out.log` / `launchd.err.log` here (cut when over 5 MB at a start); `worker.log` is the
+  rotating log.
+- With the repo under ~/Downloads, ~/Documents or ~/Desktop, macOS may refuse launchd access ("Operation not
+  permitted" in `launchd.err.log`): add `/bin/bash` under System Settings → Privacy & Security → Full Disk Access, or move
+  the repo elsewhere and run `install.sh` again.
+- After editing `worker.py`, restart it: `launchctl kickstart -k gui/$(id -u)/com.tradepilot.worker`.
+
+### Wake the Mac before the session (optional)
+
+`caffeinate` keeps an awake Mac awake but does not wake a sleeping one. To have it wake (or power on) every weekday
+before the gap job (09:35 New York = 16:35 Israel), run once yourself:
+
+```bash
+sudo pmset repeat wakeorpoweron MTWRF 15:15:00   # Mac local (Israel) time; check with: pmset -g sched
+sudo pmset repeat cancel                          # to remove it
+```
+
+The worker only runs after you log in (it is a LaunchAgent) and TWS needs a logged-in session, so this helps when the
+Mac sleeps with you logged in. 15:15 also covers the weeks when the two countries' clock changes differ and the session
+opens at 15:30 Israel time.
+
+### Restarts during the day
+
+The once-a-day jobs that finished (after-close scan, opening bars, gap job, ORB, final sweep with `day-plan eod`, long-term
+closes) are kept in `.done_jobs.json` for the current New York day, so a restart does not run them again (no second
+round of requests or duplicate Telegram message). A file from another day, or one that cannot be read, is ignored (the
+latter with a warning in the log). To run a job again on purpose, delete the file before restarting.
 
 ## Settings (.env)
 
@@ -134,7 +178,8 @@ counts as a full session and the worker logs one warning.
 
 `.daily_symbols.json` (the scan's symbols for the opening bars), `.daily_movers.json` (big movers, 5 days),
 `.daily_context.json` (70 daily bars per scanned symbol, for `session_bars`), `.next_symbols.json` (the `preopen`
-reply) and `worker.log`.
+reply), `.done_jobs.json` (today's finished once-a-day jobs), `.worker.pid` (the single-copy lock), `worker.log` and,
+under launchd, `launchd.out.log` / `launchd.err.log`.
 
 ## Tests
 

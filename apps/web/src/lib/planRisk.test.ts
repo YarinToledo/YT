@@ -56,6 +56,13 @@ describe('parsePlanSettings', () => {
     expect(s.statusAlerts).toBe(true)
     expect(parsePlanSettings([1, 2])).toEqual(DEFAULT_PLAN_SETTINGS)
   })
+  it('SC Swing stop limit defaults to 25% and clamps to 5–50%', () => {
+    expect(parsePlanSettings(undefined).scSwingMaxStopPct).toBe(0.25)
+    expect(parsePlanSettings({ scSwingMaxStopPct: 0.4 }).scSwingMaxStopPct).toBe(0.4)
+    expect(parsePlanSettings({ scSwingMaxStopPct: 0.9 }).scSwingMaxStopPct).toBe(0.5)
+    expect(parsePlanSettings({ scSwingMaxStopPct: 0 }).scSwingMaxStopPct).toBe(0.05)
+    expect(parsePlanSettings({ scSwingMaxStopPct: 'x' }).scSwingMaxStopPct).toBe(0.25)
+  })
 })
 
 describe('quality', () => {

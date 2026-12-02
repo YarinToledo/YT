@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { isDemo } from '../lib/data'
+import { loadHeartbeat, workerChip, type Heartbeat } from '../lib/sessionData'
 import { useStore } from '../lib/store'
 import { LangToggle, useT } from '../lib/i18n'
 import Icon from './Icon'
@@ -35,6 +36,20 @@ export function Brand() {
   )
 }
 
+/** The IBKR worker's newest heartbeat, re-read every minute (read-only; null in demo mode or without one). */
+function useHeartbeat(): { hb: Heartbeat | null; now: number; loaded: boolean } {
+  const [state, setState] = useState<{ hb: Heartbeat | null; now: number; loaded: boolean }>({ hb: null, now: Date.now(), loaded: false })
+  useEffect(() => {
+    if (isDemo) return
+    let alive = true
+    const tick = () => { loadHeartbeat().then(hb => { if (alive) setState({ hb, now: Date.now(), loaded: true }) }) }
+    tick()
+    const id = setInterval(tick, 60_000)
+    return () => { alive = false; clearInterval(id) }
+  }, [])
+  return state
+}
+
 export default function Layout({ email }: { email: string | null }) {
   const [open, setOpen] = useState(false)
   const { pathname } = useLocation()
@@ -42,6 +57,18 @@ export default function Layout({ email }: { email: string | null }) {
   const t = useT()
   const page = PAGES.find(p => p.path === pathname) ?? PAGES[0]
   const initials = email ? email.slice(0, 2) : 'DM'
+  const beat = useHeartbeat()
+  const chip = isDemo || !beat.loaded ? null : workerChip(beat.hb, beat.now)
+  // Same texts as the SessionBar's worker chip
+  const status = isDemo ? t('DEMO DATA · STORED IN THIS BROWSER')
+    : !chip ? t('Loading…')
+      : chip.state === 'online' ? t('Worker online')
+        : chip.state === 'offline' ? t('Worker offline for {min} min', { min: chip.ageMin ?? 0 })
+          : chip.state === 'idle' ? t('Worker idle')
+            : chip.state === 'disconnected' ? t('TWS disconnected')
+              : t('No worker heartbeat')
+  const dot = isDemo ? ' demo' : chip?.state === 'online' ? '' : ' demo'
+  const bad = chip?.state === 'offline' || chip?.state === 'disconnected'
 
   return (
     <div className="app">
@@ -79,8 +106,8 @@ export default function Layout({ email }: { email: string | null }) {
           </div>
           <div className="top-actions">
             <div className="market-status">
-              <span className={`live-dot${isDemo ? ' demo' : ''}`} />
-              {isDemo ? t('DEMO DATA · STORED IN THIS BROWSER') : t('MANUAL ENTRY · NO BROKER CONNECTED')}
+              <span className={`live-dot${dot}`} style={bad ? { background: 'var(--red)', boxShadow: 'none' } : undefined} />
+              {status}
             </div>
             <LangToggle />
             <div className="avatar" title={email ?? t('Demo user')}>{initials}</div>

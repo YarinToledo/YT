@@ -152,6 +152,9 @@ export interface PlanSettings {
   targets: PlanTargets
   dayAfterStop: 'full' | 'twoThirds'
   stpLmtPct: number
+  /** SC Swing: largest stop distance as a share of the entry before the grade drops (A, default 0.25). Optional: absent
+   * means SC_SWING_MAX_STOP (planDaily). */
+  scSwingMaxStopPct?: number
   bollK: number
   boll2Pct: { index: number; stock: number }
   commissionUsd: number

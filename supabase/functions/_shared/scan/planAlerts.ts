@@ -150,12 +150,19 @@ const bothTimes = (day: string, et: string) => {
   try { return `${et} ניו יורק / ${israelTime(day, et)} ישראל` } catch { return `${et} ניו יורק` }
 }
 
-/** "קנייה STP LMT 3.38, לימיט 3.45, GTC · סטופ 3.04 · יעד 3R 4.40" */
+/** " (−10.1%)": a level's distance from the entry as a signed percentage of the entry, or '' when not computable. */
+export function pctOfEntry(level: number | null | undefined, entry: number): string {
+  if (level == null || !Number.isFinite(level) || !(entry > 0)) return ''
+  const x = ((level - entry) / entry) * 100
+  return ` (${x < 0 ? '−' : '+'}${Math.abs(x).toFixed(1)}%)`
+}
+
+/** "קנייה STP LMT 3.38, לימיט 3.45, GTC · סטופ 3.04 (−10.1%) · יעד 3R 4.40 (+30.2%)" */
 export function orderLine(p: Plan): string {
   const o = p.order
   const entry = `${buy(p)} ${o.type} ${money(o.entry)}${o.type === 'STP LMT' && o.limit != null ? `, לימיט ${money(o.limit)}` : ''}${o.tif === 'GTC' ? ', GTC' : ''}`
-  const stop = p.stop == null ? 'סטופ ייקבע בסגירת יום המילוי' : `סטופ ${money(p.stop)}`
-  const target = p.target == null ? (p.targetKind === 'mid' ? 'יעד: הרצועה האמצעית' : '') : `יעד ${p.targetR != null ? `${Math.round(p.targetR * 100) / 100}R ` : ''}${money(p.target)}`
+  const stop = p.stop == null ? 'סטופ ייקבע בסגירת יום המילוי' : `סטופ ${money(p.stop)}${pctOfEntry(p.stop, o.entry)}`
+  const target = p.target == null ? (p.targetKind === 'mid' ? 'יעד: הרצועה האמצעית' : '') : `יעד ${p.targetR != null ? `${Math.round(p.targetR * 100) / 100}R ` : ''}${money(p.target)}${pctOfEntry(p.target, o.entry)}`
   return [entry, stop, target].filter(Boolean).join(' · ')
 }
 
@@ -249,7 +256,8 @@ export function pack(header: string, blocks: readonly string[], ctx: MessageCont
   return out
 }
 
-/** One event on one line, for runs with many events (A): order, stop, target and the size. */
+/** One event on one line, for runs with many events (A): order, stop, target and the size. No percentages of the entry
+ * here (orderLine has them), so a burst of 40 events still fits one message. */
 export function compactBlock(e: PlanEvent, ctx: MessageContext): string {
   const p = e.plan
   if (e.kind === 'limit') return `⛔ ${head(p)}: חסומה, מגבלת 2 עסקאות ביום מהשיעור`

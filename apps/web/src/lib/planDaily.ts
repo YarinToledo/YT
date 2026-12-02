@@ -33,6 +33,10 @@ export const BOLL_INDEX = ['SPY', 'QQQ', 'IWM'] as const
 export const IPO_MAX_BARS = 40
 /** Evening watch distance from the band (A). */
 export const NEAR_BAND = 0.03
+/** SC Swing: the stop is at most this share of the entry under it (A: the 25% limit of lesson3@0:28:08-0:29:02 for
+ * IPO swings; the sc-swing lesson states none). A wide inside bar fails it and lowers the grade, it does not drop the
+ * plan. `settings.scSwingMaxStopPct` overrides it. */
+export const SC_SWING_MAX_STOP = 0.25
 /** The close is within NEAR_BAND of the edge on the inside, or already beyond it (A). */
 const nearEdge = (side: PlanSide, close: number, edge: number) => (side === 'long' ? close <= edge * (1 + NEAR_BAND) : close >= edge * (1 - NEAR_BAND))
 
@@ -68,7 +72,8 @@ const scanDayOf = (daily: Bar[]) => (daily.length ? daily[daily.length - 1].date
  * GTC before the open: buy STP LMT a cent above the last inside bar, limit entry × (1 + stpLmtPct) (3.37 → 3.45,
  * @09:46-09:53); stop STP a cent under its low; sell LMT at R (default 3R; 2–5R, @05:03-05:15, @05:56-09:00).
  * Unfilled: lapses after 3 sessions or when a close leaves the big bar's range (A, R?). Held: the tracker trails the
- * stop to each session's low − 1¢ (@02:25-02:48). */
+ * stop to each session's low − 1¢ (@02:25-02:48). A stop more than SC_SWING_MAX_STOP under the entry is a failed
+ * preferred check (A, grade B). */
 export function scSwingPlan(input: DailyInput): Plan | null {
   const { symbol, daily, day, settings } = input
   const scanDay = scanDayOf(daily)
@@ -84,6 +89,9 @@ export function scSwingPlan(input: DailyInput): Plan | null {
   checks.push(notEtfCheck(symbol, input.stockType, 'small-cap-scanner@00:17-00:50', true, input.name))
   const { entry, stop } = hit.levels
   const risk = r2(entry - stop)
+  const maxStop = settings.scSwingMaxStopPct ?? SC_SWING_MAX_STOP
+  checks.push(ck('Stop within {v} of the entry (≤{max}%)', risk <= entry * maxStop + 1e-9, 'preferred', pctS(risk / entry), 'lesson3@0:28:08-0:29:02', true,
+    { v: pctS(risk / entry), max: Math.round(maxStop * 1000) / 10 }))
   const plan = makePlan({
     symbol, strategy: 'scSwing', side: 'long', entryDay: day, lastEntryDay: addSessions(day, 2),
     order: { type: 'STP LMT', entry, limit: stopLimitPrice(entry, settings.stpLmtPct), tif: 'GTC' },
