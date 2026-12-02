@@ -909,3 +909,125 @@ main{padding:36px 40px 64px}.topbar{margin-bottom:32px}.eyebrow{font-size:12px;l
 .load-error-details{margin-top:8px}
 .load-error-details summary{cursor:pointer;font-size:12px;min-height:24px}
 .load-error-details code{display:block;margin-top:6px;font-size:12px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* ---- Portfolio screen (UX step 2) ---- */
+/* "התיק שלי" (UX review §5 א): source line, one header panel, attention strip, long/short split, holdings list.
+   Green/red only on P&L sign classes; every P&L also carries an arrow and a sign. Numbers are tabular. */
+.overview{display:grid;gap:16px;min-width:0}
+.overview .pf-num,.overview .num,.hl-table td,.pf-stats dd,.pf-breakdown dd{font-variant-numeric:tabular-nums}
+
+/* Source line */
+.pf-source{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:0;color:var(--muted);font-size:13px;line-height:1.6}
+.pf-src-warn{color:var(--amber)}
+.pf-link-btn{background:none;border:0;padding:6px 4px;min-height:36px;color:var(--gold);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.pf-link-btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:4px}
+
+/* Header: one panel */
+.pf-header{display:grid;gap:16px;background:linear-gradient(145deg,#1b1427,var(--panel))}
+.pf-header-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.pf-value{min-width:0}
+.pf-value-num{font-size:clamp(2rem,5vw,2.8rem);font-weight:750;letter-spacing:-.8px;line-height:1.1;margin-top:6px}
+.pf-header-action{flex:0 0 auto}
+.overview-primary{min-height:44px;padding-inline:18px}
+.pf-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin:0;padding-top:14px;border-top:1px solid var(--line)}
+.pf-stats>div,.pf-breakdown>div{min-width:0}
+.pf-stats dt,.pf-breakdown dt{color:var(--muted);font-size:13px}
+.pf-stats dd,.pf-breakdown dd{margin:2px 0 0}
+.pf-stats dd.pf-num,.pf-stats dd>.pf-num{font-size:20px;font-weight:700}
+.pf-stats dd.subtle,.pf-breakdown dd.subtle{font-size:12px;overflow-wrap:anywhere}
+.pf-pct{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}
+.pf-pct .pf-num{font-weight:700;font-size:16px}
+.pf-arrow,.hl-arrow{display:inline-block;font-size:.75em;margin-inline-end:4px}
+.pf-num.positive,.hl-table td.positive,.hl-facts dd.positive{color:var(--green)}
+.pf-num.negative,.hl-table td.negative,.hl-facts dd.negative{color:var(--red)}
+.pf-missing{display:inline-flex;flex-direction:column;gap:2px;color:var(--text)}
+.pf-missing small{color:var(--muted);font-size:12px;font-weight:400}
+.pf-missing.big>span{font-size:22px;font-weight:700}
+.pf-disclosure{justify-self:start;background:none;border:0;padding:6px 0;min-height:36px;color:var(--gold);font-weight:600}
+.pf-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+
+/* Attention strip */
+.pf-attn{border:1px solid color-mix(in srgb,var(--amber) 45%,var(--line));border-inline-start:4px solid var(--amber);border-radius:12px;padding:12px 16px;background:color-mix(in srgb,var(--amber) 6%,var(--panel))}
+.pf-attn-title{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:15px}
+.pf-count{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--panel2);border:1px solid var(--line);font-size:12px;font-variant-numeric:tabular-nums}
+.pf-attn ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.pf-attn-item{display:flex;align-items:flex-start;gap:8px;line-height:1.5;overflow-wrap:anywhere}
+.pf-attn-item.stop-reached .sys-mark{color:var(--red);border-color:var(--red)}
+.pf-attn>.subtle{margin:8px 0 0;font-size:12px}
+
+/* Long / short split */
+.pf-split .card-head{margin-bottom:8px}
+.pf-split .allocation-track{margin:12px 0}
+.pf-split-rows{list-style:none;margin:0;padding:0;display:grid}
+.pf-split-row{display:grid;grid-template-columns:12px minmax(0,1fr) auto;align-items:start;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.pf-split-row:first-child{border-top:0}
+.pf-swatch{width:12px;height:12px;border-radius:3px;margin-top:4px}
+.pf-swatch-cash{background:transparent;border:2px dashed var(--muted)}
+.pf-split-name{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pf-split-name small{font-size:12px}
+.pf-split-nums{display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:end;font-size:13px}
+.pf-split-nums .pf-num:first-child{font-size:16px;font-weight:700}
+.pf-vs{color:var(--text)}
+.pf-split-note{margin:10px 0 0;font-size:12px}
+
+/* Holdings list */
+.hl-card{padding-inline:0;padding-bottom:12px}
+.hl-card .card-head,.hl-card .empty,.hl-note{padding-inline:20px}
+.hl-table{width:100%;border-collapse:collapse;white-space:normal}
+.hl-table th,.hl-table td{white-space:normal;vertical-align:top}
+.hl-row{cursor:pointer}
+.hl-row:hover td{background:var(--panel2)}
+.hl-row.open td{background:var(--panel2)}
+.hl-toggle{display:flex;align-items:flex-start;gap:8px;background:none;border:0;padding:0;color:inherit;text-align:start;min-height:44px;width:100%}
+.hl-toggle:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:6px}
+.hl-chevron{color:var(--muted);flex:0 0 auto;margin-top:2px}
+.hl-id{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0}
+.hl-company{flex-basis:100%;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.hl-tag{font-size:11px;padding:1px 6px;border:1px solid var(--line);border-radius:6px;color:var(--muted)}
+.hl-sub{display:block;color:var(--muted);font-size:12px;font-weight:400}
+.hl-missing{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px}
+.hl-missing b{color:var(--text);font-weight:650}
+.hl-detail-row>td{padding:0;background:var(--panel2)}
+.hl-detail{padding:14px 20px 18px;white-space:normal;overflow-wrap:anywhere}
+.hl-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px 18px;margin:0}
+.hl-facts dt{color:var(--muted);font-size:12px}
+.hl-facts dd{margin:2px 0 0;font-variant-numeric:tabular-nums}
+.hl-detail-links{margin:12px 0}
+.hl-lots-title{font-size:14px;margin:14px 0 8px}
+.hl-lots{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.hl-lot{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--panel)}
+.hl-lot-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.hl-lot-actions{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:10px;margin-top:12px}
+.hl-horizon{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.hl-horizon select{min-height:44px;min-width:160px}
+.hl-lot-actions .row-actions{display:flex;gap:8px}
+.hl-lot-actions .btn{min-height:44px}
+.hl-note{margin:10px 0 0;color:var(--muted);font-size:12px}
+
+/* Planner, deposits, "more" disclosure */
+.overview-planner{display:grid;gap:8px}
+.overview-planner-bar{display:flex;justify-content:flex-end}
+.overview-flows>summary,.overview-more>summary{min-height:44px;display:flex;align-items:center}
+.overview-flows[open]>.card,.overview-more-body{margin-top:12px}
+.overview-more-body{display:grid;gap:16px}
+
+@media (max-width:760px){
+  .pf-stats,.pf-breakdown{grid-template-columns:1fr}
+  .pf-header-action,.overview-primary{width:100%}
+  .hl-card .card-head,.hl-card .empty,.hl-note{padding-inline:15px}
+  .hl-table thead{display:none}
+  .hl-table,.hl-table tbody,.hl-table tr,.hl-table td{display:block;width:100%}
+  .hl-table tr.hl-row{padding:10px 15px;border-top:1px solid var(--line)}
+  .hl-table td{border:0;padding:4px 0;display:flex;justify-content:space-between;align-items:baseline;gap:12px;text-align:end;font-size:13px}
+  .hl-table td::before{content:attr(data-label);color:var(--muted);font-size:12px;text-align:start;flex:0 0 auto}
+  /* One flex item for the whole value (arrow + amount, with its sub-line under it), so it stays together opposite the label. */
+  .hl-table td>.hl-val{display:block;min-width:0;text-align:end}
+  .hl-table td.hl-name{display:block;text-align:start}
+  .hl-table td.hl-name::before,.hl-table tr.hl-detail-row>td::before{content:none}
+  .hl-table tr.hl-detail-row>td{display:block;padding:0}
+  .hl-detail{padding:12px 15px 16px}
+  .hl-lot-actions,.hl-lot-actions .row-actions{width:100%}
+  .hl-lot-actions .row-actions .btn,.hl-horizon,.hl-horizon select{flex:1;width:100%}
+  .pf-split-row{grid-template-columns:12px minmax(0,1fr)}
+  .pf-split-nums{grid-column:2;align-items:flex-start;text-align:start}
+}

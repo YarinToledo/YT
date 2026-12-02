@@ -1,6 +1,6 @@
 export const CASHFLOWS_HE: Record<string, string> = {
   'Deposits and withdrawals': 'הפקדות ומשיכות',
-  'Starting capital {s} · net deposits {d} · contributed {c}': 'הון התחלתי {s} · הפקדות נטו {d} · סך ההון שהושקע {c}',
+  'Starting capital {s} · net deposits {d} · contributed {c}': 'הון התחלתי {s} · הפקדות נטו {d} · הון שהופקד נטו {c}',
   'Run the cash_flows_prefs migration in Supabase to record deposits and withdrawals.': 'כדי לרשום הפקדות ומשיכות יש להריץ ב-Supabase את המיגרציה cash_flows_prefs.',
   'Type': 'סוג',
   'Deposit': 'הפקדה',

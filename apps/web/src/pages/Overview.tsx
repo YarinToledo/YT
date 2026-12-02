@@ -1,19 +1,30 @@
-import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import PortfolioSummary, { AccountDataUnavailable } from '../components/PortfolioSummary'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
+import { AccountDataUnavailable } from '../components/PortfolioSummary'
+import PortfolioHeader from '../components/portfolio/PortfolioHeader'
+import AttentionStrip from '../components/portfolio/AttentionStrip'
+import AllocationSplit from '../components/portfolio/AllocationSplit'
+import HoldingsList, { useHoldingQuotes } from '../components/portfolio/HoldingsList'
 import Top10Card from '../components/Top10Card'
 import CashFlowsCard from '../components/CashFlowsCard'
-import { useT } from '../lib/i18n'
 import EquityChart from '../components/EquityChart'
 import RiskPanel from '../components/RiskPanel'
 import PositionsTable from '../components/PositionsTable'
 import TradePlanner from '../components/TradePlanner'
 import ActivityFeed from '../components/ActivityFeed'
+import { useSystemBeat } from '../components/SystemStatus'
+import { useT } from '../lib/i18n'
+import { money, pct, signedMoney, tone, dateTime } from '../lib/format'
 import { tradeStats } from '../lib/calc'
-import { money, pct, signedMoney, tone } from '../lib/format'
 import { useStore } from '../lib/store'
-import { canShowAccountData } from '../lib/loadState'
+import { usePref } from '../lib/prefs'
+import { isDemo } from '../lib/data'
+import { isAllocModel, type AllocModel } from '../lib/allocation'
+import { systemStatus } from '../lib/systemStatus'
+import { buildPortfolioView } from '../lib/portfolioView'
+import { canShowAccountData, loadErrorReason } from '../lib/loadState'
 
+/** Unused on screen (dead code per the UX review §4.14); kept exported so nothing that imports it breaks. */
 export function MetricCards() {
   const store = useStore()
   if (!canShowAccountData(store)) return <AccountDataUnavailable />
@@ -38,40 +49,117 @@ function MetricCardsLoaded() {
 export default function Overview() {
   const store = useStore()
   // Before a successful load the store holds placeholders (starting capital 1,000, no trades):
-  // show the "not loaded" card instead of any account total, chart, risk panel or cash-flow card.
+  // show the "not loaded" card instead of any account total, list, chart, risk panel or cash-flow card.
   if (!canShowAccountData(store)) return <><AccountDataUnavailable /><Top10Card /></>
   return <OverviewLoaded />
 }
 
-function OverviewLoaded() {
-  const { trades } = useStore()
+/** A failed refresh after a successful load: the numbers on screen are the last loaded ones (step 1 behaviour). */
+function StaleDataNote() {
+  const { status, error, loadedAt, retry } = useStore()
   const t = useT()
-  const planner = useRef<HTMLElement>(null)
-  // A trade sent from the scanner (?symbol=…) must land on an open planner, not inside a collapsed section.
+  if (status !== 'error' || loadedAt == null) return null
+  return (
+    <div className="risk-note" role="status">
+      {t('The last refresh failed. Showing data loaded at {time}.', { time: dateTime(new Date(loadedAt).toISOString()) })} {t(loadErrorReason(error))}{' '}
+      <button className="btn secondary sm" onClick={() => { retry() }}>{t('Try again')}</button>
+      {error && <details className="load-error-details"><summary className="subtle">{t('Details')}</summary><code dir="ltr" style={{ overflowWrap: 'anywhere' }}>{error}</code></details>}
+    </div>
+  )
+}
+
+/** The long-term model pref, or null when the user never saved one (the view then labels 75/25 as the default). */
+const isModelOrNull = (v: unknown): v is AllocModel | null => v === null || isAllocModel(v)
+
+function OverviewLoaded() {
+  const { trades, capital, settings, flowsAvailable, cashFlows } = useStore()
+  const t = useT()
+  const { hash } = useLocation()
   const [params] = useSearchParams()
-  const [deep, setDeep] = useState(() => params.has('symbol'))
-  useEffect(() => { if (params.has('symbol')) setDeep(true) }, [params])
+
+  // ---- data for the view model (composed from existing functions; no formula lives in this page)
+  // One quote source for the whole screen (header, split, attention strip and the holdings list), so a single
+  // "Refresh prices" updates every number. The hook is request-order guarded and fetches every open symbol.
+  const q = useHoldingQuotes()
+  const [model] = usePref<AllocModel | null>('allocModel', null, isModelOrNull)
+  const beat = useSystemBeat()
+  const system = useMemo(() => systemStatus({ beat: beat.beat, loaded: beat.loaded, now: beat.now, demo: isDemo, checkFailed: beat.checkFailed, lastCheck: beat.lastCheck }), [beat])
+  const vm = useMemo(() => buildPortfolioView({
+    trades,
+    capital,
+    startingCapital: settings.starting_capital,
+    flowsAvailable,
+    flowCount: cashFlows.length,
+    quotes: q.quotes,
+    now: q.now,
+    fetchedAt: q.fetchedAt,
+    quotesFailed: q.failed,
+    refreshing: q.busy,
+    targetLongPct: model?.basePct ?? null,
+    system,
+    demo: isDemo,
+  }), [trades, capital, settings.starting_capital, flowsAvailable, cashFlows.length, q.quotes, q.now, q.fetchedAt, q.failed, q.busy, model, system])
+
+  // ---- primary action: the existing new-trade flow (TradePlanner), opened in place under the header.
+  // A trade sent from the scanner / day plan (?symbol=…) must land on an open planner.
+  const planner = useRef<HTMLElement>(null)
+  const [planning, setPlanning] = useState(() => params.has('symbol'))
+  useEffect(() => { if (params.has('symbol')) setPlanning(true) }, [params])
+  const openPlanner = () => {
+    setPlanning(true)
+    requestAnimationFrame(() => planner.current?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' }))
+  }
+
+  // ---- /#holdings (also where /positions redirects) scrolls to the list once the page has rendered.
+  useEffect(() => {
+    if (hash !== '#holdings') return
+    requestAnimationFrame(() => document.getElementById('holdings')?.scrollIntoView({ block: 'start' }))
+  }, [hash])
+
+  // Open and planned trades with their close / edit / open / delete actions (PositionsTable). Kept under "More in the
+  // portfolio" because planned trades and their actions are not part of the holdings list.
   const active = trades
     .filter(x => x.status === 'OPEN' || x.status === 'PLANNED')
     .sort((a, b) => (a.status === b.status ? 0 : a.status === 'OPEN' ? -1 : 1))
+
   return (
-    <>
-      <PortfolioSummary />
-      <CashFlowsCard />
-      <Top10Card />
-      <details className="deep-analysis" open={deep} onToggle={e => setDeep((e.currentTarget as HTMLDetailsElement).open)}><summary>{t('Advanced trading tools')}</summary>
-      <section className="grid main-grid"><EquityChart /><RiskPanel /></section>
-      <PositionsTable
-        title={t('Open Positions')}
-        subtitle={t('Open and planned trades · manual entry')}
-        trades={active}
-        action={<button className="btn" onClick={() => planner.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>{t('＋ New trade')}</button>}
+    <div className="overview">
+      <StaleDataNote />
+      <PortfolioHeader
+        view={vm}
+        onRefresh={() => { void q.refresh() }}
+        action={<button type="button" className="btn overview-primary" aria-expanded={planning} aria-controls="new-trade" onClick={openPlanner}>{t('Record trade')}</button>}
       />
-      <section className="grid bottom-grid">
-        <TradePlanner ref={planner} />
-        <ActivityFeed />
-      </section>
+      {vm.attention.length > 0 && <AttentionStrip items={vm.attention} />}
+
+      {planning && (
+        <section id="new-trade" className="overview-planner" aria-label={t('Record trade')}>
+          <div className="overview-planner-bar">
+            <button type="button" className="btn secondary sm" onClick={() => setPlanning(false)}>{t('Close')}</button>
+          </div>
+          <TradePlanner ref={planner} />
+        </section>
+      )}
+
+      <AllocationSplit view={vm} />
+      {/* HoldingsList renders the single #holdings landmark (where /positions redirects). */}
+      <HoldingsList prices={q} />
+      {/* CashFlowsCard is its own <details>, collapsed by default. */}
+      <CashFlowsCard />
+
+      <details className="deep-analysis overview-more">
+        <summary>{t('More in the portfolio')}</summary>
+        <div className="overview-more-body">
+          <PositionsTable title={t('Open Positions')} subtitle={t('Open and planned trades · manual entry')} trades={active} />
+          <section className="grid main-grid"><EquityChart /><RiskPanel /></section>
+          <ActivityFeed />
+          <Top10Card />
+        </div>
       </details>
-    </>
+    </div>
   )
+}
+
+function reducedMotion() {
+  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 }

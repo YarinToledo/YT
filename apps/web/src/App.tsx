@@ -5,7 +5,6 @@ import { isDemo, supabase } from './lib/data'
 import { StoreProvider } from './lib/store'
 import Layout from './components/Layout'
 import Overview from './pages/Overview'
-import Positions from './pages/Positions'
 import Journal from './pages/Journal'
 import MarketWatch from './pages/MarketWatch'
 import Risk from './pages/Risk'
@@ -36,7 +35,8 @@ function Shell({ email }: { email: string | null }) {
       <Routes>
         <Route element={<Layout email={email} />}>
           <Route index element={<Overview />} />
-          <Route path="positions" element={<Positions />} />
+          {/* /positions merged into the portfolio screen; the Positions page file stays for reference. */}
+          <Route path="positions" element={<Navigate to={{ pathname: '/', hash: '#holdings' }} replace />} />
           <Route path="journal" element={<Journal />} />
           <Route path="watch" element={<MarketWatch />} />
           <Route path="opportunities" element={<Opportunities />} />

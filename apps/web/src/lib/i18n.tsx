@@ -9,6 +9,7 @@ import { STRATEGYSCAN_HE } from './strategyscan-he'
 import { TODAYPLAN_HE } from './todayplan-he'
 import { LONGTERM_HE } from './longterm-he'
 import { SHELL_HE } from './shell-he'
+import { PORTFOLIO_HE } from './portfolio-he'
 
 export type Lang = 'en' | 'he'
 const KEY = 'tradepilot-lang'
@@ -28,6 +29,7 @@ const HE: Record<string, string> = {
   ...TODAYPLAN_HE,
   ...LONGTERM_HE,
   ...SHELL_HE,
+  ...PORTFOLIO_HE,
   "Unrealized P&L": "רווח והפסד לא ממומש",
   "Estimated portfolio value": "שווי תיק משוער",
   "Based on recorded capital and trades \u00b7 USD": "לפי ההון והעסקאות שנרשמו · דולר",
