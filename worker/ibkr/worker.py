@@ -30,6 +30,10 @@ DAY_PLAN=1 (default 0, until the `day-plan` function and its migration are deplo
     fails) and its reply (next-session symbols, `keep`) is saved to .next_symbols.json.
 Every historical request goes through the pacer (pacer.py: HIST_CAP_10M requests per 10 minutes; requests that wait
 are served by priority, then in arrival order).
+Stock types (stocktype.py): each daily_scan and session_bars payload carries "stock_type", IBKR's ContractDetails
+  stockType ("COMMON", "ETF", ...) or null when unknown, for the day plan's "Not an ETF" check. Looked up with
+  reqContractDetails (read-only, outside the historical pacer, one at a time, paced) and cached 30 days in
+  .stock_types.json; no job waits for a lookup longer than a few seconds.
 LT_PRICES=1 (default 0): weekdays 16:45–22:00, after the after-close scan (or from 17:15), once a day: daily closes for
   the long-term planner (ltprices.py): `long-term` price_plan → daily bars → `long-term` prices.
   `python worker.py --lt-prices [--all]` runs it once now (`--all`: budget 2000).
@@ -59,6 +63,7 @@ from ltprices import Got, LtSettings, Pause, lt_due, lt_settings, run_deadline, 
 from nyse import JobTimes, NyseCalendar, Session, cycle_slot, job_times, phase_at
 from orb import OrbFilters, evaluate_orb, top_signals, track
 from pacer import P0, P1, P2, P3, Pacer
+from stocktype import StockTypes, ib_fetch
 from session import (BAR, GL_MIN_PRICE, GL_MIN_VOLUME, GL_SIDES, Bar, DataClock, Focus, daily_context, day_bar_row,
                      day_stats, is_delayed, is_mover, keep_scanned, passes_gainers_losers, previous_sessions,
                      session_payload, split_forming, todays)
@@ -177,6 +182,9 @@ DAY_PLAN_KINDS = frozenset({"session_bars", "day_plan"})
 SYMBOL = re.compile(r"^[A-Z][A-Z0-9.\-]{0,11}$")
 
 PACER = Pacer(CFG.hist_cap_10m)
+# IBKR stock type per symbol (stocktype.py), for the day plan's "Not an ETF" check: cached in .stock_types.json.
+STOCK_TYPES = StockTypes()
+TYPE_GRACE_S = 5.0  # the after-close scan waits at most this long for stock types once its bars are in
 HIST_SEM = asyncio.Semaphore(HIST_CONCURRENCY)
 LT_PACER = Pacer(LT.pace_10m)  # the long-term job's own limit, on top of PACER (ltprices.py)
 LT_SHARED_WAIT = 15 * 60       # an evening long-term request waits this long for a slot in the shared pacer (P2)
@@ -387,6 +395,18 @@ async def bars_daily(ib: IB, contract: Stock, prio: int = P1, max_wait: float | 
 
 def stock(symbol: str) -> Stock:
     return Stock(symbol, "SMART", "USD")
+
+
+def want_types(ib: IB | None, contracts: Iterable[Stock]) -> asyncio.Task | None:
+    """Look up the stock types the cache lacks, in the background (contract details: read-only, outside the
+    historical-data pacer). No job waits for it; rows carry the type once it is cached. Never raises."""
+    try:
+        if ib is None or not ib.isConnected():
+            return None
+        return STOCK_TYPES.start(list(contracts), ib_fetch(ib))
+    except Exception as e:
+        log.warning("stock types: %s", e)
+        return None
 
 
 def big_move(bars: list[list], sessions: int = 3) -> bool:
@@ -923,7 +943,10 @@ async def new_daily_scan(ib: IB, today: date, keep: list[str] | None = None) -> 
 
 async def fetch_daily_scan(ib: IB, scan: DailyScan) -> list[str]:
     """A year of daily bars for each symbol still missing, in fetch order (P1, waiting up to SCAN_WAIT: the pacer
-    serves them in that order). Returns the symbols still missing afterwards."""
+    serves them in that order). Returns the symbols still missing afterwards. Meanwhile the stock types the cache lacks
+    are looked up (not through the pacer); once the bars are in, it waits for them at most TYPE_GRACE_S, and a lookup
+    still running then goes on in the background for the next scan."""
+    types = want_types(ib, [scan.pool[s][0] for s in scan.order])
     async def one(sym: str) -> None:
         try:
             bars = await bars_daily(ib, scan.pool[sym][0], P1, SCAN_WAIT)
@@ -937,12 +960,16 @@ async def fetch_daily_scan(ib: IB, scan: DailyScan) -> list[str]:
             scan.bars[sym] = bars
 
     await asyncio.gather(*(one(s) for s in scan.missing()))
+    if types is not None and not types.done():
+        await asyncio.wait({types}, timeout=TYPE_GRACE_S)
     return scan.missing()
 
 
-def daily_scan_rows(today: date, scan: DailyScan) -> list[dict]:
+def daily_scan_rows(today: date, scan: DailyScan, stock_type: Callable[[str], str | None] | None = None) -> list[dict]:
     """One daily_scan row per symbol with enough bars (the app's strategy scanner evaluates them); also saves the big
-    movers, the symbols for tomorrow's opening bars and the daily context."""
+    movers, the symbols for tomorrow's opening bars and the daily context. `stock_type` is IBKR's stockType ("COMMON",
+    "ETF", ...) from the cache, or None when unknown."""
+    type_of = STOCK_TYPES.get if stock_type is None else stock_type
     results = [(sym, src, scan.bars[sym]) for sym, (_, src) in scan.pool.items() if sym in scan.bars]
     dropped = [sym for sym, src, bars in results if not keep_scanned(src, bars)]
     results = [r for r in results if r[0] not in dropped]
@@ -955,7 +982,8 @@ def daily_scan_rows(today: date, scan: DailyScan) -> list[dict]:
         save_daily_context(last_day, results)
     at = wall_et().isoformat()
     rows = [{"kind": "daily_scan", "trading_day": bars[-1][0], "symbol": sym,
-             "payload": {"sources": src, "bars": bars, "at": at}} for sym, src, bars in results]
+             "payload": {"sources": src, "stock_type": type_of(sym), "bars": bars, "at": at}}
+            for sym, src, bars in results]
     log.info("daily scan: %d symbols with daily bars", len(rows))
     return rows
 
@@ -1004,7 +1032,8 @@ def rows_from(d: Day, got: dict[str, Fetched]) -> list[dict]:
         pc = d.prev_close.get(sym)
         payload = session_payload(d.day, at, today_bars, daily=d.daily.get(sym), prev_close=pc[0] if pc else None,
                                   prev_close_src=pc[1] if pc else None, prev_first5=d.prev_first5.get(sym),
-                                  sources=d.sources.get(sym, ()), clock_start=start, lag_hint=d.clock.lag_s)
+                                  sources=d.sources.get(sym, ()), stock_type=STOCK_TYPES.get(sym), clock_start=start,
+                                  lag_hint=d.clock.lag_s)
         rows.append({"kind": "session_bars", "trading_day": d.day.isoformat(), "symbol": sym, "payload": payload})
     return rows
 
@@ -1127,6 +1156,7 @@ async def job_gap(ib: IB, d: Day, now: datetime) -> None:
     got["SPY"] = spy
     rows = rows_from(d, got)
     await push(rows, chunk=10)
+    want_types(ib, [stock(s) for s in got])
     for s in names:
         if s not in d.plan:
             d.focus.set(s, 10, now, ENGINE_TTL, "gap")
@@ -1149,6 +1179,7 @@ async def job_cycle(ib: IB, d: Day, now: datetime) -> None:
     got, deferred = await fetch_many(ib, wanted)
     rows = rows_from(d, got)
     await push(rows, chunk=10)
+    want_types(ib, [stock(s) for s in got])
     await live_call(d, "live", ranked(d, set(got) | set(d.focus.active(now)))[:LIVE_SYMBOLS], now)
     record(d, "cycle", len(rows))
     log.info("cycle: %d of %d symbols fetched%s, data as of %s", len(rows), len(wanted),
@@ -1223,6 +1254,7 @@ async def job_discovery(ib: IB, d: Day, now: datetime) -> None:
             d.focus.set(sym, 10, now, MOVER_TTL, "mover")
             added += 1
     await push(rows, chunk=10)
+    want_types(ib, [c for c, _ in new])
     record(d, "discovery", added)
     log.info("discovery: %d listed, %d checked, %d without a request slot, %d movers added", len(found),
              len(new) - len(deferred), len(deferred), added)

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Bar } from './indicators'
 import type { MinuteBar, SessionRow } from './intraday'
 import { addSessions, etInstant, minToTime } from './marketClock'
-import { clipRow, evaluateSession, mergeCarried, phaseFor, planDayAt, sessionRowsFromScan, sortPlans, watchHints } from './planEngine'
+import { clipRow, evaluateSession, mergeCarried, phaseFor, planDayAt, sessionRowsFromScan, sortPlans, watchHints, type ScanCandidate } from './planEngine'
 import { applyDailyLimit, DEFAULT_PLAN_SETTINGS } from './planRisk'
 import { scSwingPlan } from './planDaily'
 import { makePlan, type Plan } from './planTypes'
@@ -162,6 +162,27 @@ describe('evaluateSession', () => {
     expect([p.status, p.sessionN, p.order.entry, p.stop, p.armedAt]).toEqual(['waiting', 3, 17.11, 16.39, '10:00'])
     // before 10:00 the same rows only know the forming plan
     expect(evaluateSession({ day: DAY, now: at('09:50'), rows, settings: S }).plans.find(x => x.strategy === 'dayAfter')!.status).toBe('forming')
+  })
+
+  it('D0: a daily_scan candidate carries its IBKR stock_type into the "Not an ETF" check (SC Swing, evening)', () => {
+    const raw = scDaily().map(b => [b.date, b.open, b.high, b.low, b.close, b.volume])
+    const run = (extra: Record<string, unknown>) => {
+      const rows = sessionRowsFromScan([{ symbol: 'SCSW', bars: raw, sources: ['TOP_PERC_GAIN'], ...extra } as ScanCandidate], null, DAY)
+      const plans = evaluateSession({ day: DAY, now: at('20:00', addSessions(DAY, -1)), rows, settings: S }).plans.filter(p => p.strategy === 'scSwing')
+      const etf = plans.map(p => p.checks.find(k => k.key === 'Not an ETF')?.pass)
+      return { stockType: rows[0].stockType, plans, etf }
+    }
+    // absent (old payloads), null and '' stay unknown: the check is not computable and the plan is graded B, as before
+    for (const extra of [{}, { stock_type: null }, { stock_type: '' }]) {
+      const r = run(extra)
+      expect([r.stockType, r.etf, r.plans.map(p => p.quality)]).toEqual([null, [null], ['B']])
+    }
+    // COMMON: the check passes and nothing else holds the grade down
+    const common = run({ stock_type: 'COMMON' })
+    expect([common.stockType, common.etf, common.plans.map(p => [p.status, p.quality])]).toEqual(['COMMON', [true], [['waiting', 'A']]])
+    // ETF: the required check fails, so there is no SC Swing plan
+    const etf = run({ stock_type: 'ETF' })
+    expect([etf.stockType, etf.plans]).toEqual(['ETF', []])
   })
 })
 

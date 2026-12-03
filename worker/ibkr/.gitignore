@@ -11,3 +11,4 @@ worker.log
 .worker.pid
 launchd.out.log
 launchd.err.log
+.stock_types.json

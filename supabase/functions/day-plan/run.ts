@@ -7,7 +7,7 @@ import { etDay, etInstant, nextSessionDay, sessionInfo } from '../_shared/scan/m
 import {
   alertMessages, diffEvents, eodMessages, listedPlans, preopenMessages, type MessageContext, type PlanEvent, type SentAlert,
 } from '../_shared/scan/planAlerts.ts'
-import { evaluateSession, sessionRowsFromScan, type ScanCandidate, type WatchHint } from '../_shared/scan/planEngine.ts'
+import { evaluateSession, scanStockType, sessionRowsFromScan, type ScanCandidate, type WatchHint } from '../_shared/scan/planEngine.ts'
 import { parsePlanSettings, strategyHorizon, takenKey } from '../_shared/scan/planRisk.ts'
 import { parseDayPlan } from '../_shared/scan/planRows.ts'
 import { isClosedStatus, type DayPlanRow, type Plan, type PlanSettings } from '../_shared/scan/planTypes.ts'
@@ -180,13 +180,13 @@ export interface PreopenInput {
   ctx: RunContext
 }
 
-/** Scan candidates from daily_scan rows ({sources, bars, name?}). */
+/** Scan candidates from daily_scan rows ({sources, bars, name?, stock_type?}). */
 export function scanCandidates(rows: readonly SignalRow[], day: string): ScanCandidate[] {
   const out: ScanCandidate[] = []
   for (const r of rows) {
     const p = obj(r.payload)
     if (!r.symbol || r.trading_day !== day || !Array.isArray(p.bars)) continue
-    out.push({ symbol: r.symbol, name: typeof p.name === 'string' ? p.name : null, sources: Array.isArray(p.sources) ? p.sources.filter((s): s is string => typeof s === 'string') : [], bars: p.bars })
+    out.push({ symbol: r.symbol, name: typeof p.name === 'string' ? p.name : null, sources: Array.isArray(p.sources) ? p.sources.filter((s): s is string => typeof s === 'string') : [], bars: p.bars, stock_type: scanStockType(p.stock_type) })
   }
   return out
 }

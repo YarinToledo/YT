@@ -169,7 +169,7 @@ function marketDb(o: { scanDay: string | null; openDay?: string | null; dayPlan?
       if (lt !== undefined) return ok(o.scanDay && o.scanDay < lt ? [{ trading_day: o.scanDay }] : [])
       const d = arg(calls, 'eq', 'trading_day') as string
       return ok(d === o.scanDay ? stamped(calls, [
-        { symbol: 'SCSW', payload: { sources: ['RECENT_MOVER'], at: o.scanAt ?? `${d}T21:35:00Z`, bars: scBars(d) }, created_at: `${d}T21:36:00Z` },
+        { symbol: 'SCSW', payload: { sources: ['RECENT_MOVER'], stock_type: 'COMMON', at: o.scanAt ?? `${d}T21:35:00Z`, bars: scBars(d) }, created_at: `${d}T21:36:00Z` },
         { symbol: 'DAFT', payload: { sources: ['RECENT_MOVER'], bars: daBars(d) }, created_at: `${d}T21:36:00Z` },
         { symbol: 'NOBARS', payload: {}, created_at: `${d}T21:36:00Z` },
       ] as Signal[]) : [])
@@ -189,6 +189,8 @@ describe('D0: the plan built in the browser from daily_scan and opening_bars', (
     const s = (await loadScanInputs(DAY, db))!
     expect([s.scanDay, s.at, s.openingDay, s.candidates.map(c => c.symbol), [...s.opening!.keys()]]).toEqual([prev, `${prev}T21:36:00Z`, DAY, ['DAFT', 'SCSW'], ['DAFT']])
     expect(log[0]).toEqual([['from', ['market_signals']], ['select', ['trading_day']], ['eq', ['kind', 'daily_scan']], ['lt', ['trading_day', DAY]], ['order', ['trading_day', { ascending: false }]], ['limit', [1]]])
+    // the worker's IBKR stock_type is read when present; an older payload without it stays unknown
+    expect(s.candidates.map(c => [c.symbol, c.stock_type])).toEqual([['DAFT', null], ['SCSW', 'COMMON']])
     expect(await loadScanInputs(DAY, marketDb({ scanDay: null }).db)).toBeNull()
     expect(await loadScanInputs(DAY, routeDb(() => fail).db)).toBeNull()
   })
@@ -200,6 +202,7 @@ describe('D0: the plan built in the browser from daily_scan and opening_bars', (
     expect([evening.stale, evening.scanDay, evening.openingDay, evening.result.phase]).toEqual([false, prev, null, 'pre'])
     const sc = evening.result.plans.find(p => p.strategy === 'scSwing')!
     expect([sc.symbol, sc.status, sc.order.type, sc.order.tif, sc.order.entry]).toEqual(['SCSW', 'waiting', 'STP LMT', 'GTC', 3.38])
+    expect(sc.checks.find(k => k.key === 'Not an ETF')!.pass).toBe(true)
     expect(evening.result.plans.find(p => p.strategy === 'dayAfter')!.status).toBe('forming')
     const late = planFromScan(inputs, { day: DAY, now: at('11:00'), settings: S })
     const da = late.result.plans.find(p => p.strategy === 'dayAfter')!

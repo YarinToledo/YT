@@ -252,11 +252,20 @@ export function evaluateSession(input: EngineInput): EngineResult {
 // D0 / fallback input: the evening daily_scan plus the opening_bars of `day`
 // ---------------------------------------------------------------------------------------------------------------
 
-export interface ScanCandidate { symbol: string; name?: string | null; sources?: string[]; bars: unknown }
+/** One `daily_scan` candidate. `stock_type` is the IBKR ContractDetails.stockType the worker adds ('COMMON', 'ETF',
+ * 'ETN', 'ADR', 'REIT', …); null or absent = unknown (older payloads have none). */
+export interface ScanCandidate { symbol: string; name?: string | null; sources?: string[]; bars: unknown; stock_type?: string | null }
+
+/** A daily_scan payload's `stock_type`: a non-empty string, else null (unknown). */
+export function scanStockType(x: unknown): string | null {
+  return typeof x === 'string' && x.trim() !== '' ? x.trim() : null
+}
 
 /** Session rows built from the worker's `daily_scan` candidates (a year of daily bars) and, when they are for `day`,
- * its `opening_bars` (today's 5-minute bars 09:30–09:55). No stock type, no previous first-5-minute volumes and no
- * delay figures exist in these rows, so the checks that need them are not computable (grade B, never blocking). */
+ * its `opening_bars` (today's 5-minute bars 09:30–09:55). The stock type is the candidate's `stock_type` when the
+ * worker sent one (null = unknown, as in older scans: 'Not an ETF' is then not computable). No previous
+ * first-5-minute volumes and no delay figures exist in these rows, so the checks that need them are not computable
+ * (grade B, never blocking). */
 export function sessionRowsFromScan(candidates: ScanCandidate[], opening: ReadonlyMap<string, unknown> | null, day: string): SessionRow[] {
   const out: SessionRow[] = []
   for (const c of candidates) {
@@ -265,7 +274,7 @@ export function sessionRowsFromScan(candidates: ScanCandidate[], opening: Readon
     const m5 = opening ? toMinuteBars(opening.get(c.symbol)).filter(b => b.min >= OPEN_MIN) : []
     const prev = daily.length ? daily[daily.length - 1].close : null
     out.push({
-      v: 1, symbol: c.symbol, day, fetchedAt: null, asOf: asOfTime(m5, 5), lagS: null, delayed: false, name: c.name ?? null, stockType: null,
+      v: 1, symbol: c.symbol, day, fetchedAt: null, asOf: asOfTime(m5, 5), lagS: null, delayed: false, name: c.name ?? null, stockType: scanStockType(c.stock_type),
       sources: c.sources ?? [], prevClose: prev, prevCloseSrc: prev == null ? null : 'daily', daily, prevFirst5: [], m5, m5Live: null, m1: [], m1Live: null,
     })
   }

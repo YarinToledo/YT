@@ -12,7 +12,7 @@ import { isDemo, supabase } from './data'
 import { parseSessionRow, type SessionRow } from './intraday'
 import { calendarKnown, etDay, etInstant, etParts, israelTime, minToTime, prevSessionDay, sessionInfo, timeToMin, type MarketPhase, type SessionInfo } from './marketClock'
 import { buildDemoDay, DEMO_LABEL } from './planDemo'
-import { evaluateSession, phaseFor, planDayAt, sessionRowsFromScan, sortPlans, type EngineResult, type ScanCandidate } from './planEngine'
+import { evaluateSession, phaseFor, planDayAt, scanStockType, sessionRowsFromScan, sortPlans, type EngineResult, type ScanCandidate } from './planEngine'
 import { applyDailyLimit, DAILY_TRADE_LIMIT, takenKey } from './planRisk'
 import { parseDayPlan } from './planRows'
 import type { DayPlanRow, Plan, PlanNote, PlanSettings, PlanStatus, PlanStrategy } from './planTypes'
@@ -256,7 +256,7 @@ export async function loadScanInputs(day: string, db: Db | null = defaultDb(), p
         if (!symbol || !obj(r.payload) || !Array.isArray(r.payload.bars)) continue
         const p = r.payload
         at = newer(at, str(p.at) ?? str(r.created_at))
-        candidates.push({ symbol, name: str(p.name), sources: Array.isArray(p.sources) ? p.sources.filter((s): s is string => typeof s === 'string') : [], bars: p.bars })
+        candidates.push({ symbol, name: str(p.name), sources: Array.isArray(p.sources) ? p.sources.filter((s): s is string => typeof s === 'string') : [], bars: p.bars, stock_type: scanStockType(p.stock_type) })
       }
       candidates.sort((a, b) => (a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : 0))
       scan = { at, candidates, scanStamp: stampOf(stampRows(rows)) }
