@@ -13,6 +13,10 @@ env_value() {
   line="$(grep -E "^[[:space:]]*(export[[:space:]]+)?$1=" "$ENV_FILE" | tail -n 1)" || return 1
   val="${line#*=}"
   val="${val%$'\r'}"
+  # Trim surrounding whitespace: "KEY= value" pasted with a space must still work (pg_dump reads " postgresql://…"
+  # as a database name and falls back to the local socket).
+  val="${val#"${val%%[![:space:]]*}"}"
+  val="${val%"${val##*[![:space:]]}"}"
   if [[ ${#val} -ge 2 && ( ( "${val:0:1}" == "'" && "${val: -1}" == "'" ) || ( "${val:0:1}" == '"' && "${val: -1}" == '"' ) ) ]]; then
     val="${val:1:${#val}-2}"
   fi
