@@ -1,0 +1,62 @@
+// Quotes mode of market-data: FMP first, Finnhub for the symbols FMP does not price (its free plan answers 402 for most
+// small caps). Both keys stay on the server; the browser only sees prices and where they came from.
+
+const FMP = 'https://financialmodelingprep.com/stable'
+const FINNHUB = 'https://finnhub.io/api/v1'
+
+export interface QuoteOut {
+  symbol: string
+  price?: number | null
+  change?: number | null
+  changePct?: number | null
+  /** Exchange time of the price, Unix seconds. */
+  timestamp?: number | null
+  /** Set when the price did not come from FMP. */
+  source?: 'Finnhub'
+  error?: string
+}
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+
+export async function fmpQuote(sym: string, key: string, fetcher: typeof fetch = fetch): Promise<QuoteOut> {
+  try {
+    const r = await fetcher(`${FMP}/quote?symbol=${encodeURIComponent(sym)}&apikey=${key}`)
+    const d = await r.json().catch(() => null)
+    const q = Array.isArray(d) ? d[0] : null
+    if (!r.ok || !q) return { symbol: sym, error: String(r.status) }
+    return {
+      symbol: sym,
+      price: q.price ?? null,
+      change: q.change ?? null,
+      changePct: q.changePercentage ?? q.changesPercentage ?? null,
+      timestamp: q.timestamp ?? null,
+    }
+  } catch (e) {
+    return { symbol: sym, error: String((e as Error).message ?? e) }
+  }
+}
+
+/** Finnhub /quote: {c, d, dp, pc, t}. An unknown symbol answers 200 with c = 0 and t = 0, which counts as no price. */
+export async function finnhubQuote(sym: string, key: string, fetcher: typeof fetch = fetch): Promise<QuoteOut> {
+  try {
+    const r = await fetcher(`${FINNHUB}/quote?symbol=${encodeURIComponent(sym)}`, { headers: { 'X-Finnhub-Token': key } })
+    const d = await r.json().catch(() => null)
+    const price = num(d?.c)
+    if (!r.ok || price == null || price <= 0 || !num(d?.t)) return { symbol: sym, error: `Finnhub ${r.ok ? 'no price' : r.status}` }
+    return { symbol: sym, price, change: num(d.d), changePct: num(d.dp), timestamp: num(d.t), source: 'Finnhub' }
+  } catch (e) {
+    return { symbol: sym, error: `Finnhub ${String((e as Error).message ?? e)}` }
+  }
+}
+
+const priced = (q: QuoteOut) => !q.error && typeof q.price === 'number' && q.price > 0
+
+/** One symbol: FMP, then Finnhub when FMP gave no price. With neither priced, FMP's error is kept (plus Finnhub's). */
+export async function quoteWithFallback(sym: string, keys: { fmp?: string; finnhub?: string }, fetcher: typeof fetch = fetch): Promise<QuoteOut> {
+  const first = keys.fmp ? await fmpQuote(sym, keys.fmp, fetcher) : null
+  if (first && priced(first)) return first
+  if (!keys.finnhub) return first ?? { symbol: sym, error: 'no market-data key' }
+  const second = await finnhubQuote(sym, keys.finnhub, fetcher)
+  if (priced(second)) return second
+  return first ? { symbol: sym, error: `${first.error ?? 'no price'}; ${second.error}` } : second
+}

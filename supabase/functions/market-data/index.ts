@@ -1,12 +1,13 @@
 // Supabase Edge Function: market-data
 // Proxies Financial Modeling Prep so the API key never reaches the browser, and runs the
 // AI analyst (Claude) on the data the app already computed.
-// Secrets: FMP_API_KEY (market data), ANTHROPIC_API_KEY (AI analyst, optional). SUPABASE_SERVICE_ROLE_KEY (provided by
+// Secrets: FMP_API_KEY (market data), FINNHUB_API_KEY (quote fallback for symbols FMP does not price, optional), ANTHROPIC_API_KEY (AI analyst, optional). SUPABASE_SERVICE_ROLE_KEY (provided by
 // Supabase) writes the long-term AI usage counter in lt_reference.
 // Only signed-in users of this project can call it (the anon key alone is rejected).
 
 import Anthropic from 'npm:@anthropic-ai/sdk@1.11.0'
 import { loadSnapshot } from './snapshot.ts'
+import { quoteWithFallback } from './quotes.ts'
 import { COMPANY_RESEARCH_SYSTEM, COMPANY_RESEARCH_TOOL, safeSourceUrl, verifyCompanyReport } from './research.ts'
 import {
   LT_AI_DAILY_MAX, LT_INPUTS_SYSTEM, LT_INPUTS_TOOL, ltInputsPrompt, parseLtInputsRequest, reservedCount, usageKeepFrom, usageKey, verifyLtInputs,
@@ -419,7 +420,8 @@ Deno.serve(async (req: Request) => {
   }
 
   const key = Deno.env.get('FMP_API_KEY')
-  if (!key && (body?.scan || Array.isArray(body?.symbols))) return json({ error: 'FMP_API_KEY secret is not set in Supabase' }, 500)
+  const finnhubKey = Deno.env.get('FINNHUB_API_KEY') || undefined
+  if (!key && (body?.scan || (Array.isArray(body?.symbols) && !finnhubKey))) return json({ error: 'FMP_API_KEY secret is not set in Supabase' }, 500)
 
   // Scan mode: { scan: { extra: [...] } } → hot-stock candidates with daily bars.
   if (body?.scan) return await runScan(key!, Array.isArray(body.scan.extra) ? body.scan.extra.slice(0, 20) : [])
@@ -429,23 +431,7 @@ Deno.serve(async (req: Request) => {
     const symbols = [...new Set((body.symbols as unknown[]).map(x => String(x).trim().toUpperCase()))]
       .filter(x => /^[A-Z0-9.\-]{1,12}$/.test(x))
       .slice(0, 30)
-    const quotes = await Promise.all(symbols.map(async sym => {
-      try {
-        const r = await fetch(`${FMP}/quote?symbol=${encodeURIComponent(sym)}&apikey=${key}`)
-        const d = await r.json().catch(() => null)
-        const q = Array.isArray(d) ? d[0] : null
-        if (!r.ok || !q) return { symbol: sym, error: String(r.status) }
-        return {
-          symbol: sym,
-          price: q.price ?? null,
-          change: q.change ?? null,
-          changePct: q.changePercentage ?? q.changesPercentage ?? null,
-          timestamp: q.timestamp ?? null,
-        }
-      } catch (e) {
-        return { symbol: sym, error: String((e as Error).message ?? e) }
-      }
-    }))
+    const quotes = await Promise.all(symbols.map(sym => quoteWithFallback(sym, { fmp: key, finnhub: finnhubKey })))
     return json({ quotes, fetchedAt: new Date().toISOString() })
   }
 

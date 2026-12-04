@@ -132,9 +132,11 @@ function HoldingsListLoaded({ prices, onResearch }: { prices: HoldingQuotes; onR
   const snapshot = useMemo(() => portfolioSnapshot(trades, capital, prices.quotes, prices.now), [trades, capital, prices.quotes, prices.now])
   const groups = useMemo(() => holdingsView(trades, snapshot, { quotes: prices.quotes, quoteFailed: prices.failed, demo: isDemo, now: prices.now }), [trades, snapshot, prices.quotes, prices.failed, prices.now])
 
-  // An FMP price shows when it was retrieved; an IBKR fallback shows its source and data time (a close or a delayed bar).
-  const priceSource = (ibkr: HoldingGroup['ibkr'], at: number) =>
-    ibkr ? `IBKR · ${ibkrLabelText(ibkr, prices.now, t, lang)}` : t('Retrieved {time}', { time: hhmm(at, lang) })
+  // An FMP price shows when it was retrieved (a Finnhub fallback also names its source); an IBKR fallback shows its
+  // source and data time (a close or a delayed bar).
+  const priceSource = (ibkr: HoldingGroup['ibkr'], at: number, symbol: string) =>
+    ibkr ? `IBKR · ${ibkrLabelText(ibkr, prices.now, t, lang)}`
+      : `${prices.quotes[symbol]?.source === 'Finnhub' ? `Finnhub · ` : ''}${t('Retrieved {time}', { time: hhmm(at, lang) })}`
   const toggle = (key: string) => setOpen(s => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n })
   const costBasis = groups.some(g => g.direction === 'LONG') && snapshot.basis === 'cost'
 
@@ -186,8 +188,8 @@ function HoldingsListLoaded({ prices, onResearch }: { prices: HoldingQuotes; onR
                     </td>
                     <td className="num" data-label={t('Last price')}>
                       <span className="hl-val">
-                        {g.price != null ? <>{px(g.price)}<span className="hl-sub">{priceSource(g.ibkr, g.at!)}</span></>
-                          : notValued && shortQuote.price != null ? <>{px(shortQuote.price)}<span className="hl-sub">{priceSource(prices.quotes[g.symbol]?.source === 'IBKR' ? prices.quotes[g.symbol].ibkr ?? null : null, shortQuote.at!)}</span></>
+                        {g.price != null ? <>{px(g.price)}<span className="hl-sub">{priceSource(g.ibkr, g.at!, g.symbol)}</span></>
+                          : notValued && shortQuote.price != null ? <>{px(shortQuote.price)}<span className="hl-sub">{priceSource(prices.quotes[g.symbol]?.source === 'IBKR' ? prices.quotes[g.symbol].ibkr ?? null : null, shortQuote.at!, g.symbol)}</span></>
                             : <span className="hl-missing" title={g.priceState === 'missing' && g.quoteError ? g.quoteError : undefined}><b>{t('No price')}</b><span className="hl-sub">{reason}</span></span>}
                       </span>
                     </td>

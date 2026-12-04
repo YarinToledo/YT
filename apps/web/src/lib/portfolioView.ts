@@ -63,7 +63,8 @@ export const REASON_KEYS: Readonly<Record<ReasonCode, string>> = Object.freeze({
 
 export type QuotesState = 'demo' | 'none' | 'loading' | 'expired' | 'failed' | 'partial' | 'fresh'
 export interface QuotesView {
-  source: 'FMP' | 'demo'
+  /** 'FMP + Finnhub' when at least one held symbol is priced by the Finnhub fallback. */
+  source: 'FMP' | 'FMP + Finnhub' | 'demo'
   state: QuotesState
   /** Oldest retrieval time (epoch ms) among the held symbols' prices: the time the whole valuation depends on. This is
    * when the app fetched the price, not the exchange time (FMP's timestamp is not kept, review §4.5). */
@@ -202,6 +203,7 @@ function quotesView(i: Ctx): QuotesView {
   const missing: string[] = []
   const ibkr: IbkrPrice[] = []
   let fmpPriced = 0
+  let finnhub = false
   for (const s of symbols) {
     const q = i.quotes[s]
     const c = checkQuote(q, i.now)
@@ -210,6 +212,7 @@ function quotesView(i: Ctx): QuotesView {
     // An IBKR fallback price is listed with its own data time, not counted as an FMP retrieval.
     if (!c.problem && q?.source === 'IBKR' && q.ibkr) { ibkr.push(q.ibkr); continue }
     if (!c.problem) fmpPriced++
+    if (q?.source === 'Finnhub') finnhub = true
     if (c.at != null) fetchedAt = fetchedAt == null ? c.at : Math.min(fetchedAt, c.at)
   }
   if (fetchedAt == null && symbols.length && !missing.length && !expired && !ibkr.length && i.fetchedAt != null) fetchedAt = i.fetchedAt
@@ -222,7 +225,7 @@ function quotesView(i: Ctx): QuotesView {
           : i.quotesFailed && missing.length ? 'failed'
             : missing.length ? 'partial'
               : 'fresh'
-  return { source: i.demo ? 'demo' : 'FMP', state, fetchedAt, validMin: QUOTE_VALID_MIN, expired, missing, refreshFailed: !i.demo && !!i.quotesFailed, ibkr, fmpPriced, now: i.now }
+  return { source: i.demo ? 'demo' : finnhub ? 'FMP + Finnhub' : 'FMP', state, fetchedAt, validMin: QUOTE_VALID_MIN, expired, missing, refreshFailed: !i.demo && !!i.quotesFailed, ibkr, fmpPriced, now: i.now }
 }
 
 /** Why the priced numbers are missing, in order of what the user can do about it. */

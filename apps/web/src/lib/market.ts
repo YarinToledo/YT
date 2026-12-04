@@ -205,8 +205,9 @@ export async function fetchMarketData(symbol: string, force = false): Promise<Ma
 
 export interface Quote {
   at?: number; symbol: string; price: number | null; change: number | null; changePct: number | null; error?: string
-  /** Set when the price is an IBKR fallback (ibkrPrices.ts) because FMP gave none; `ibkr` holds its data time. */
-  source?: 'IBKR'
+  /** Set when the price did not come from FMP: 'Finnhub' is the server's fallback (market-data quotes.ts), 'IBKR' the
+   * browser's last fallback (ibkrPrices.ts), with its data time in `ibkr`. */
+  source?: 'IBKR' | 'Finnhub'
   ibkr?: IbkrPrice
 }
 
