@@ -33,11 +33,11 @@ export function openingCandles(bars5: RawBar[]): OpeningCandles | null {
 
 const FOOTER = (appUrl: string) => `\n\nפרטים ומדריך כניסה: ${appUrl}/scanner\nבדיקת כללים מהשיעורים, לא המלצה. בדוק חדשות וגרף לפני כניסה.`
 
-/** After the close: what meets all conditions for the next session. */
-export function closeAlert(day: string, rows: SymbolBars[], appUrl: string): string {
+/** After the close: what meets all conditions for the next session. Null when nothing does (no message is sent). */
+export function closeAlert(day: string, rows: SymbolBars[], appUrl: string): string | null {
   const hits = nextSessionHits(rows)
   const head = `📊 <b>סורק TOLEDO TRADING TEAM</b> · מסחר ${day} · ${rows.length} מניות נבדקו`
-  if (hits.length === 0) return `${head}\n\nאין היום מניה שעומדת בכל התנאים של אסטרטגיות היום הבא.${FOOTER(appUrl)}`
+  if (hits.length === 0) return null
   const lines = hits.map(h => {
     const base = `• <b>${h.symbol}</b> · ${HE[h.strategy]} · סגירה ${usd(h.price)}${pct(h.movePct)}`
     if (h.strategy === 'scSwing' && h.levels) return `${base}\n   קנייה STP LMT ${usd(h.levels.entry)} · סטופ ${usd(h.levels.stop)} · יעד ${h.levels.rr}R ${usd(h.levels.target)}`

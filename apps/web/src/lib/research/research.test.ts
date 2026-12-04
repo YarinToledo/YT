@@ -63,12 +63,12 @@ const now = new Date('2026-11-24T12:00').getTime()
 describe('assess', () => {
   it('conservative margin, exposure and real completeness', () => {
     const a = assess(input, policy, now)
-    expect(a.margin).toBe(25)
+    expect(a.margin).toBeCloseTo(33.33, 2) // 80 ÷ 60 − 1, the course calculator's definition
     expect(a.exposure).toBe(10)
     expect(a.complete).toBe(true)
   })
   it('negative margin and invalid valuation ordering', () => {
-    expect(assess({ ...input, price: '90' }, policy, now).margin).toBe(-12.5)
+    expect(assess({ ...input, price: '90' }, policy, now).margin).toBeCloseTo(-11.11, 2)
     expect(assess({ ...input, bear: '110' }, policy, now).margin).toBeNull()
   })
   it('trade size is capped by both planned loss and purchase budget', () => {

@@ -305,7 +305,8 @@ export function preopenMessages(rows: readonly DayPlanRow[], o: { scanDay: strin
   const { nextDay, ctx } = o
   const header = `🌙 <b>תוכנית המסחר ליום ${nextDay}</b> · לפי הסריקה של ${o.scanDay}`
   const items = listedPlans(rows)
-  if (!items.length) return pack(header, ['אין מניה שעומדת בכל הכללים לפתיחה הבאה. אפס הוא תוצאה רגילה.'], ctx)
+  // Nothing for the next session: no message (a nightly "0 results" text was noise; the app still shows the empty plan).
+  if (!items.length) return []
   const held = items.filter(({ p }) => p.status === 'triggered')
   const orders = items.filter(({ p }) => p.status === 'waiting' && p.stop != null)
   const watch = items.filter(({ p }) => p.status === 'forming' || (p.status === 'waiting' && p.stop == null))
@@ -322,6 +323,8 @@ export function preopenMessages(rows: readonly DayPlanRow[], o: { scanDay: strin
       return `• ${head(p)}\n${indent([what])}`
     }))
   }
+  const conflicted = [...new Set(items.filter(({ p }) => p.notes.some(n => n.key.startsWith('Conflict: '))).map(({ p }) => p.symbol))]
+  if (conflicted.length) blocks.push(`⚠️ תוכניות לונג ושורט סותרות על ${conflicted.join(', ')}: אפשר להחזיק רק צד אחד`)
   const blocked = items.filter(({ p }) => p.status === 'blocked')
   if (blocked.length) blocks.push(`⛔ ${blocked.length} תוכניות חסומות: כבר נפתחו 2 עסקאות ביום המסחר`)
   return pack(header, blocks, ctx)
@@ -343,7 +346,7 @@ function resultHe(p: Plan): string {
 export function eodMessages(rows: readonly DayPlanRow[], day: string, ctx: MessageContext): string[] {
   const header = `📒 <b>סיכום יום ${day}</b>\nמה הייתה עושה הפקודה של כל כלל, לא הביצועים שלך`
   const plans = rows.flatMap(r => r.plans).filter(p => p.status !== 'near' && p.status !== 'forming' && (p.entryDay === day || p.fill != null || p.status === 'triggered'))
-  if (!plans.length) return pack(header, ['לא היו היום תוכניות שעמדו בכללים. אפס הוא תוצאה רגילה.'], ctx)
+  if (!plans.length) return []
   const lines = plans.map(p => {
     const r = p.exit ? rText(p.exit.r) : p.status === 'triggered' ? rText(p.rNow) : ''
     return `${RLM}• ${head(p)}: ${resultHe(p)}${r}`

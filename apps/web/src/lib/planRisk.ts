@@ -162,6 +162,32 @@ export function applyDailyLimit(plans: Plan[], tradesToday: number, limit = DAIL
   })
 }
 
+/** Note keys for a stock with open plans on both sides (e.g. CBIO on 2026-12-03: a gap short held while a day-after
+ * long waited). Each rule's plan stays as its rule made it; the note tells that only one side can be held. */
+export const SIDE_CONFLICT_KEYS = Object.freeze({
+  long: 'Conflict: a short plan is also open on this stock. Only one side can be held.',
+  short: 'Conflict: a long plan is also open on this stock. Only one side can be held.',
+})
+const CONFLICT_OPEN: readonly Plan['status'][] = ['waiting', 'forming', 'triggered']
+
+/** Adds (or clears) the side-conflict note: a plan gets it while another plan on the same symbol, on the other side, is
+ * still open. Statuses, levels and orders are unchanged. Idempotent. */
+export function markSideConflicts(plans: Plan[]): Plan[] {
+  const sides = new Map<string, Set<PlanSide>>()
+  for (const p of plans) if (CONFLICT_OPEN.includes(p.status)) {
+    const s = sides.get(p.symbol) ?? new Set<PlanSide>()
+    s.add(p.side); sides.set(p.symbol, s)
+  }
+  const keys = new Set<string>(Object.values(SIDE_CONFLICT_KEYS))
+  return plans.map(p => {
+    const had = p.notes.some(n => keys.has(n.key))
+    const conflict = CONFLICT_OPEN.includes(p.status) && (sides.get(p.symbol)?.size ?? 0) > 1
+    if (!conflict && !had) return p
+    const notes = p.notes.filter(n => !keys.has(n.key))
+    return { ...p, notes: conflict ? [...notes, { key: SIDE_CONFLICT_KEYS[p.side] }] : notes }
+  })
+}
+
 /** Warnings for the position value at a size: above 6× equity for same-day plans (risk-full@16:34), above 1× for
  * multi-day plans (A). */
 export function positionWarnings(positionValue: number, equity: number, horizon: 'day' | 'multi'): PlanNote[] {

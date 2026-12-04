@@ -4,6 +4,7 @@ import { useStore } from '../lib/store'
 import { normalizeSymbol } from '../lib/validate'
 import { fetchQuotes, type Quote } from '../lib/market'
 import { isDemo } from '../lib/data'
+import { withIbkrFallback } from '../lib/ibkrPrices'
 import { canShowAccountData, loadErrorReason } from '../lib/loadState'
 import { clockLabel, requestTimeAfter, watchRows, watchSource, type WatchRequest, type WatchRow as Row } from '../lib/watchView'
 import WatchRow from '../components/opportunities/WatchRow'
@@ -23,21 +24,32 @@ export function useWatchQuotes(symbolsKey: string): WatchRequest & { quotes: Rec
   const [settledFor, setSettledFor] = useState<string | null>(null)
   const [now, setNow] = useState(Date.now())
   const seq = useRef(0)
+  const held = useRef(quotes)
+  held.current = quotes
   const load = useCallback(async (force: boolean) => {
     if (isDemo || !symbolsKey) return
     const id = ++seq.current
     const startedAt = Date.now()
+    const list = symbolsKey.split(',')
+    let base: Record<string, Quote>
     setBusy(true); setFailed(false); setError(null)
     try {
-      const q = await fetchQuotes(symbolsKey.split(','), force)
+      const q = await fetchQuotes(list, force)
       if (id !== seq.current) return
+      base = q
       // Only a call that reached the price service counts as a request (a cache answer keeps the earlier time).
       setQuotes(q); setRequestedAt(prev => requestTimeAfter(prev, startedAt, q))
     } catch (e) {
-      if (id === seq.current) { setFailed(true); setError((e as Error).message || null) }
+      if (id !== seq.current) return
+      setFailed(true); setError((e as Error).message || null)
+      base = held.current
     } finally {
       if (id === seq.current) { setBusy(false); setSettledFor(symbolsKey); setNow(Date.now()) }
     }
+    // As on the holdings list: a symbol neither FMP nor Finnhub priced falls back, in the background, to the latest IBKR
+    // price from market_signals, labelled with its own data time (ibkrPrices.ts).
+    const q = await withIbkrFallback(base, list).catch(() => base)
+    if (id === seq.current && q !== base) { setQuotes(q); setNow(Date.now()) }
   }, [symbolsKey])
   useEffect(() => { load(false) }, [load])
   useEffect(() => { const h = window.setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(h) }, [])

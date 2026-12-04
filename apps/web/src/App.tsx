@@ -5,22 +5,23 @@ import { isDemo, supabase } from './lib/data'
 import { StoreProvider } from './lib/store'
 import Layout from './components/Layout'
 import Overview from './pages/Overview'
-import Journal from './pages/Journal'
-import MarketWatch from './pages/MarketWatch'
-import Risk from './pages/Risk'
-import Analytics from './pages/Analytics'
-import Settings from './pages/Settings'
 import Login from './pages/Login'
-import Analyze from './pages/Analyze'
-import HotStocks from './pages/HotStocks'
-import Scanner from './pages/Scanner'
-import Research from './pages/Research'
-import Agents from './pages/Agents'
-import Opportunities from './pages/Opportunities'
-import More from './pages/More'
 import { useT } from './lib/i18n'
 
 // The two plan pages carry the rule engines; load them on first visit so the main bundle stays small.
+// Every page but the start page (My portfolio) and Login loads on first visit, keeping the first download small.
+const Journal = lazy(() => import('./pages/Journal'))
+const MarketWatch = lazy(() => import('./pages/MarketWatch'))
+const Risk = lazy(() => import('./pages/Risk'))
+const Analytics = lazy(() => import('./pages/Analytics'))
+const Settings = lazy(() => import('./pages/Settings'))
+const Analyze = lazy(() => import('./pages/Analyze'))
+const HotStocks = lazy(() => import('./pages/HotStocks'))
+const Scanner = lazy(() => import('./pages/Scanner'))
+const Research = lazy(() => import('./pages/Research'))
+const Agents = lazy(() => import('./pages/Agents'))
+const Opportunities = lazy(() => import('./pages/Opportunities'))
+const More = lazy(() => import('./pages/More'))
 const TodayPlan = lazy(() => import('./pages/TodayPlan'))
 const LongTerm = lazy(() => import('./pages/LongTerm'))
 
@@ -37,20 +38,20 @@ function Shell({ email }: { email: string | null }) {
           <Route index element={<Overview />} />
           {/* /positions merged into the portfolio screen; the Positions page file stays for reference. */}
           <Route path="positions" element={<Navigate to={{ pathname: '/', hash: '#holdings' }} replace />} />
-          <Route path="journal" element={<Journal />} />
-          <Route path="watch" element={<MarketWatch />} />
-          <Route path="opportunities" element={<Opportunities />} />
-          <Route path="analyze" element={<Analyze />} />
-          <Route path="more" element={<More />} />
-          <Route path="hot" element={<HotStocks />} />
-          <Route path="scanner" element={<Scanner />} />
-          <Route path="research" element={<Research />} />
-          <Route path="agents" element={<Agents />} />
+          <Route path="journal" element={<Lazy><Journal /></Lazy>} />
+          <Route path="watch" element={<Lazy><MarketWatch /></Lazy>} />
+          <Route path="opportunities" element={<Lazy><Opportunities /></Lazy>} />
+          <Route path="analyze" element={<Lazy><Analyze /></Lazy>} />
+          <Route path="more" element={<Lazy><More /></Lazy>} />
+          <Route path="hot" element={<Lazy><HotStocks /></Lazy>} />
+          <Route path="scanner" element={<Lazy><Scanner /></Lazy>} />
+          <Route path="research" element={<Lazy><Research /></Lazy>} />
+          <Route path="agents" element={<Lazy><Agents /></Lazy>} />
           <Route path="plan" element={<Lazy><TodayPlan /></Lazy>} />
           <Route path="long-term" element={<Lazy><LongTerm /></Lazy>} />
-          <Route path="risk" element={<Risk />} />
-          <Route path="analytics" element={<Analytics />} />
-          <Route path="settings" element={<Settings email={email} />} />
+          <Route path="risk" element={<Lazy><Risk /></Lazy>} />
+          <Route path="analytics" element={<Lazy><Analytics /></Lazy>} />
+          <Route path="settings" element={<Lazy><Settings email={email} /></Lazy>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

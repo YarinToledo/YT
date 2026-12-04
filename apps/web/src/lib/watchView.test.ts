@@ -43,6 +43,17 @@ describe('watchRow', () => {
   })
 })
 
+describe('watchRow price source', () => {
+  it('carries the Finnhub and IBKR fallback sources; an FMP price has none', () => {
+    const at = now - 30_000
+    expect(watchRow(item('AAPL'), [], { symbol: 'AAPL', price: 1, change: 0, changePct: 0, at }, req()).source).toBeNull()
+    expect(watchRow(item('DRUG'), [], { symbol: 'DRUG', price: 37, change: 4, changePct: 12, at, source: 'Finnhub' }, req()).source).toBe('Finnhub')
+    const ibkr = { symbol: 'VSXY', price: 75.5, kind: 'close' as const, at: '2026-12-03T21:00:00Z', day: '2026-12-03' }
+    const r = watchRow(item('VSXY'), [], { symbol: 'VSXY', price: 75.5, change: null, changePct: null, at, source: 'IBKR', ibkr: ibkr as never }, req())
+    expect([r.state, r.source, r.ibkr]).toEqual(['ok', 'IBKR', ibkr])
+  })
+})
+
 describe('quoteTimeOf', () => {
   it('reads the FMP timestamp in seconds or ms', () => {
     const ts = Math.floor((now - 30 * 60_000) / 1000)

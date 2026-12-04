@@ -7,6 +7,7 @@
  * the service's own.
  */
 import type { Quote } from './market'
+import type { IbkrPrice } from './ibkrPrices'
 import type { Trade, WatchItem } from './types'
 import { QUOTE_VALID_MIN } from './portfolioView'
 
@@ -51,6 +52,9 @@ export interface WatchRow {
   origin: WatchOrigin | null
   /** Retrieved more than WATCH_RECENT_MIN minutes ago. */
   old: boolean
+  /** Set when the price did not come from FMP: the server's Finnhub fallback, or the IBKR fallback (data time in `ibkr`). */
+  source: NonNullable<Quote['source']> | null
+  ibkr: IbkrPrice | null
 }
 
 export interface WatchRequest {
@@ -92,7 +96,7 @@ export function watchRow(item: WatchItem, trades: Trade[], quote: Quote | undefi
     symbol: item.symbol, company: item.company, note: item.note, createdAt: item.created_at,
     trades: trades.filter(t => t.symbol === item.symbol).length,
     state: 'loading', price: null, change: null, changePct: null, direction: null, quoteError: null,
-    quoteTime: null, fetchedAt: null, origin: null, old: false,
+    quoteTime: null, fetchedAt: null, origin: null, old: false, source: null, ibkr: null,
   }
   if (req.demo) return { ...base, state: 'demo' }
   if (!quote) {
@@ -118,6 +122,8 @@ export function watchRow(item: WatchItem, trades: Trade[], quote: Quote | undefi
     direction: sign == null ? null : sign > 0 ? 'up' : sign < 0 ? 'down' : 'flat',
     quoteTime: quoteTimeOf(quote), fetchedAt, origin,
     old: fetchedAt == null || req.now - fetchedAt > WATCH_RECENT_MIN * 60_000,
+    source: quote.source ?? null,
+    ibkr: quote.source === 'IBKR' ? quote.ibkr ?? null : null,
   }
 }
 

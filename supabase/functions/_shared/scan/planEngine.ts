@@ -14,7 +14,7 @@ import { asOfTime, dayStats, OPEN_MIN, sessionPace, toDailyBars, toMinuteBars, t
 import { etParts, nextSessionDay, phaseAt, sessionInfo, type MarketPhase, type SessionInfo } from './marketClock.ts'
 import { dailyPlans } from './planDaily.ts'
 import { intradayPlans, prevCloseOf } from './planIntraday.ts'
-import { applyDailyLimit, DAILY_TRADE_LIMIT, strategyHorizon } from './planRisk.ts'
+import { applyDailyLimit, DAILY_TRADE_LIMIT, markSideConflicts, strategyHorizon } from './planRisk.ts'
 import { advanceDailyPlan, trackPlan } from './planTrack.ts'
 import { isClosedStatus, PLAN_STRATEGIES, PLAN_STRATEGY_IDS, type DayPlanRow, type Plan, type PlanSettings, type PlanStatus } from './planTypes.ts'
 
@@ -230,7 +230,7 @@ export function evaluateSession(input: EngineInput): EngineResult {
       : []
     all.push(...mergeCarried([...daily, ...intra], mineCarried, day))
   }
-  const plans = sortPlans(applyDailyLimit(all, input.tradesToday ?? 0, DAILY_TRADE_LIMIT, { day, taken: input.takenToday }))
+  const plans = sortPlans(markSideConflicts(applyDailyLimit(all, input.tradesToday ?? 0, DAILY_TRADE_LIMIT, { day, taken: input.takenToday })))
   const grouped = new Map<string, Plan[]>()
   for (const p of plans) { const xs = grouped.get(p.symbol); if (xs) xs.push(p); else grouped.set(p.symbol, [p]) }
   const out: DayPlanRow[] = []

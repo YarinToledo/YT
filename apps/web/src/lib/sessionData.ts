@@ -13,7 +13,7 @@ import { parseSessionRow, type SessionRow } from './intraday'
 import { calendarKnown, etDay, etInstant, etParts, israelTime, minToTime, prevSessionDay, sessionInfo, timeToMin, type MarketPhase, type SessionInfo } from './marketClock'
 import { buildDemoDay, DEMO_LABEL } from './planDemo'
 import { evaluateSession, phaseFor, planDayAt, scanStockType, sessionRowsFromScan, sortPlans, type EngineResult, type ScanCandidate } from './planEngine'
-import { applyDailyLimit, DAILY_TRADE_LIMIT, takenKey } from './planRisk'
+import { applyDailyLimit, DAILY_TRADE_LIMIT, markSideConflicts, takenKey } from './planRisk'
 import { parseDayPlan } from './planRows'
 import type { DayPlanRow, Plan, PlanNote, PlanSettings, PlanStatus, PlanStrategy } from './planTypes'
 import type { Trade } from './types'
@@ -557,7 +557,7 @@ export async function loadPlanView(o: PlanViewOptions): Promise<PlanView> {
       // The journal's limit applies to the backend's rows too (idempotent when the backend applied it already)
       const lim = limitOf(d)
       const rows = stored.map(s => s.row).filter(r => r.plans.length > 0)
-        .map(r => ({ ...r, plans: sortPlans(applyDailyLimit(r.plans, lim.tradesToday, DAILY_TRADE_LIMIT, { day: d, taken: lim.takenToday })) }))
+        .map(r => ({ ...r, plans: sortPlans(markSideConflicts(applyDailyLimit(r.plans, lim.tradesToday, DAILY_TRADE_LIMIT, { day: d, taken: lim.takenToday }))) }))
       const asOf = newestAsOf(rows)
       return finish({ source: 'live', day: d, now: nowMs, rows, stored, updatedAt: res?.updatedAt ?? prev!.updatedAt, scanDay: null, openingDay: null,
         heartbeat: await hbP, result: null, asOf, delayed: rows.some(r => r.delayed), scan: null, tradesToday: lim.tradesToday }, { showingToday })

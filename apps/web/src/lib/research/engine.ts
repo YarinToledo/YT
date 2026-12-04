@@ -90,7 +90,8 @@ export function assess(d: Draft, policy: Policy, now = Date.now()): Assessment {
     const validRange = bear != null && base != null && bull != null && bear <= base && base <= bull
     checks.push({ label: 'Value range is positive and ordered', ok: validRange })
     checks.push({ label: 'Valuation method and assumptions explained', ok: !!d.valuationNotes?.trim() })
-    if (validRange && price != null) margin = ((bear! - price) / bear!) * 100
+    // Same definition as the course calculator (ltValue): value ÷ price − 1, in percent.
+    if (validRange && price != null && price > 0) margin = (bear! / price - 1) * 100
   }
   let exposure: number | null = null
   const anyPortfolio = [d.portfolio, d.holding, shares != null ? '' : d.budget].some(v => v !== '' && v != null)

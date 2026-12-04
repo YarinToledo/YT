@@ -99,7 +99,7 @@ export const ANALYZE_HE: Record<string, string> = {
   "Plan pins and “Collect its data” are there.": "ההצמדות לתוכנית ו\"איסוף הנתונים שלה\" נמצאים שם.",
   "My value range (research framework)": "טווח השווי שלי (מסגרת המחקר)",
   "Margin here": "המרווח כאן",
-  "(conservative value − price) ÷ conservative value: a margin of safety against your own lowest estimate.": "(שווי שמרני − מחיר) ÷ שווי שמרני: מרווח ביטחון מול ההערכה הנמוכה שלך.",
+  "conservative value ÷ price − 1: the upside to your own lowest estimate, the same formula as the course calculator.": "שווי שמרני ÷ מחיר − 1: האפסייד עד ההערכה הנמוכה שלך, אותה נוסחה כמו במחשבון של הקורס.",
   "Your research draft could not be loaded.": "לא ניתן היה לטעון את טיוטת המחקר שלך.",
   "Needs an ordered positive range and a price": "נדרשים טווח חיובי מסודר ומחיר",
   "No bear/base/bull values for this stock in your research draft.": "בטיוטת המחקר שלך אין ערכי שמרני/בסיס/אופטימי למניה הזו.",

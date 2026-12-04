@@ -1583,12 +1583,37 @@ async def ensure_connected(ib: IB, backoff: Backoff | None = None) -> bool:
     return True
 
 
+# IBKR messages that ib_async logs as ERROR but that report nothing wrong:
+#  - 162 "API scanner subscription cancelled": TWS confirming the cancel that follows every scanner request;
+#  - 322 "Maximum number of account summary requests exceeded": TWS re-subscribing account summaries after a
+#    reconnect (1102); the worker never requests one. They filled ~800 lines a day of worker.log.
+BENIGN_IB_ERRORS = (
+    (162, "scanner subscription cancelled"),
+    (322, "account summary requests exceeded"),
+)
+_IB_ERROR = re.compile(r"^Error (\d+), reqId")
+
+
+class BenignIbErrors(logging.Filter):
+    """Drops the BENIGN_IB_ERRORS lines; every other message passes. on_ib_error still receives these codes."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        m = _IB_ERROR.match(msg)
+        if not m:
+            return True
+        code = int(m.group(1))
+        return not any(code == c and text in msg for c, text in BENIGN_IB_ERRORS)
+
+
 def setup_logging(to_file: bool = False) -> None:
     handlers: list[logging.Handler] = [logging.StreamHandler()]
     if to_file:
         # Also log to worker.log (rotating, gitignored) so a missed run can be traced after the fact.
         from logging.handlers import RotatingFileHandler
         handlers.append(RotatingFileHandler(os.path.join(HERE, "worker.log"), maxBytes=2_000_000, backupCount=2))
+    for h in handlers:
+        h.addFilter(BenignIbErrors())
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
 
 

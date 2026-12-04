@@ -1,4 +1,5 @@
 """Worker settings and schedule, without TWS or network: DAY_PLAN=0 is the default and keeps today's behaviour."""
+import logging
 import asyncio
 import json
 import os
@@ -508,6 +509,22 @@ class ReviewFixTests(unittest.TestCase):
             run(worker.job_final(None, d, last))
         live.assert_awaited_once()
         self.assertIn("final", d.done)
+
+
+
+class BenignIbErrorsTests(unittest.TestCase):
+    def rec(self, msg: str) -> logging.LogRecord:
+        return logging.LogRecord("ib_async.wrapper", logging.ERROR, __file__, 1, msg, None, None)
+
+    def test_drops_only_the_known_benign_messages(self):
+        f = worker.BenignIbErrors()
+        self.assertFalse(f.filter(self.rec("Error 162, reqId 331: Historical Market Data Service error message:API scanner subscription cancelled: 331")))
+        self.assertFalse(f.filter(self.rec("Error 322, reqId 5: Error processing request.-'ReqAccountSummary(62)' : cause - Maximum number of account summary requests exceeded; desubscribe to previous request first")))
+        # a real 162 (no permissions / no data) and other errors still log
+        self.assertTrue(f.filter(self.rec("Error 162, reqId 12: Historical Market Data Service error message:HMDS query returned no data")))
+        self.assertTrue(f.filter(self.rec("Error 322, reqId 9: Error processing request: something else")))
+        self.assertTrue(f.filter(self.rec("Error 1100, reqId -1: Connectivity between IBKR and Trader Workstation has been lost.")))
+        self.assertTrue(f.filter(self.rec("worker starting")))
 
 
 if __name__ == "__main__":

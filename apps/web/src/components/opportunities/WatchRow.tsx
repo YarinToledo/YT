@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
-import type { T } from '../../lib/i18n'
+import { useLang, type T } from '../../lib/i18n'
+import { ibkrLabelText } from '../../lib/ibkrPrices'
 import { px, shortDate, signedMoney, signedPct } from '../../lib/format'
 import { clockLabel, WATCH_RECENT_MIN, WATCH_REASON_KEYS, type WatchRow as Row } from '../../lib/watchView'
 
@@ -18,11 +19,14 @@ function PriceCell({ row, now, t }: { row: Row; now: number; t: T }) {
       </span>
     )
   }
+  // An IBKR fallback is a close or a delayed bar: its own data time is the label, not the retrieval freshness.
+  if (row.source === 'IBKR' && row.ibkr) return <IbkrPrice row={row} ibkr={row.ibkr} now={now} t={t} />
   const freshness = row.old ? 'old' : row.origin === 'fresh' ? 'fresh' : 'cached'
   return (
     <span className="wl-val">
       <span className="wl-price-num">{px(row.price)}</span>
       <span className="wl-sub">
+        {row.source === 'Finnhub' && <>Finnhub · </>}
         {row.quoteTime != null
           ? <>{t('Quote')} <Clock at={row.quoteTime} now={now} /></>
           : row.fetchedAt != null ? <>{t('Retrieved')} <Clock at={row.fetchedAt} now={now} /></> : t('Retrieval time unknown')}
@@ -33,6 +37,16 @@ function PriceCell({ row, now, t }: { row: Row; now: number; t: T }) {
           : freshness === 'fresh' ? t('From the last refresh') : t('From this browser’s cache')}
         {row.quoteTime != null && row.fetchedAt != null && <> · {t('retrieved')} <Clock at={row.fetchedAt} now={now} /></>}
       </span>
+    </span>
+  )
+}
+
+function IbkrPrice({ row, ibkr, now, t }: { row: Row; ibkr: NonNullable<Row['ibkr']>; now: number; t: T }) {
+  const { lang } = useLang()
+  return (
+    <span className="wl-val">
+      <span className="wl-price-num">{px(row.price)}</span>
+      <span className="wl-sub"><bdi dir="ltr">IBKR</bdi> · {ibkrLabelText(ibkr, now, t, lang)}</span>
     </span>
   )
 }

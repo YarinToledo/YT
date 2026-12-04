@@ -135,7 +135,8 @@ describe('messages', () => {
     expect(m).toContain('למעקב בפתיחה')
     expect(m).toContain('10:00 ניו יורק / 17:00 ישראל')
     expect(m).toContain(FOOTER)
-    expect(preopenMessages([], { scanDay: DAY, nextDay: next, ctx: R })[0]).toContain('אפס הוא תוצאה רגילה')
+    expect(preopenMessages([], { scanDay: DAY, nextDay: next, ctx: R })).toEqual([])
+    expect(eodMessages([], next, R)).toEqual([])
   })
 
   it('shows the stop and target distance as percentages of the entry (APUS-like wide inside bar)', () => {

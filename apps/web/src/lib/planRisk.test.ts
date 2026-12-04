@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyDailyLimit, costR, DEFAULT_PLAN_SETTINGS, netR, parsePlanSettings, planQuality, planShares, planTargetR, positionWarnings,
-  rewardRiskCheck, takenKey, withQuality,
+  markSideConflicts, rewardRiskCheck, SIDE_CONFLICT_KEYS, takenKey, withQuality,
 } from './planRisk'
 import { trackPlan } from './planTrack'
 import { makePlan, type PlanCheck } from './planTypes'
@@ -81,6 +81,23 @@ describe('quality', () => {
     expect(rewardRiskCheck(1.7, 1.5).pass).toBe(true)
     expect(rewardRiskCheck(1.4, 1.5).pass).toBe(false)
     expect(rewardRiskCheck(null, 1.5).pass).toBeNull()
+  })
+})
+
+describe('side conflicts', () => {
+  const short = (status: 'waiting' | 'triggered' | 'forming' | 'stopped' = 'triggered') => ({ ...plan('waiting'), key: 'short', side: 'short' as const, status })
+  it('notes both plans while a long and a short are open on the same stock (CBIO 2026-12-03), statuses unchanged', () => {
+    const out = markSideConflicts([plan('waiting'), short('triggered'), { ...plan('waiting'), symbol: 'XYZ' }])
+    expect(out.map(p => p.status)).toEqual(['waiting', 'triggered', 'waiting'])
+    expect(out[0].notes).toContainEqual({ key: SIDE_CONFLICT_KEYS.long })
+    expect(out[1].notes).toContainEqual({ key: SIDE_CONFLICT_KEYS.short })
+    expect(out[2].notes).toEqual([])
+    expect(markSideConflicts(out)).toEqual(out)
+  })
+  it('clears the note once the other side is closed', () => {
+    const marked = markSideConflicts([plan('waiting'), short('triggered')])
+    const later = markSideConflicts([marked[0], { ...marked[1], status: 'stopped' as const }])
+    expect(later[0].notes).toEqual([])
   })
 })
 

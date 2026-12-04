@@ -53,8 +53,10 @@ Deno.serve(async (req: Request) => {
       const day = await latestDay('daily_scan')
       if (!day) return json({ ok: true, sent: false, reason: 'no daily scan' })
       const rows = symbolBars(await db(`select=symbol,trading_day,payload&kind=eq.daily_scan&trading_day=eq.${day}&limit=200`))
-      await send(closeAlert(day, rows, appUrl))
-      return json({ ok: true, sent: true, day, symbols: rows.length })
+      // Nothing meets every rule: no message (an empty "0 results" text every evening was noise).
+      const text = closeAlert(day, rows, appUrl)
+      if (text) await send(text)
+      return json({ ok: true, sent: !!text, day, symbols: rows.length })
     }
     if (mode === 'open') {
       const openDay = await latestDay('opening_bars')

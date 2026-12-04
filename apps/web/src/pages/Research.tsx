@@ -43,9 +43,7 @@ export default function Research() {
     researchApi.load()
       .then(s => {
         setDraft(withDefaults(s.draft)); setRules(s.rules); setDecisions(s.decisions)
-        // No saved policy yet: start the draft from the risk settings already used for trading.
-        const fresh = s.policy.version === 1 && s.policy.status === 'draft' && !s.policy.updatedAt
-        setPolicy(fresh ? { ...s.policy, risk: settings.risk_per_trade_pct, rr: settings.min_reward_risk, daily: settings.daily_loss_limit_pct, weekly: settings.weekly_loss_limit_pct, open: settings.max_open_positions } : s.policy)
+        setPolicy(s.policy)
         setLoaded(true)
       })
       .catch(e => setLoadError((e as Error).message))
@@ -64,9 +62,15 @@ export default function Research() {
   }, [draft, rules, loaded])
 
   const openTab = (id: Tab) => setParams(id === 'research' ? {} : { tab: id })
+  // One source for the trading limits: risk per trade, reward:risk, open trades and the loss limits always come from
+  // the account's Risk Management settings; the research policy keeps only its own fields (goal, horizon, max exposure).
+  const effective = useMemo<Policy | null>(() => policy && {
+    ...policy, risk: settings.risk_per_trade_pct, rr: settings.min_reward_risk, daily: settings.daily_loss_limit_pct,
+    weekly: settings.weekly_loss_limit_pct, open: settings.max_open_positions,
+  }, [policy, settings])
 
   if (loadError) return <div className="risk-note danger">{t('Research data did not load: {msg}', { msg: t(loadError) })}</div>
-  if (!loaded || !policy) return <div className="subtle">{t('Loading…')}</div>
+  if (!loaded || !policy || !effective) return <div className="subtle">{t('Loading…')}</div>
 
   return (
     <div className="stack">
@@ -87,14 +91,14 @@ export default function Research() {
       </div>
 
       {tab === 'research' && (
-        <ResearchTab draft={draft} setDraft={setDraft} policy={policy} initialQuery={sParam}
+        <ResearchTab draft={draft} setDraft={setDraft} policy={effective} initialQuery={sParam}
           onSaved={d => { setDecisions(list => [d, ...list]); notify(t('Decision saved to the log')); openTab('decisions') }} />
       )}
       {tab === 'decisions' && <DecisionsTab decisions={decisions} setDecisions={setDecisions} onNew={() => openTab('research')} />}
       {tab === 'principles' && <PrinciplesTab rules={rules} setRules={setRules} />}
-      {tab === 'policy' && <PolicyTab policy={policy} onSaved={p => { setPolicy(p); notify(p.status === 'active' ? t('New policy version activated') : t('Policy draft saved')) }} />}
+      {tab === 'policy' && <PolicyTab policy={effective} onSaved={p => { setPolicy(p); notify(p.status === 'active' ? t('New policy version activated') : t('Policy draft saved')) }} />}
 
-      <BackupCard state={{ draft, rules, policy, decisions }} onImported={(d, list) => { setDraft(d.draft); setRules(d.rules); setDecisions(list) }} />
+      <BackupCard state={{ draft, rules, policy: effective, decisions }} onImported={(d, list) => { setDraft(d.draft); setRules(d.rules); setDecisions(list) }} />
     </div>
   )
 }
@@ -250,7 +254,7 @@ function AssessmentCard({ draft, result, saving, onSave }: { draft: Draft; resul
         <div className="metric-feature">
           <small>{t('Margin vs. your conservative value')}</small>
           <strong dir="ltr" className={a.margin != null && a.margin < 0 ? 'negative' : ''}>{a.margin == null ? '—' : `${num2(a.margin, 1)}%`}</strong>
-          <p>{t('(conservative − price) ÷ conservative')}</p>
+          <p>{t('conservative ÷ price − 1')}</p>
         </div>
       ) : (
         <div className="metric-feature">
@@ -426,7 +430,8 @@ function PolicyTab({ policy, onSaved }: { policy: Policy; onSaved: (p: Policy) =
     <div className="field"><label>{t(label)}</label><input type="number" inputMode="decimal" step="any" dir="ltr" value={String(form[k] ?? '')} onChange={e => set(k, e.target.value)} {...extra} /></div>
   )
   async function save(active: boolean) {
-    const next: Policy = { ...form, version: policy.version + (policy.updatedAt ? 1 : 0), status: active ? 'active' : 'draft', updatedAt: new Date().toISOString() }
+    // The trading limits are the account's (policy prop), not editable here.
+    const next: Policy = { ...form, risk: policy.risk, rr: policy.rr, daily: policy.daily, weekly: policy.weekly, open: policy.open, version: policy.version + (policy.updatedAt ? 1 : 0), status: active ? 'active' : 'draft', updatedAt: new Date().toISOString() }
     const ok = (['risk', 'daily', 'weekly'] as const).every(k => Number(next[k]) > 0 && Number(next[k]) <= 100) && Number(next.rr) > 0
       && Number.isInteger(Number(next.open)) && Number(next.open) >= 1 && (next.maxStock === '' || (Number(next.maxStock) > 0 && Number(next.maxStock) <= 100))
     if (!ok) return setErr(t('Check the policy values.'))
@@ -443,12 +448,17 @@ function PolicyTab({ policy, onSaved }: { policy: Policy; onSaved: (p: Policy) =
         <div className="field full"><label>{t('Goal of the money')}</label><input value={form.goal} onChange={e => set('goal', e.target.value)} placeholder={t('e.g. building long-term wealth')} /></div>
         <div className="field"><label>{t('When the money is needed')}</label><input value={form.horizon} onChange={e => set('horizon', e.target.value)} /></div>
         {n('maxStock', 'Max direct exposure per stock (%)', { min: 0.1, max: 100 })}
-        <div className="field full"><div className="ai-sub">{t('Short-term trading framework')}</div><div className="hint">{t('Started from your risk settings. Adjust before activating.')}</div></div>
-        {n('risk', 'Planned risk per trade (%)')}
-        {n('rr', 'Minimum reward:risk')}
-        {n('open', 'Trades at the same time', { step: 1, min: 1 })}
-        {n('daily', 'Daily loss limit (%)')}
-        {n('weekly', 'Weekly loss limit (%)')}
+        <div className="field full">
+          <div className="ai-sub">{t('Short-term trading framework')}</div>
+          <div className="hint">{t('From your Risk Management settings, the one place these limits are set.')} <Link to="/risk">{t('Change them in Risk Management')}</Link></div>
+        </div>
+        <dl className="field full policy-limits">
+          <div><dt>{t('Planned risk per trade (%)')}</dt><dd dir="ltr">{num2(Number(policy.risk))}</dd></div>
+          <div><dt>{t('Minimum reward:risk')}</dt><dd dir="ltr">{num2(Number(policy.rr))}</dd></div>
+          <div><dt>{t('Trades at the same time')}</dt><dd dir="ltr">{policy.open}</dd></div>
+          <div><dt>{t('Daily loss limit (%)')}</dt><dd dir="ltr">{num2(Number(policy.daily))}</dd></div>
+          <div><dt>{t('Weekly loss limit (%)')}</dt><dd dir="ltr">{num2(Number(policy.weekly))}</dd></div>
+        </dl>
         <div className="field full hint">{t('Saving creates a new version; earlier versions stay attached to the decisions made under them.')}</div>
         {err && <div className="field full negative">{err}</div>}
         <div className="form-actions field full">

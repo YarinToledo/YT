@@ -21,7 +21,7 @@ describe('alerts', () => {
     expect(msg).toContain('https://app/scanner')
   })
   it('says so when nothing passes', () => {
-    expect(closeAlert('2026-11-27', [{ symbol: 'BBB', bars: flat() }], 'https://app')).toContain('אין היום מניה')
+    expect(closeAlert('2026-11-27', [{ symbol: 'BBB', bars: flat() }], 'https://app')).toBeNull()
   })
   it('builds the first 5- and 30-minute candles', () => {
     expect(openingCandles(open5)).toEqual({ first5: { open: 15, high: 15.5, low: 14.8, close: 15.2 }, first30: { open: 15, high: 15.9, low: 14.8, close: 15.3 } })

@@ -320,6 +320,8 @@ export const TODAYPLAN_HE: Record<string, string> = {
   'A close left the setup range, so the order lapsed (A)': 'סגירה יצאה מטווח הסטאפ, ולכן הפקודה פקעה (A)',
   'Held {n} sessions: the lesson usually holds up to 5–6 days': 'הוחזקה {n} ימי מסחר: בשיעור מחזיקים בדרך כלל עד 5–6 ימים',
   'Daily limit: {n} trades opened today (the lesson allows {max})': 'מגבלה יומית: נפתחו היום {n} עסקאות (השיעור מתיר {max})',
+  'Conflict: a short plan is also open on this stock. Only one side can be held.': 'סתירה: על המניה הזו פתוחה גם תוכנית שורט. אפשר להחזיק רק צד אחד.',
+  'Conflict: a long plan is also open on this stock. Only one side can be held.': 'סתירה: על המניה הזו פתוחה גם תוכנית לונג. אפשר להחזיק רק צד אחד.',
   'Position value is {x}× the account, above the {max}× intraday limit': 'שווי הפוזיציה פי {x} מהחשבון, מעל מגבלת פי {max} לתוך-יומי',
   'Position value is {x}× the account; a multi-day plan above {max}× needs margin': 'שווי הפוזיציה פי {x} מהחשבון; תוכנית רב-יומית מעל פי {max} דורשת מרג׳ין',
 

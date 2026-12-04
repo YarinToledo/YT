@@ -1352,3 +1352,9 @@ main{padding:36px 40px 64px}.topbar{margin-bottom:32px}.eyebrow{font-size:12px;l
   .az-table td::before{content:attr(data-label);color:var(--muted);font-size:12px}
   .az-page .lt-tri,.az-page .table-scroll{max-width:100%}
 }
+
+/* Research policy: the trading limits, read from Risk Management */
+.policy-limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px 16px;margin:0}
+.policy-limits div{display:flex;flex-direction:column;gap:2px}
+.policy-limits dt{color:var(--muted);font-size:.85rem}
+.policy-limits dd{margin:0;font-weight:600}

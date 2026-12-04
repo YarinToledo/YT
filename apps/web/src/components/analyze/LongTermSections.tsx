@@ -154,7 +154,7 @@ function StockLt({ s, data, today, sections, research, onSaved, snapshotPrice }:
     <div className="az-lt">
       <article className="card az-range">
         <h3 className="card-title">{t('My value range (research framework)')}</h3>
-        <p className="az-def"><b>{t('Margin here')}:</b> {t('(conservative value − price) ÷ conservative value: a margin of safety against your own lowest estimate.')}</p>
+        <p className="az-def"><b>{t('Margin here')}:</b> {t('conservative value ÷ price − 1: the upside to your own lowest estimate, the same formula as the course calculator.')}</p>
         {research.state === 'loading' ? <p className="subtle" role="status">{t('Loading…')}</p>
           : research.state === 'error' ? <p className="az-reason"><span aria-hidden="true">! </span>{t('Your research draft could not be loaded.')}</p>
             : rd && (rd.bear || rd.base || rd.bull) ? (
