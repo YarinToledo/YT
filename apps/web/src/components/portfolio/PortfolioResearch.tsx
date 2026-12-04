@@ -49,7 +49,7 @@ export default function PortfolioResearch({ selected, onSelect, holdings }: {
       <section className="card portfolio-watch">
         <div className="card-head">
           <h2 className="card-title">{t('Watchlist')}</h2>
-          <Link className="pf-link-btn" to="/watch">{t('Market Watch')}</Link>
+          <Link className="pf-link-btn" to="/opportunities">{t('Opportunities & watch')}</Link>
         </div>
         <ul>
           {preview.map(entry => {

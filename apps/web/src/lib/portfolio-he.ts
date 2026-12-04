@@ -136,4 +136,5 @@ export const PORTFOLIO_HE: Record<string, string> = {
   'deposit/withdrawal {v}': 'הפקדה/משיכה {v}',
   'no profit': 'ללא רווח',
   'Cumulative realized P&L over the last {n} days, from {a} to {b}': 'רווח והפסד ממומש מצטבר ב-{n} הימים האחרונים, מ-{a} עד {b}',
+  'Show in side panel': 'הצג בכרטיס הצד',
 }

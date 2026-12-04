@@ -266,6 +266,8 @@
   color: var(--text);
   font-weight: 750;
 }
+.portfolio-donut span { align-content: center; gap: 2px; line-height: 1.1; }
+.portfolio-donut small { font-size: .68rem; font-weight: 500; color: var(--muted); }
 .portfolio-stock { display: grid; gap: 3px; margin: 16px 0; }
 .portfolio-stock strong { font-size: 1.45rem; }
 .portfolio-stock-price { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 5px; }

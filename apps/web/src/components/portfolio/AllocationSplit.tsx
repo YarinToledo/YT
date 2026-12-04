@@ -54,7 +54,7 @@ export default function AllocationSplit({ view }: { view: PortfolioView }) {
       </div>
       {s.hasHoldings
         ? <div className="portfolio-donut" style={{ background: split }} role="img" aria-label={t('Share of holdings: long term {a}, short term {b}, unclassified {c}', { a: pct(s.long.pctOfHoldings, 1), b: pct(s.short.pctOfHoldings, 1), c: pct(s.unclassified.pctOfHoldings, 1) })}>
-          <span aria-hidden="true"><bdi>{pct(1, 0)}</bdi></span>
+          <span aria-hidden="true"><small>{t('Long term')}</small><bdi>{s.long.pctOfHoldings != null ? pct(s.long.pctOfHoldings, 0) : '—'}</bdi></span>
         </div>
         : <p className="subtle">{t('No open holdings, so there is no split yet.')}</p>}
       <ul className="pf-split-rows">

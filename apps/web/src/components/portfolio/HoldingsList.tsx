@@ -182,7 +182,7 @@ function HoldingsListLoaded({ prices, onResearch }: { prices: HoldingQuotes; onR
                       {onResearch && <button className="holding-research pf-link-btn" type="button" onClick={event => {
                         event.stopPropagation()
                         onResearch(g)
-                      }}>{t('Company Research')}</button>}
+                      }}>{t('Show in side panel')}</button>}
                     </td>
                     <td className="num" data-label={t('Last price')}>
                       <span className="hl-val">
