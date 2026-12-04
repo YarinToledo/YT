@@ -3,7 +3,7 @@
  *   expected R per trade = winRate × target − (1 − winRate) − costs
  * where losers lose 1R and `costs` is fees + slippage per trade expressed in R (the lesson uses 0.2R).
  */
-import { rMultiple } from './calc'
+import { realizedTrades, rMultiple } from './calc'
 import type { Trade } from './types'
 
 export const WIN_RATES = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8]
@@ -33,7 +33,7 @@ export interface JournalR {
 }
 
 export function journalR(trades: Trade[], now = Date.now()): JournalR {
-  const closed = trades.filter(t => t.status === 'CLOSED')
+  const closed = realizedTrades(trades) // a closed trade without an exit price has no known R
   const rs = closed.map(rMultiple).filter((r): r is number => r != null && Number.isFinite(r))
   const wins = rs.filter(r => r > 0), losses = rs.filter(r => r < 0)
   const decided = wins.length + losses.length

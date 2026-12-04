@@ -155,7 +155,7 @@ export function reviewJournal(trades: Trade[], minRR: number) {
   const groups = new Map<string, { count: number; pnl: number }>()
   for (const tr of valid) {
     const key = tr.setup?.trim() || 'Unlabelled setup', g = groups.get(key) ?? { count: 0, pnl: 0 }
-    groups.set(key, { count: g.count + 1, pnl: g.pnl + tradePnl(tr) })
+    groups.set(key, { count: g.count + 1, pnl: g.pnl + (tradePnl(tr) ?? 0) })
   }
   return { recent: valid, excluded: recent.length - valid.length, stats: tradeStats(valid), noSetup, belowRR, missingTarget, overStop,
     groups: [...groups].map(([setup, g]) => ({ setup, ...g })).sort((a, b) => b.pnl - a.pnl) }

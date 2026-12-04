@@ -437,7 +437,6 @@ const HE: Record<string, string> = {
   '{f} must be at least {a} and above 0.': '{f} חייב להיות גדול מ-0.',
   'Max open positions must be a whole number.': 'מספר הפוזיציות המרבי חייב להיות מספר שלם.',
   'Account': 'חשבון',
-  'Equity = starting capital + realized P&L': 'הון = הון התחלתי + רווח/הפסד ממומש',
   'Starting capital ($)': 'הון התחלתי ($)',
   'Change this if you deposit or withdraw.': 'עדכן כשאתה מפקיד או מושך כסף.',
   'Allow fractional shares in position sizing': 'לאפשר שברי מניות בחישוב גודל הפוזיציה',

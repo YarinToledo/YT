@@ -134,7 +134,10 @@ export interface PortfolioView {
   value: Amount
   netDeposited: number
   capitalBasis: CapitalBasis
+  /** Realized P&L of closed trades with a known exit price (portfolioSnapshot `realized`). */
   realized: number
+  /** Closed trades without an exit price: unknown result, left out of `realized` and `marketPnl` (review §4.6). */
+  missingExit: Trade[]
   unrealized: Amount
   /** realized + unrealized (equals value − net deposited when there are no open shorts). */
   marketPnl: Amount
@@ -306,7 +309,7 @@ export function buildPortfolioView(input: PortfolioViewInput): PortfolioView {
     netFlows: startingCapital == null ? null : i.capital - startingCapital,
   }
   return {
-    value, netDeposited: i.capital, capitalBasis, realized: s.realized, unrealized, marketPnl, pnlPctOfNetDeposited,
+    value, netDeposited: i.capital, capitalBasis, realized: s.realized, missingExit: s.missingExit, unrealized, marketPnl, pnlPctOfNetDeposited,
     quotes: q, sleeves: sleevesView(i), attention: attentionItems(i, q), snapshot: s,
   }
 }

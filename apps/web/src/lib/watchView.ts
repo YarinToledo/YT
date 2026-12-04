@@ -10,8 +10,6 @@ import type { Quote } from './market'
 import type { Trade, WatchItem } from './types'
 import { QUOTE_VALID_MIN } from './portfolioView'
 
-/** The market-data function prices at most this many symbols per request (supabase/functions/market-data/index.ts). */
-export const QUOTE_SYMBOL_LIMIT = 30
 /** A retrieved price older than this is labelled old (same validity the portfolio screen uses). */
 export const WATCH_RECENT_MIN = QUOTE_VALID_MIN
 
@@ -28,8 +26,6 @@ export type WatchPriceState =
   | 'missing'
   /** The service returned a price that is zero, negative or not a number. */
   | 'invalid'
-  /** Not requested: the list is longer than the per-request symbol limit. */
-  | 'limit'
 
 /** Where a shown price comes from: the last successful request, or an earlier retrieval kept in this browser. */
 export type WatchOrigin = 'fresh' | 'cached'
@@ -87,7 +83,11 @@ export function quoteTimeOf(q: Quote | undefined): number | null {
   return ms
 }
 
-export function watchRow(item: WatchItem, trades: Trade[], quote: Quote | undefined, req: WatchRequest, listSize: number): WatchRow {
+/**
+ * fetchQuotes splits long lists into requests of up to 30 symbols, so the list length is no reason for a missing
+ * price: a row without a quote is 'missing', and a row whose request chunk failed carries that chunk's error.
+ */
+export function watchRow(item: WatchItem, trades: Trade[], quote: Quote | undefined, req: WatchRequest): WatchRow {
   const base: WatchRow = {
     symbol: item.symbol, company: item.company, note: item.note, createdAt: item.created_at,
     trades: trades.filter(t => t.symbol === item.symbol).length,
@@ -98,7 +98,7 @@ export function watchRow(item: WatchItem, trades: Trade[], quote: Quote | undefi
   if (!quote) {
     if (req.busy || !req.settled) return { ...base, state: 'loading' }
     if (req.failed) return { ...base, state: 'failed' }
-    return { ...base, state: listSize > QUOTE_SYMBOL_LIMIT ? 'limit' : 'missing' }
+    return { ...base, state: 'missing' }
   }
   const fetchedAt = finite(quote.at) ? quote.at : null
   const quoteError = quote.error ? String(quote.error) : null
@@ -132,7 +132,7 @@ export function requestTimeAfter(prev: number | null, startedAt: number, quotes:
 }
 
 export function watchRows(list: WatchItem[], trades: Trade[], quotes: Record<string, Quote>, req: WatchRequest): WatchRow[] {
-  return list.map(w => watchRow(w, trades, quotes[w.symbol], req, list.length))
+  return list.map(w => watchRow(w, trades, quotes[w.symbol], req))
 }
 
 /** State of the price source line above the list. */
@@ -144,22 +144,19 @@ export interface WatchSource {
   requestedAt: number | null
   /** Rows that still show a price retrieved earlier. */
   shown: number
-  /** Symbols beyond the per-request limit. */
-  overLimit: number
   /** Newest retrieval time among the shown prices (for the line when no request was made on this visit). */
   newestAt: number | null
 }
 
 export function watchSource(rows: WatchRow[], req: WatchRequest): WatchSource {
   const shown = rows.filter(r => r.state === 'ok').length
-  const overLimit = Math.max(0, rows.length - QUOTE_SYMBOL_LIMIT)
   const state: WatchSourceState = req.demo ? 'demo'
     : rows.length === 0 ? 'none'
       : req.failed && !req.busy ? 'failed'
         : req.busy || !req.settled ? 'loading'
           : 'ready'
   const times = rows.filter(r => r.state === 'ok' && r.fetchedAt != null).map(r => r.fetchedAt as number)
-  return { state, requestedAt: req.requestedAt, shown, overLimit, newestAt: times.length ? Math.max(...times) : null }
+  return { state, requestedAt: req.requestedAt, shown, newestAt: times.length ? Math.max(...times) : null }
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -179,5 +176,4 @@ export const WATCH_REASON_KEYS: Readonly<Record<Exclude<WatchPriceState, 'ok'>, 
   failed: 'The price request failed. Refresh to try again.',
   missing: 'No quote for this symbol',
   invalid: 'The price service returned an invalid price',
-  limit: 'Not requested: the price service takes up to {n} symbols per request',
 })

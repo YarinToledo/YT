@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { useT } from '../../lib/i18n'
 import { money, signedMoney, signedPct } from '../../lib/format'
 import { REASON_KEYS, type Amount, type PortfolioView, type Reason } from '../../lib/portfolioView'
+import MissingExitNote from '../MissingExitNote'
 
 /** 'HH:MM' in the device's zone, 24 h, as Latin digits. */
 const hhmm = (at: number) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -120,12 +121,14 @@ export default function PortfolioHeader({ view, onRefresh, action }: { view: Por
           {' '}<span className="subtle">{t('Market P&L relative to net deposited capital (not a cash-flow-adjusted return)')}</span>
         </p>
       )}
+      {/* Closed trades without an exit price are not in the realized or market P&L above: say so, with a way to fix them. */}
+      <MissingExitNote trades={view.missingExit} assumes="cash" />
       <button type="button" className="pf-disclosure" aria-expanded={open} aria-controls={`${id}-b`} onClick={() => setOpen(o => !o)}>
         <span aria-hidden="true">{open ? '−' : '+'}</span> {t(open ? 'Hide breakdown' : 'Show breakdown')}
       </button>
       {open && (
         <dl className="pf-breakdown" id={`${id}-b`}>
-          <div><dt>{t('Realized P&L')}</dt><dd><Pnl amount={{ value: view.realized, reason: null }} /></dd><dd className="subtle">{t('Closed trades, after recorded fees')}</dd></div>
+          <div><dt>{t('Realized P&L')}</dt><dd><Pnl amount={{ value: view.realized, reason: null }} /></dd><dd className="subtle">{t('Closed trades, after recorded fees')}{view.missingExit.length > 0 && <> · {t('not including {n} without an exit price', { n: view.missingExit.length })}</>}</dd></div>
           <div><dt>{t('Unrealized P&L')}</dt><dd><Pnl amount={view.unrealized} /></dd><dd className="subtle">{t('Open holdings at the latest price, after recorded fees')}</dd></div>
         </dl>
       )}

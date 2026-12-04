@@ -5,7 +5,7 @@ import { normalizeSymbol } from '../lib/validate'
 import { fetchQuotes, type Quote } from '../lib/market'
 import { isDemo } from '../lib/data'
 import { canShowAccountData, loadErrorReason } from '../lib/loadState'
-import { clockLabel, QUOTE_SYMBOL_LIMIT, requestTimeAfter, watchRows, watchSource, type WatchRequest, type WatchRow as Row } from '../lib/watchView'
+import { clockLabel, requestTimeAfter, watchRows, watchSource, type WatchRequest, type WatchRow as Row } from '../lib/watchView'
 import WatchRow from '../components/opportunities/WatchRow'
 import WatchRemoveDialog from '../components/opportunities/WatchRemoveDialog'
 
@@ -125,9 +125,6 @@ export function WatchSection({ embedded = false, onBusy }: { embedded?: boolean;
           {source.state === 'failed' && prices.error && <span className="wl-sub"><bdi dir="ltr">{prices.error}</bdi></span>}
         </p>
       )}
-      {source.overLimit > 0 && !isDemo && (
-        <p className="wl-source">{t('The price service returns up to {n} symbols per request, so {m} symbols have no price.', { n: QUOTE_SYMBOL_LIMIT, m: source.overLimit })}</p>
-      )}
 
       {rows.length === 0 ? (
         <div className="empty wl-empty">{t('Your watchlist is empty. Add a symbol below, or from Stock Analysis and the scan results.')}</div>
@@ -139,7 +136,7 @@ export function WatchSection({ embedded = false, onBusy }: { embedded?: boolean;
           <ul className="wl-list">
             {rows.map(r => <WatchRow key={r.symbol} row={r} now={prices.now} t={t} onRemove={openRemove} />)}
           </ul>
-          <p className="wl-footnote">{t('"Quote" is the exchange time the price service reports; when it reports none, the retrieval time is shown. The daily change is the service’s own figure.')}</p>
+          <details className="res-rules wl-times"><summary>{t('About the data times')}</summary><p className="wl-footnote">{t('"Quote" is the exchange time the price service reports; when it reports none, the retrieval time is shown. The daily change is the service’s own figure.')}</p></details>
         </>
       )}
 

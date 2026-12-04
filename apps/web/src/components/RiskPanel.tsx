@@ -1,6 +1,7 @@
 import { money, ratio } from '../lib/format'
 import { useT } from '../lib/i18n'
-import { plannedRR } from '../lib/calc'
+import { missingExitSince, missingExitTrades, plannedRR, startOfDay, startOfWeek } from '../lib/calc'
+import MissingExitNote from './MissingExitNote'
 import { useStore } from '../lib/store'
 
 /** Usage bar: green while comfortable, amber from 50%, red from 80% of the limit. */
@@ -24,6 +25,12 @@ export default function RiskPanel() {
   const avgRR = rrs.length ? rrs.reduce((a, b) => a + b, 0) / rrs.length : null
 
   const locked = u.dailyLocked || u.weeklyLocked
+  // Closed trades without an exit price are left out of the daily and weekly loss (their result is unknown): never let
+  // those rows read as a confident $0 without saying so. The lock rule itself is unchanged.
+  const now = new Date()
+  const missingDay = missingExitSince(trades, startOfDay(now)).length
+  const missingWeek = missingExitSince(trades, startOfWeek(now)).length
+  const missingNote = (n: number) => n > 0 && <div className="subtle risk-missing">{t('not including {n} without an exit price', { n })}</div>
   return (
     <article className="card">
       <div className="card-head"><div className="card-title">{t('Risk Control')}</div><span className="subtle">{t('Live usage')}</span></div>
@@ -34,10 +41,12 @@ export default function RiskPanel() {
         </div>
         <div>
           <div className="risk-row"><span>{t('Daily loss · limit {v}%', { v: s.daily_loss_limit_pct })}</span><b dir="ltr">{money(u.dailyLoss)} / {money(u.dailyLimit)}</b></div>
+          {missingNote(missingDay)}
           <Bar value={u.dailyLoss} max={u.dailyLimit} />
         </div>
         <div>
           <div className="risk-row"><span>{t('Weekly loss · limit {v}%', { v: s.weekly_loss_limit_pct })}</span><b dir="ltr">{money(u.weeklyLoss)} / {money(u.weeklyLimit)}</b></div>
+          {missingNote(missingWeek)}
           <Bar value={u.weeklyLoss} max={u.weeklyLimit} />
         </div>
         <div>
@@ -45,6 +54,7 @@ export default function RiskPanel() {
           <div className="progress"><i style={{ width: `${avgRR == null ? 0 : Math.min(100, (avgRR / s.min_reward_risk) * 100)}%` }} /></div>
         </div>
       </div>
+      <MissingExitNote trades={missingExitTrades(trades)} assumes="equity" />
       {locked ? (
         <div className="risk-note danger">
           {u.weeklyLocked

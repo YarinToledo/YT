@@ -114,6 +114,11 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
     )
   }
 
+  const targetSelect = (
+    <label className="target-select">{t('SC Swing target')}
+      <select value={targetR} onChange={e => setTargetR(Number(e.target.value))}>{[2, 3, 4, 5].map(x => <option key={x} value={x}>{x}R</option>)}</select>
+    </label>
+  )
   const run = onScan && <button className="btn" disabled={busy} onClick={onScan}>{busy ? t('Scanning…') : t('Run scan')}</button>
 
   return (
@@ -126,9 +131,9 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
           </div>
         )}
         <div className="btn-row">
-          <label className="target-select">{t('SC Swing target')}
-            <select value={targetR} onChange={e => setTargetR(Number(e.target.value))}>{[2, 3, 4, 5].map(x => <option key={x} value={x}>{x}R</option>)}</select>
-          </label>
+          {section
+            ? <details className="res-tech scan-target"><summary>{t('Details')}</summary>{targetSelect}</details>
+            : targetSelect}
           {run}
         </div>
       </div>

@@ -23,4 +23,10 @@ export const CASHFLOWS_HE: Record<string, string> = {
   'Starting capital · no deposits recorded': 'הון התחלתי · לא נרשמו הפקדות',
   'Includes recorded deposits and withdrawals.': 'כולל הפקדות ומשיכות שנרשמו.',
   'The amount you started with. Record later deposits and withdrawals on My portfolio.': 'הסכום שאיתו התחלת. הפקדות ומשיכות מאוחרות יותר נרשמות במסך התיק שלי.',
+  'There is no available cash to withdraw (available cash {v}).': 'אין מזומן פנוי למשיכה (מזומן פנוי {v}).',
+  'A withdrawal cannot exceed the available cash ({v}).': 'משיכה לא יכולה לעלות על המזומן הפנוי ({v}).',
+  'Available cash {v} (capital minus the cost of open holdings): the most you can withdraw.': 'מזומן פנוי {v} (ההון פחות עלות ההחזקות הפתוחות): זה הסכום המרבי למשיכה.',
+  'Available cash is negative ({v}): open holdings cost more than the recorded capital. Check the recorded deposits, withdrawals and trades.': 'המזומן הפנוי שלילי ({v}): ההחזקות הפתוחות עולות יותר מההון שנרשם. כדאי לבדוק את ההפקדות, המשיכות והעסקאות שנרשמו.',
+  'Available cash is not known while short sales are open, so a withdrawal is capped at the account equity ({v}).': 'כשיש מכירות בחסר פתוחות המזומן הפנוי אינו ידוע, ולכן המשיכה מוגבלת להון בחשבון ({v}).',
+  'Equity = starting capital + deposits − withdrawals + realized P&L (closed trades). Risk limits are sized from this equity, so deposited money counts as capital. Unrealized P&L is not included.': 'הון = הון התחלתי + הפקדות − משיכות + רווח/הפסד ממומש (עסקאות סגורות). מגבלות הסיכון מחושבות לפי ההון הזה, כך שכסף שהופקד נחשב הון לכל דבר. רווח לא ממומש לא נכלל.',
 }

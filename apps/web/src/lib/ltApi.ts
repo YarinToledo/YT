@@ -785,11 +785,9 @@ export async function deleteInputs(symbol: string, today: string): Promise<void>
 // ---- Prices and closes ----
 
 export interface PriceInfo { price: number; day: string | null; src: 'lt_prices' | 'quote' | 'demo' }
-/** Quotes for at most this many symbols per load (FMP free plan: 250 calls a day, quotes cached 10 min). */
-export const MAX_QUOTES = 30
-
 /** Latest price per symbol: the IBKR close from lt_prices when it is from the last session or later, else a quote
- * (fetchQuotes, at most MAX_QUOTES symbols), else the older close. Demo: the fictional prices. */
+ * (fetchQuotes, which splits long lists into requests of up to 30 symbols and caches quotes for 10 min, so every
+ * stale symbol is quoted), else the older close. Demo: the fictional prices. */
 export async function loadPrices(symbols: string[], today: string): Promise<{ prices: Record<string, PriceInfo>; error: string | null }> {
   const syms = [...new Set(symbols.filter(isSymbol))]
   const prices: Record<string, PriceInfo> = {}
@@ -805,7 +803,7 @@ export async function loadPrices(symbols: string[], today: string): Promise<{ pr
   const r = await supabase.from('lt_prices').select('symbol, day, close').in('symbol', syms).gte('day', since).order('day', { ascending: false }).limit(PAGE)
   if (!r.error) last = lastCloses(toCloses(toPriceRows((r.data ?? []) as Record<string, unknown>[])))
   for (const s of syms) if (last[s] && last[s].day >= lastSession) prices[s] = { price: last[s].close, day: last[s].day, src: 'lt_prices' }
-  const need = staleSymbols(syms, last, lastSession).slice(0, MAX_QUOTES)
+  const need = staleSymbols(syms, last, lastSession)
   let error: string | null = null
   if (need.length) {
     try {

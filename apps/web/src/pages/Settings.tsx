@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { useStore } from '../lib/store'
 import { useT } from '../lib/i18n'
 import { isDemo, resetDemo, supabase } from '../lib/data'
-import { tradePnl } from '../lib/calc'
+import { EQUITY_FORMULA_KEY, tradePnl } from '../lib/calc'
 import type { Trade } from '../lib/types'
 import { SettingsFields } from './Risk'
 import { downloadFullBackup, type BackupClient } from '../lib/backup'
@@ -19,7 +19,7 @@ export function downloadTradesCsv(trades: Trade[]) {
     if (/^[=+\-@]/.test(s) && isNaN(Number(s))) s = "'" + s // guard against spreadsheet formula injection
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
-  const rows = trades.map(t => cols.map(c => esc(c === 'pnl' ? (t.status === 'CLOSED' ? tradePnl(t).toFixed(2) : '') : t[c])).join(','))
+  const rows = trades.map(t => cols.map(c => esc(c === 'pnl' ? (t.status === 'CLOSED' ? tradePnl(t)?.toFixed(2) ?? '' : '') : t[c])).join(','))
   const blob = new Blob([[cols.join(','), ...rows].join('\n')], { type: 'text/csv' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
@@ -59,7 +59,7 @@ function SettingsPage({ email }: { email: string | null }) {
     <section className="grid two-col">
       <div className="stack">
         <article className="card">
-          <div className="card-head"><div><div className="card-title">{t('Account')}</div><div className="subtle">{t('Equity = starting capital + realized P&L')}</div></div></div>
+          <div className="card-head"><div><div className="card-title">{t('Account')}</div><div className="subtle">{t(EQUITY_FORMULA_KEY)}</div></div></div>
           <SettingsFields fields={[{ key: 'starting_capital', label: 'Starting capital ($)', min: 0, hint: 'The amount you started with. Record later deposits and withdrawals on My portfolio.' }]} />
           <label className="check" style={{ marginTop: 16 }}>
             <input type="checkbox" checked={settings.fractional_shares} onChange={e => saveSettings({ ...settings, fractional_shares: e.target.checked }).catch(() => {})} />

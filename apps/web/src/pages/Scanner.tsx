@@ -66,8 +66,7 @@ export default function Scanner({ section = false, onBusy }: { section?: boolean
     ? t('IBKR: after the US close the worker runs the TWS scanners (top % gainers, hot by volume, most active, opening gainers, from $1) and sends a year of daily bars from TWS for each stock, plus QQQ, SPY and recent big movers.')
     : t('FMP’s free plan returns price history for only a few large stocks (402 for the rest), so this source checks few symbols.')
 
-  return (
-    <div className="stack">
+  const sourceCard = (
       <article className={`card res-source${section ? ' res-section' : ''}`}>
         <div className="card-head">
           <div>
@@ -85,6 +84,14 @@ export default function Scanner({ section = false, onBusy }: { section?: boolean
         </details>
         {!isDemo && tws?.lastBeat && <p className="hint">{t('Last worker heartbeat: {d}', { d: `⁦${dateTime(tws.lastBeat)}⁩` })}</p>}
       </article>
+  )
+
+  return (
+    <div className="stack">
+      {/* In /opportunities the source switch is an advanced parameter: kept, but folded under its current value. */}
+      {section
+        ? <details className="res-details res-source-details"><summary>{t('Data source: {s}', { s: source === 'ibkr' ? 'IBKR (TWS)' : 'FMP' })}</summary>{sourceCard}</details>
+        : sourceCard}
       {activeError && scan && (
         // A failed reload or run while older results are on screen: say so above them (with no scan, the card itself
         // shows the failed state).

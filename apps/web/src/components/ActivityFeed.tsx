@@ -15,7 +15,7 @@ export default function ActivityFeed({ limit = 6 }: { limit?: number }) {
     if (t.opened_at) events.push({ at: t.opened_at, title: tr('{s} position opened', { s: t.symbol }), detail: `${qty(t.quantity)} @ ${money(t.entry_price)} · ${dateTime(t.opened_at)}`, value: tr('OPEN'), cls: 'positive' })
     if (t.status === 'CLOSED' && t.closed_at) {
       const p = tradePnl(t)
-      events.push({ at: t.closed_at, title: tr('{s} closed', { s: t.symbol }), detail: tr('Exit {v} · {d}', { v: money(t.exit_price), d: dateTime(t.closed_at) }), value: signedMoney(p), cls: tone(p) })
+      events.push({ at: t.closed_at, title: tr('{s} closed', { s: t.symbol }), detail: p == null ? dateTime(t.closed_at) : tr('Exit {v} · {d}', { v: money(t.exit_price), d: dateTime(t.closed_at) }), value: p == null ? tr('Missing exit price') : signedMoney(p), cls: p == null ? 'warn' : tone(p) })
     }
     if (t.status === 'CANCELLED') events.push({ at: t.created_at, title: tr('{s} cancelled', { s: t.symbol }), detail: dateTime(t.created_at), value: tr('CANCELLED'), cls: 'negative' })
   }

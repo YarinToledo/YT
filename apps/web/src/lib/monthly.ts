@@ -1,5 +1,5 @@
 /** Monthly summary of closed trades, as at the top of the trade-journal sheet in the lesson. */
-import { rAt, rMultiple, targetR, tradePnl } from './calc'
+import { rAt, realizedTrades, rMultiple, targetR, tradePnl } from './calc'
 import type { Trade } from './types'
 
 export interface MonthRow {
@@ -20,7 +20,7 @@ const monthKey = (iso: string) => { const d = new Date(iso); return `${d.getFull
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
 
 function summarize(key: string, ts: Trade[], target: number): MonthRow {
-  const pnls = ts.map(tradePnl)
+  const pnls = ts.map(t => tradePnl(t) ?? 0)
   const wins = pnls.filter(p => p > 0).length, losses = pnls.filter(p => p < 0).length
   const rs = ts.map(rMultiple).filter((r): r is number => r != null)
   const trs = ts.map(t => targetR(t, target)).filter((r): r is number => r != null)
@@ -34,9 +34,9 @@ function summarize(key: string, ts: Trade[], target: number): MonthRow {
   }
 }
 
-/** Newest month first, plus a total row. */
+/** Newest month first, plus a total row. Closed trades without an exit price are left out (unknown result). */
 export function monthlySummary(trades: Trade[], target: number): { months: MonthRow[]; total: MonthRow } {
-  const closed = trades.filter(t => t.status === 'CLOSED' && t.closed_at)
+  const closed = realizedTrades(trades).filter(t => t.closed_at)
   const by = new Map<string, Trade[]>()
   for (const t of closed) { const k = monthKey(t.closed_at!); by.set(k, [...(by.get(k) ?? []), t]) }
   const months = [...by.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([k, ts]) => summarize(k, ts, target))

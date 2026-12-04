@@ -69,8 +69,8 @@ export default function Journal() {
                     <td className="num">{px(t.entry_price)}</td>
                     <td className="num">{px(t.exit_price)}</td>
                     <td className="num">{qty(t.quantity)}</td>
-                    <td className={`num ${tone(p)}`}>{t.status === 'CLOSED' ? signedMoney(p) : '—'}</td>
-                    <td className={`num ${tone(p)}`}>{rMult(rMultiple(t))}</td>
+                    <td className={`num ${p == null ? 'warn' : tone(p)}`}>{p == null ? tr('Missing exit price') : t.status === 'CLOSED' ? signedMoney(p) : '—'}</td>
+                    <td className={`num ${tone(p ?? 0)}`}>{rMult(rMultiple(t))}</td>
                     <td className="num">{rMult(rAt(t, t.best_price))}</td>
                     <td className="num">{rMult(rAt(t, t.eod_price))}</td>
                     {(() => { const x = targetR(t, target); return <td className={`num ${tone(x ?? 0)}`}>{rMult(x)}</td> })()}

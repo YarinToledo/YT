@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { T } from '../../lib/i18n'
 import { px, shortDate, signedMoney, signedPct } from '../../lib/format'
-import { clockLabel, QUOTE_SYMBOL_LIMIT, WATCH_RECENT_MIN, WATCH_REASON_KEYS, type WatchRow as Row } from '../../lib/watchView'
+import { clockLabel, WATCH_RECENT_MIN, WATCH_REASON_KEYS, type WatchRow as Row } from '../../lib/watchView'
 
 const Clock = ({ at, now }: { at: number; now: number }) => <bdi dir="ltr">{clockLabel(at, now)}</bdi>
 
@@ -10,7 +10,7 @@ function PriceCell({ row, now, t }: { row: Row; now: number; t: T }) {
   if (row.state !== 'ok' || row.price == null) {
     const reason = row.state === 'missing' && row.quoteError
       ? t('No quote for this symbol ({e})', { e: row.quoteError })
-      : t(WATCH_REASON_KEYS[row.state === 'ok' ? 'missing' : row.state], { n: QUOTE_SYMBOL_LIMIT })
+      : t(WATCH_REASON_KEYS[row.state === 'ok' ? 'missing' : row.state])
     return (
       <span className="wl-missing">
         <b>{row.state === 'loading' ? t('Loading price…') : t('No price')}</b>

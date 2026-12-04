@@ -105,7 +105,7 @@ export default function Opportunities() {
         <div className="opp-head-action">
           <button type="button" className="btn opp-refresh" onClick={refresh} disabled={anyBusy} aria-describedby={anyBusy ? 'opp-refresh-wait' : undefined}>{t('Refresh results')}</button>
           {anyBusy && <p className="opp-refresh-note" id="opp-refresh-wait">{t('Available when the running request in a section finishes.')}</p>}
-          <p className="opp-refresh-note">{t("Loads the sections again: the saved results of each source and the watchlist prices (prices under 10 minutes old come from this browser; the watchlist's own button requests new ones). A new scan is started inside each source.")}</p>
+          <p className="opp-refresh-note">{t('Reloads saved results and watchlist prices. A new scan is started inside each source.')}</p>
           <p className="opp-sr" role="status" aria-live="polite">{reloaded ? t('Sections reloaded. Each section shows the time of its own data.') : ''}</p>
         </div>
       </header>

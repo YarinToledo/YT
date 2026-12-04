@@ -3,7 +3,8 @@ import ExpectancyCard from '../components/ExpectancyCard'
 import MonthlySummary from '../components/MonthlySummary'
 import TargetSweepCard from '../components/TargetSweepCard'
 import { useT } from '../lib/i18n'
-import { tradeStats, type TradeStats } from '../lib/calc'
+import { missingExitTrades, realizedTrades, tradeStats, type TradeStats } from '../lib/calc'
+import MissingExitNote from '../components/MissingExitNote'
 import { money, pct, rMult, signedMoney, tone } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Trade } from '../lib/types'
@@ -37,7 +38,8 @@ function Breakdown({ title, col, groups }: { title: string; col: string; groups:
 
 function groupBy(trades: Trade[], key: (t: Trade) => string): [string, TradeStats][] {
   const m = new Map<string, Trade[]>()
-  for (const t of trades.filter(t => t.status === 'CLOSED')) {
+  // Closed trades without an exit price have no known result and are left out (MissingExitNote lists them).
+  for (const t of realizedTrades(trades)) {
     const k = key(t)
     m.set(k, [...(m.get(k) ?? []), t])
   }
@@ -61,6 +63,7 @@ export default function Analytics() {
   ]
   return (
     <div className="stack">
+      <MissingExitNote trades={missingExitTrades(trades)} />
       <section className="grid metrics" style={{ marginBottom: 0 }}>
         {cards.map(([label, value, foot, cls]) => (
           <article className="card" key={label}><div className="metric-label">{label}</div><div className={`metric-value ${cls ?? ''}`}>{value}</div><div className="metric-foot">{foot}</div></article>

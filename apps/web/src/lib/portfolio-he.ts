@@ -107,4 +107,24 @@ export const PORTFOLIO_HE: Record<string, string> = {
   'Purchases ({n})': 'קניות ({n})',
   'Purchase {n}': 'קנייה {n}',
   'No open date recorded': 'לא נרשם תאריך פתיחה',
+
+  // closed trades without an exit price (review §4.6): unknown result, never 0
+  'Missing exit price': 'חסר מחיר יציאה',
+  '1 closed trade: missing exit price. It is not included in the realized P&L or the statistics.': 'עסקה סגורה אחת: חסר מחיר יציאה. היא לא נכללת ברווח הממומש ובסטטיסטיקה.',
+  '{n} closed trades: missing exit price. They are not included in the realized P&L or the statistics.': '{n} עסקאות סגורות: חסר מחיר יציאה. הן לא נכללות ברווח הממומש ובסטטיסטיקה.',
+  'Add exit price: {s}': 'הוספת מחיר יציאה: {s}',
+  'not including {n} without an exit price': 'לא כולל {n} ללא מחיר יציאה',
+  'The account value and the available cash assume these trades closed at break-even (their cost came back with no gain or loss).': 'שווי החשבון והמזומן הפנוי מניחים שהעסקאות האלה נסגרו באיזון (העלות חזרה בלי רווח או הפסד).',
+  'The equity and the risk limits assume these trades closed at break-even (their cost came back with no gain or loss).': 'ההון ומגבלות הסיכון מניחים שהעסקאות האלה נסגרו באיזון (העלות חזרה בלי רווח או הפסד).',
+  'Available cash assumes {n} closed trades without an exit price closed at break-even. Add their exit prices for the real figure.': 'המזומן הפנוי מניח ש-{n} עסקאות סגורות ללא מחיר יציאה נסגרו באיזון. להוספת מחירי היציאה יתקבל הסכום האמיתי.',
+
+  // performance chart (review §4.1): cumulative realized P&L; deposits and withdrawals are not shown as gains
+  'Cumulative realized P&L': 'רווח והפסד ממומש מצטבר',
+  'Closed trades by close date · {n}-day change {v}': 'עסקאות סגורות לפי תאריך הסגירה · שינוי ב-{n} ימים {v}',
+  'Net deposited capital {d} · equity {e}': 'הון שהופקד נטו {d} · הון בחשבון {e}',
+  'Deposits and withdrawals change the capital, not this line: they are not profit.': 'הפקדות ומשיכות משנות את ההון, לא את הקו הזה: הן אינן רווח.',
+  'Not including {n} closed trades without an exit price': 'לא כולל {n} עסקאות סגורות ללא מחיר יציאה',
+  'deposit/withdrawal {v}': 'הפקדה/משיכה {v}',
+  'no profit': 'ללא רווח',
+  'Cumulative realized P&L over the last {n} days, from {a} to {b}': 'רווח והפסד ממומש מצטבר ב-{n} הימים האחרונים, מ-{a} עד {b}',
 }

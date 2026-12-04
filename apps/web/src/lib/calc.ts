@@ -2,10 +2,33 @@ import type { AccountSettings, CashFlow, Direction, Trade } from './types'
 
 const sign = (d: Direction) => (d === 'LONG' ? 1 : -1)
 
-/** Realized P&L of a closed trade, net of fees. 0 for anything not closed. */
-export function tradePnl(t: Trade): number {
-  if (t.status !== 'CLOSED' || t.exit_price == null) return 0
-  return sign(t.direction) * (t.exit_price - t.entry_price) * t.quantity - t.fees
+/** A closed trade with no usable exit price (missing, not a number, or not positive). Its result is unknown: it is
+ * left out of every realized total and statistic and surfaced as "missing exit price" (UX review §4.6), never as 0. */
+export function missingExit(t: Pick<Trade, 'status' | 'exit_price'>): boolean {
+  return t.status === 'CLOSED' && !(t.exit_price != null && Number.isFinite(t.exit_price) && t.exit_price > 0)
+}
+
+/** Closed trades whose exit price is missing (see missingExit), in the order given. */
+export function missingExitTrades(trades: Trade[]): Trade[] {
+  return trades.filter(missingExit)
+}
+
+/** Closed trades without an exit price that closed at or after `since` (realizedPnl(trades, since) leaves them out). */
+export function missingExitSince(trades: Trade[], since: Date): Trade[] {
+  return trades.filter(t => missingExit(t) && t.closed_at != null && new Date(t.closed_at) >= since)
+}
+
+/** Closed trades with a known result: the ones every realized total and statistic is built from. */
+export function realizedTrades(trades: Trade[]): Trade[] {
+  return trades.filter(t => t.status === 'CLOSED' && !missingExit(t))
+}
+
+/** Realized P&L of a closed trade, net of fees. 0 for anything not closed (nothing realized); null for a closed trade
+ * without a usable exit price, whose result is unknown. */
+export function tradePnl(t: Trade): number | null {
+  if (t.status !== 'CLOSED') return 0
+  if (missingExit(t)) return null
+  return sign(t.direction) * (t.exit_price! - t.entry_price) * t.quantity - t.fees
 }
 
 /** Dollars at risk between entry and stop. */
@@ -16,8 +39,9 @@ export function tradeRisk(t: Pick<Trade, 'entry_price' | 'stop_loss' | 'quantity
 /** Reward multiple of a closed trade (P&L / initial risk). */
 export function rMultiple(t: Trade): number | null {
   const risk = tradeRisk(t)
-  if (t.status !== 'CLOSED' || risk <= 0) return null
-  return tradePnl(t) / risk
+  const pnl = tradePnl(t)
+  if (t.status !== 'CLOSED' || risk <= 0 || pnl == null) return null
+  return pnl / risk
 }
 
 /** R reached at `price` (before fees), e.g. the best price or the end-of-day price. */
@@ -47,10 +71,12 @@ export function plannedRR(t: Pick<Trade, 'direction' | 'entry_price' | 'stop_los
   return (sign(t.direction) * (t.take_profit - t.entry_price)) / dist
 }
 
+/** Sum of realized P&L of closed trades with a known exit price (closed since `since` when given). Trades without an
+ * exit price are excluded (their result is unknown); missingExitTrades lists them. */
 export function realizedPnl(trades: Trade[], since?: Date): number {
-  return trades
-    .filter(t => t.status === 'CLOSED' && t.closed_at && (!since || new Date(t.closed_at) >= since))
-    .reduce((s, t) => s + tradePnl(t), 0)
+  return realizedTrades(trades)
+    .filter(t => t.closed_at && (!since || new Date(t.closed_at) >= since))
+    .reduce((s, t) => s + (tradePnl(t) ?? 0), 0)
 }
 
 /** Net deposits minus withdrawals, optionally only those dated before `before` (local midnight of flow_date). */
@@ -63,6 +89,12 @@ export function contributedCapital(settings: AccountSettings, flows: CashFlow[] 
   return settings.starting_capital + netCashFlows(flows)
 }
 
+/** How currentEquity is computed, as the Settings screen states it (Hebrew in cashflows-he.ts). Risk limits are sized
+ * from this equity, deposits included (intended: deposited money is real capital). */
+export const EQUITY_FORMULA_KEY = 'Equity = starting capital + deposits − withdrawals + realized P&L (closed trades). Risk limits are sized from this equity, so deposited money counts as capital. Unrealized P&L is not included.'
+
+/** Account equity: starting capital + deposits − withdrawals + realized P&L (closed trades with a known exit price).
+ * Risk limits are sized from this figure, so deposited money counts as capital; unrealized P&L is not included. */
 export function currentEquity(settings: AccountSettings, trades: Trade[], flows: CashFlow[] = []): number {
   return contributedCapital(settings, flows) + realizedPnl(trades)
 }
@@ -145,11 +177,13 @@ export interface TradeStats {
   best: number | null
   worst: number | null
   net: number
+  /** Closed trades left out of every figure above because their exit price is missing. */
+  missingExit: number
 }
 
 export function tradeStats(trades: Trade[]): TradeStats {
-  const closed = trades.filter(t => t.status === 'CLOSED')
-  const pnls = closed.map(tradePnl)
+  const closed = realizedTrades(trades)
+  const pnls = closed.map(t => tradePnl(t) ?? 0)
   const wins = pnls.filter(p => p > 0)
   const losses = pnls.filter(p => p < 0)
   const grossProfit = wins.reduce((a, b) => a + b, 0)
@@ -172,23 +206,37 @@ export function tradeStats(trades: Trade[]): TradeStats {
     best: pnls.length ? Math.max(...pnls) : null,
     worst: pnls.length ? Math.min(...pnls) : null,
     net,
+    missingExit: missingExitTrades(trades).length,
   }
 }
 
-/** End-of-day equity for each of the last `days` days, ending today. */
-export function equityCurve(settings: AccountSettings, trades: Trade[], days = 30, today = new Date(), flows: CashFlow[] = []) {
-  const closed = trades
-    .filter(t => t.status === 'CLOSED' && t.closed_at)
-    .map(t => ({ at: new Date(t.closed_at!).getTime(), pnl: tradePnl(t) }))
-  const points: { date: Date; equity: number }[] = []
+export interface CurvePoint {
+  date: Date
+  /** Cumulative realized market P&L (closed trades with a known exit price, by close date) up to the end of the day. */
+  pnl: number
+  /** Net deposited capital at the end of the day: starting capital + deposits − withdrawals dated up to that day. */
+  netDeposited: number
+  /** Account equity at the end of the day: netDeposited + pnl. Cash flows move it, so it is not a performance line. */
+  equity: number
+}
+
+/** End-of-day points for each of the last `days` days, ending today. Performance is `pnl` (realized, by close date);
+ * deposits and withdrawals only move `netDeposited` (and so `equity`), never `pnl`. Trades without an exit price are
+ * left out (unknown result). */
+export function equityCurve(settings: AccountSettings, trades: Trade[], days = 30, today = new Date(), flows: CashFlow[] = []): CurvePoint[] {
+  const closed = realizedTrades(trades)
+    .filter(t => t.closed_at)
+    .map(t => ({ at: new Date(t.closed_at!).getTime(), pnl: tradePnl(t) ?? 0 }))
+  const points: CurvePoint[] = []
   const end = startOfDay(today)
   for (let i = days - 1; i >= 0; i--) {
     const day = new Date(end)
     day.setDate(end.getDate() - i)
     const cutoff = new Date(day)
     cutoff.setDate(day.getDate() + 1)
-    const equity = settings.starting_capital + netCashFlows(flows, cutoff) + closed.filter(c => c.at < cutoff.getTime()).reduce((s, c) => s + c.pnl, 0)
-    points.push({ date: day, equity })
+    const pnl = closed.filter(c => c.at < cutoff.getTime()).reduce((s, c) => s + c.pnl, 0)
+    const netDeposited = settings.starting_capital + netCashFlows(flows, cutoff)
+    points.push({ date: day, pnl, netDeposited, equity: netDeposited + pnl })
   }
   return points
 }

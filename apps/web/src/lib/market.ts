@@ -204,26 +204,72 @@ export async function fetchMarketData(symbol: string, force = false): Promise<Ma
 
 export interface Quote { at?: number; symbol: string; price: number | null; change: number | null; changePct: number | null; error?: string }
 
-/** Latest price and daily % change for a list of symbols. */
+/** The market-data function prices at most this many symbols per request (it silently drops the rest). */
+export const QUOTES_PER_REQUEST = 30
+/** Requests in flight at once when a list needs several (each one is up to 30 FMP calls). */
+const QUOTE_CONCURRENCY = 2
+
+/** Splits `items` into consecutive chunks of at most `size`. */
+export function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
+  return out
+}
+
+/** One quotes request (≤ QUOTES_PER_REQUEST symbols). Throws on a transport error or an empty answer. */
+async function requestQuotes(symbols: string[]): Promise<Quote[]> {
+  const { data, error } = await supabase!.functions.invoke<{ quotes?: Quote[]; error?: string }>('market-data', { body: { symbols } })
+  if (error) throw new Error(error.message)
+  if (!data?.quotes) throw new Error(data?.error ?? 'Empty response')
+  return data.quotes
+}
+
+/**
+ * Latest price and daily % change for a list of symbols.
+ * Lists longer than QUOTES_PER_REQUEST are requested in chunks and merged. Every quote retrieved by this call gets the
+ * same `at` (the call's start), so callers' request-time logic sees one request. When a chunk fails, only its symbols
+ * are marked failed (`error`, no new `at`; a last good cached price is kept); when every chunk fails, the call throws
+ * as a single failed request always did.
+ */
 export async function fetchQuotes(symbols: string[], force = false): Promise<Record<string, Quote>> {
   if (isDemo || !supabase || symbols.length === 0) return {}
   const cache = readCache<Record<string, Quote & { at: number }>>(Q_KEY)?.value ?? {}
   const now = Date.now()
-  const need = force ? symbols : symbols.filter(s => !cache[s] || now - cache[s].at > Q_TTL || cache[s].price == null)
+  const need = [...new Set(force ? symbols : symbols.filter(s => !cache[s] || now - cache[s].at > Q_TTL || cache[s].price == null))]
+  const failed: Record<string, string> = {}
   if (need.length > 0) {
-    const { data, error } = await supabase.functions.invoke<{ quotes?: Quote[]; error?: string }>('market-data', { body: { symbols: need } })
-    if (error) throw new Error(error.message)
-    if (!data?.quotes) throw new Error(data?.error ?? 'Empty response')
-    const toNum = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null)
-    for (const q of data.quotes) {
-      const price = toNum(q.price)
-      // Keep the last good price when FMP fails for a symbol (e.g. daily limit reached).
-      if (price == null && cache[q.symbol]?.price != null) continue
-      cache[q.symbol] = { ...q, price, change: toNum(q.change), changePct: toNum(q.changePct), at: now }
+    const chunks = chunk(need, QUOTES_PER_REQUEST)
+    const results: ({ ok: true; quotes: Quote[] } | { ok: false; error: Error })[] = new Array(chunks.length)
+    let next = 0
+    const worker = async () => {
+      while (next < chunks.length) {
+        const i = next++
+        try { results[i] = { ok: true, quotes: await requestQuotes(chunks[i]) } } catch (e) { results[i] = { ok: false, error: e instanceof Error ? e : new Error(String(e)) } }
+      }
     }
+    await Promise.all(Array.from({ length: Math.min(QUOTE_CONCURRENCY, chunks.length) }, worker))
+    const firstFailure = results.find(r => !r.ok)
+    if (firstFailure && results.every(r => !r.ok)) throw (firstFailure as { error: Error }).error
+    const toNum = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null)
+    results.forEach((r, i) => {
+      if (!r.ok) { for (const s of chunks[i]) failed[s] = r.error.message || 'Quote request failed'; return }
+      for (const q of r.quotes) {
+        const price = toNum(q.price)
+        // Keep the last good price when FMP fails for a symbol (e.g. daily limit reached).
+        if (price == null && cache[q.symbol]?.price != null) continue
+        cache[q.symbol] = { ...q, price, change: toNum(q.change), changePct: toNum(q.changePct), at: now }
+      }
+    })
     writeCache(Q_KEY, cache)
   }
-  return Object.fromEntries(symbols.filter(s => cache[s]).map(s => [s, cache[s]]))
+  const out: Record<string, Quote> = {}
+  for (const s of symbols) {
+    if (failed[s] != null) {
+      // A failed chunk is not written to the cache: an older good price stays (with its own `at`), otherwise no price.
+      out[s] = cache[s]?.price != null ? { ...cache[s], error: failed[s] } : { symbol: s, price: null, change: null, changePct: null, error: failed[s] }
+    } else if (cache[s]) out[s] = cache[s]
+  }
+  return out
 }
 
 export interface AiAnalysis {

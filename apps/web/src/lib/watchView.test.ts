@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clockLabel, QUOTE_SYMBOL_LIMIT, quoteTimeOf, requestTimeAfter, WATCH_REASON_KEYS, watchRow, watchRows, watchSource, type WatchRequest } from './watchView'
+import { clockLabel, quoteTimeOf, requestTimeAfter, WATCH_REASON_KEYS, watchRow, watchRows, watchSource, type WatchRequest } from './watchView'
 import type { Quote } from './market'
 import type { Trade, WatchItem } from './types'
 
@@ -11,36 +11,35 @@ const trade = (symbol: string): Trade => ({ id: symbol + Math.random(), symbol, 
 
 describe('watchRow', () => {
   it('shows the service price and change as given, fresh when retrieved by the last request', () => {
-    const r = watchRow(item('A'), [trade('A'), trade('B')], quote('A', 12.5, { change: -0.3, changePct: -2.34 }), req(), 1)
+    const r = watchRow(item('A'), [trade('A'), trade('B')], quote('A', 12.5, { change: -0.3, changePct: -2.34 }), req())
     expect(r).toMatchObject({ state: 'ok', price: 12.5, change: -0.3, changePct: -2.34, direction: 'down', origin: 'fresh', old: false, trades: 1, fetchedAt: now - 60_000 })
   })
   it('a price retrieved before the last request is marked cached, and old after the validity window', () => {
-    const r = watchRow(item('A'), [], quote('A', 10, { at: now - 20 * 60_000 }), req(), 1)
+    const r = watchRow(item('A'), [], quote('A', 10, { at: now - 20 * 60_000 }), req())
     expect(r.origin).toBe('cached'); expect(r.old).toBe(true)
   })
   it('keeps showing earlier prices when the refresh failed, marked cached', () => {
-    const r = watchRow(item('A'), [], quote('A', 10, { at: now - 5 * 60_000 }), req({ failed: true, requestedAt: null }), 1)
+    const r = watchRow(item('A'), [], quote('A', 10, { at: now - 5 * 60_000 }), req({ failed: true, requestedAt: null }))
     expect(r).toMatchObject({ state: 'ok', origin: 'cached' })
   })
   it('never turns a missing price into 0', () => {
-    expect(watchRow(item('A'), [], quote('A', null, { error: '429' }), req(), 1)).toMatchObject({ state: 'missing', price: null, quoteError: '429' })
-    expect(watchRow(item('A'), [], quote('A', 0), req(), 1)).toMatchObject({ state: 'invalid', price: null })
-    expect(watchRow(item('A'), [], quote('A', -1), req(), 1).state).toBe('invalid')
+    expect(watchRow(item('A'), [], quote('A', null, { error: '429' }), req())).toMatchObject({ state: 'missing', price: null, quoteError: '429' })
+    expect(watchRow(item('A'), [], quote('A', 0), req())).toMatchObject({ state: 'invalid', price: null })
+    expect(watchRow(item('A'), [], quote('A', -1), req()).state).toBe('invalid')
   })
-  it('no quote: loading, failed, over the per-request limit, or missing', () => {
-    expect(watchRow(item('A'), [], undefined, req({ settled: false }), 1).state).toBe('loading')
-    expect(watchRow(item('A'), [], undefined, req({ busy: true }), 1).state).toBe('loading')
-    expect(watchRow(item('A'), [], undefined, req({ failed: true }), 1).state).toBe('failed')
-    expect(watchRow(item('A'), [], undefined, req(), QUOTE_SYMBOL_LIMIT + 1).state).toBe('limit')
-    expect(watchRow(item('A'), [], undefined, req(), 3).state).toBe('missing')
+  it('no quote: loading, failed or missing (never a list-length "limit")', () => {
+    expect(watchRow(item('A'), [], undefined, req({ settled: false })).state).toBe('loading')
+    expect(watchRow(item('A'), [], undefined, req({ busy: true })).state).toBe('loading')
+    expect(watchRow(item('A'), [], undefined, req({ failed: true })).state).toBe('failed')
+    expect(watchRow(item('A'), [], undefined, req()).state).toBe('missing')
   })
   it('demo mode never shows prices', () => {
-    expect(watchRow(item('A'), [], quote('A', 10), req({ demo: true }), 1)).toMatchObject({ state: 'demo', price: null })
+    expect(watchRow(item('A'), [], quote('A', 10), req({ demo: true }))).toMatchObject({ state: 'demo', price: null })
   })
   it('change direction comes from the sign; a missing change stays null', () => {
-    expect(watchRow(item('A'), [], quote('A', 10, { changePct: 0, change: 0 }), req(), 1).direction).toBe('flat')
-    expect(watchRow(item('A'), [], quote('A', 10, { changePct: null, change: 2 }), req(), 1).direction).toBe('up')
-    expect(watchRow(item('A'), [], quote('A', 10, { changePct: null, change: null }), req(), 1)).toMatchObject({ direction: null, change: null, changePct: null })
+    expect(watchRow(item('A'), [], quote('A', 10, { changePct: 0, change: 0 }), req()).direction).toBe('flat')
+    expect(watchRow(item('A'), [], quote('A', 10, { changePct: null, change: 2 }), req()).direction).toBe('up')
+    expect(watchRow(item('A'), [], quote('A', 10, { changePct: null, change: null }), req())).toMatchObject({ direction: null, change: null, changePct: null })
   })
 })
 
@@ -66,7 +65,7 @@ describe('watchSource', () => {
     expect(watchSource([], req()).state).toBe('none')
     expect(watchSource(rows, req({ busy: true })).state).toBe('loading')
     expect(watchSource(rows, req({ failed: true }))).toMatchObject({ state: 'failed', shown: 1 })
-    expect(watchSource(rows, req())).toMatchObject({ state: 'ready', requestedAt: now - 60_000, overLimit: 0 })
+    expect(watchSource(rows, req())).toMatchObject({ state: 'ready', requestedAt: now - 60_000, })
   })
   it('a cache-only answer is not a request: the request time stays, and the line can show the newest retrieval (review S3-3)', () => {
     const startedAt = now
@@ -80,9 +79,22 @@ describe('watchSource', () => {
     expect(watchSource(rows, r)).toMatchObject({ state: 'ready', requestedAt: null, newestAt: now - 3 * 60_000 })
     expect(rows.every(x => x.origin === 'cached')).toBe(true)
   })
-  it('counts symbols beyond the request limit', () => {
-    const list = Array.from({ length: QUOTE_SYMBOL_LIMIT + 2 }, (_, i) => item('S' + i))
-    expect(watchSource(watchRows(list, [], {}, req()), req()).overLimit).toBe(2)
+  it('a list longer than 30 symbols, all priced by the chunked fetchQuotes: every row ok, no "no price" claim (review F1)', () => {
+    const list = Array.from({ length: 31 }, (_, i) => item('S' + i))
+    const quotes = Object.fromEntries(list.map(w => [w.symbol, quote(w.symbol, 10)]))
+    const rows = watchRows(list, [], quotes, req())
+    expect(rows.every(r => r.state === 'ok')).toBe(true)
+    const src = watchSource(rows, req())
+    expect(src).toMatchObject({ state: 'ready', shown: 31 })
+    expect(src).not.toHaveProperty('overLimit')
+  })
+  it('a symbol in a failed request chunk is missing with that chunk\'s error, not a list-length limit (review F1)', () => {
+    const list = Array.from({ length: 31 }, (_, i) => item('S' + i))
+    const quotes: Record<string, Quote> = Object.fromEntries(list.slice(0, 30).map(w => [w.symbol, quote(w.symbol, 10)]))
+    quotes.S30 = { symbol: 'S30', price: null, change: null, changePct: null, error: 'Edge Function returned 500' }
+    const rows = watchRows(list, [], quotes, req())
+    expect(rows[30]).toMatchObject({ state: 'missing', price: null, quoteError: 'Edge Function returned 500' })
+    expect(watchRows(list, [], {}, req()).every(r => r.state === 'missing')).toBe(true)
   })
 })
 
@@ -94,6 +106,6 @@ describe('clockLabel', () => {
     expect(clockLabel(now, now)).toBe(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)
   })
   it('has a reason for every no-price state', () => {
-    expect(Object.keys(WATCH_REASON_KEYS).sort()).toEqual(['demo', 'failed', 'invalid', 'limit', 'loading', 'missing'])
+    expect(Object.keys(WATCH_REASON_KEYS).sort()).toEqual(['demo', 'failed', 'invalid', 'loading', 'missing'])
   })
 })
