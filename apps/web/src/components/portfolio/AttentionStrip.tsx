@@ -1,4 +1,5 @@
-import { useT } from '../../lib/i18n'
+import { useLang } from '../../lib/i18n'
+import { ibkrLabelText } from '../../lib/ibkrPrices'
 import { pct, px } from '../../lib/format'
 import { ATTENTION_THRESHOLD, type AttentionItem } from '../../lib/portfolioView'
 import type { Line } from '../../lib/systemStatus'
@@ -9,7 +10,7 @@ const iso = (s: string) => `⁦${s}⁩`
  * price, expired prices, a silent service, holdings without a horizon). Not an alert engine: nothing is sent or stored.
  * Renders nothing when there is nothing to show. */
 export default function AttentionStrip({ items }: { items: AttentionItem[] }) {
-  const t = useT()
+  const { t, lang } = useLang()
   if (!items.length) return null
   const line = (l: Line): string => {
     const vars: Record<string, string | number> = {}
@@ -25,7 +26,9 @@ export default function AttentionStrip({ items }: { items: AttentionItem[] }) {
       else if (typeof v === 'string' && (k === 'symbol' || k === 'symbols')) vars[k] = iso(v)
       else vars[k] = v
     }
-    return t(a.key, vars)
+    const main = t(a.key, vars)
+    // A fallback price says where it is from and when (e.g. a close two days ago), not only in the holdings row.
+    return a.ibkr ? `${main} · ${t('IBKR price, not live: {when}', { when: ibkrLabelText(a.ibkr.price, a.ibkr.now, t, lang) })}` : main
   }
   const levels = items.some(a => a.kind === 'near-stop' || a.kind === 'near-target')
   return (

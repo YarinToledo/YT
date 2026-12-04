@@ -12,6 +12,7 @@ import type { Trade } from './types'
 import type { Quote } from './market'
 import { portfolioSnapshot } from './portfolio'
 import type { Line, SystemStatusModel } from './systemStatus'
+import type { IbkrPrice } from './ibkrPrices'
 
 export type PortfolioSnapshot = ReturnType<typeof portfolioSnapshot>
 
@@ -74,6 +75,12 @@ export interface QuotesView {
   /** The last quote request failed. When every held symbol still has a valid earlier price the state stays 'fresh' /
    * 'partial' (the shown value uses those prices) and this flag adds "the last refresh failed" to the source line. */
   refreshFailed: boolean
+  /** Held symbols priced from IBKR because FMP gave no price (ibkrPrices.ts), with their data time; by symbol. */
+  ibkr: IbkrPrice[]
+  /** Held symbols with a usable FMP price. `fetchedAt` is the oldest of their retrieval times. */
+  fmpPriced: number
+  /** The clock the view was built for (tells a delayed bar of today from one of an earlier session). */
+  now: number
 }
 
 export interface Sleeve {
@@ -106,6 +113,9 @@ export interface AttentionItem {
   symbol?: string
   key: string
   vars: Record<string, string | number | Line>
+  /** The price in a stop / target item is an IBKR fallback (FMP gave none): its data time, so the item names its
+   * source (a close is not a live price). `now` is the view's clock (tells a bar of today from an earlier one). */
+  ibkr?: { price: IbkrPrice; now: number }
 }
 
 export const ATTENTION_KEYS: Readonly<Record<AttentionKind, string>> = Object.freeze({
@@ -190,13 +200,19 @@ function quotesView(i: Ctx): QuotesView {
   let fetchedAt: number | null = null
   let expired = false
   const missing: string[] = []
+  const ibkr: IbkrPrice[] = []
+  let fmpPriced = 0
   for (const s of symbols) {
-    const c = checkQuote(i.quotes[s], i.now)
+    const q = i.quotes[s]
+    const c = checkQuote(q, i.now)
     if (c.problem === 'expired') expired = true
     else if (c.problem) { missing.push(s); continue }
+    // An IBKR fallback price is listed with its own data time, not counted as an FMP retrieval.
+    if (!c.problem && q?.source === 'IBKR' && q.ibkr) { ibkr.push(q.ibkr); continue }
+    if (!c.problem) fmpPriced++
     if (c.at != null) fetchedAt = fetchedAt == null ? c.at : Math.min(fetchedAt, c.at)
   }
-  if (fetchedAt == null && symbols.length && !missing.length && !expired && i.fetchedAt != null) fetchedAt = i.fetchedAt
+  if (fetchedAt == null && symbols.length && !missing.length && !expired && !ibkr.length && i.fetchedAt != null) fetchedAt = i.fetchedAt
   // A failed refresh only matters as the state when it left a held symbol without a price; otherwise the earlier,
   // still-valid prices are what the value uses, and the source line keeps their retrieval time.
   const state: QuotesState = i.demo ? 'demo'
@@ -206,7 +222,7 @@ function quotesView(i: Ctx): QuotesView {
           : i.quotesFailed && missing.length ? 'failed'
             : missing.length ? 'partial'
               : 'fresh'
-  return { source: i.demo ? 'demo' : 'FMP', state, fetchedAt, validMin: QUOTE_VALID_MIN, expired, missing, refreshFailed: !i.demo && !!i.quotesFailed }
+  return { source: i.demo ? 'demo' : 'FMP', state, fetchedAt, validMin: QUOTE_VALID_MIN, expired, missing, refreshFailed: !i.demo && !!i.quotesFailed, ibkr, fmpPriced, now: i.now }
 }
 
 /** Why the priced numbers are missing, in order of what the user can do about it. */
@@ -260,8 +276,10 @@ function attentionItems(i: Ctx, q: QuotesView): AttentionItem[] {
   const seen = new Set<string>()
   for (const t of i.trades) {
     if (t.status !== 'OPEN') continue
-    const { price } = checkQuote(i.quotes[t.symbol], i.now)
+    const quote = i.quotes[t.symbol]
+    const { price } = checkQuote(quote, i.now)
     if (price == null) continue
+    const ibkr = quote?.source === 'IBKR' && quote.ibkr ? { ibkr: { price: quote.ibkr, now: i.now } } : {}
     const long = t.direction === 'LONG'
     const check = (level: number | null | undefined, side: 'stop' | 'target') => {
       if (!has(level) || level <= 0) return
@@ -273,7 +291,7 @@ function attentionItems(i: Ctx, q: QuotesView): AttentionItem[] {
       const id = `${kind}|${t.symbol}|${t.direction}|${level}`
       if (seen.has(id)) return
       seen.add(id)
-      levels.push({ kind, symbol: t.symbol, key: ATTENTION_KEYS[kind], vars: { symbol: t.symbol, price, level, distance: Math.max(0, toGo) } })
+      levels.push({ kind, symbol: t.symbol, key: ATTENTION_KEYS[kind], vars: { symbol: t.symbol, price, level, distance: Math.max(0, toGo) }, ...ibkr })
     }
     check(t.stop_loss, 'stop')
     check(t.take_profit, 'target')

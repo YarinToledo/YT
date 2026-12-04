@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { addSessions, etInstant } from '../_shared/scan/marketClock.ts'
 import {
-  alertRowsAfterHead, canon, carriedPlans, contextFrom, DAILY_MESSAGE_CAP, freeMsgSlots, messagesSentOn, msgSlotKey, parseRequest, parseStored,
-  runLive, runPreopen, splitUpserts, tradesOn, upsertBatches, type LiveInput, type PreopenInput, type RunContext, type SignalRow, type StoredAlert,
+  alertRowsAfterHead, canon, carriedPlans, contextFrom, DAILY_MESSAGE_CAP, freeMsgSlots, holdingsPath, holdingSymbols, MAX_KEEP_HOLDINGS, messagesSentOn, msgSlotKey, parseRequest, parseStored,
+  readHoldings, runLive, runPreopen, splitUpserts, tradesOn, upsertBatches, type LiveInput, type PreopenInput, type RunContext, type SignalRow, type StoredAlert,
 } from './run.ts'
 
 const DAY = '2026-12-02'
@@ -123,6 +123,65 @@ describe('runPreopen', () => {
     expect(r.fixedMessages).toHaveLength(1)
     expect(r.fixedMessages[0]).toContain('STP LMT 3.38, לימיט 3.45, GTC')
     expect(r.fixedMessages[0]).toContain('לא המלצה')
+  })
+
+  it('keep also lists the open holdings (daily bars for the portfolio price), but not the intraday symbols', () => {
+    const r = runPreopen(pre({ holdings: ['DRUG', 'vsxy', 'SCSW', 'bad symbol!', '1ABC'] }))
+    expect(r.reply).toMatchObject({ nextDay: DAY, symbols: [{ s: 'SCSW', every: 10 }], keep: ['DRUG', 'SCSW', 'VSXY'] })
+    expect(r.upserts.map(u => u.symbol)).toEqual(['SCSW'])
+  })
+
+  it('without holdings (or a failed read: null) keep is plan-only', () => {
+    expect(runPreopen(pre({ holdings: null })).reply).toMatchObject({ keep: ['SCSW'] })
+    expect(runPreopen(pre({ holdings: [] })).reply).toMatchObject({ keep: ['SCSW'] })
+  })
+
+  it('a daily_scan row tagged only KEEP for a holding gives no plan, no setup alert and no `symbols` entry', () => {
+    const held: SignalRow = { symbol: 'HELD', trading_day: PREV, payload: { sources: ['KEEP'], bars: scBars(PREV), at: `${PREV}T21:30:00Z` } }
+    // Without the holding the same KEEP row is a scanner candidate (an SC Swing): the filter is what stops it.
+    const asPlan = runPreopen(pre({ scan: [...scan(PREV), held] }))
+    expect(asPlan.reply.symbols).toContainEqual({ s: 'HELD', every: 10 })
+    const r = runPreopen(pre({ scan: [...scan(PREV), held], holdings: ['HELD'] }))
+    expect(r.reply).toMatchObject({ plans: 1, symbols: [{ s: 'SCSW', every: 10 }], keep: ['HELD', 'SCSW'] })
+    expect(r.upserts.map(u => u.symbol)).toEqual(['SCSW'])
+    expect(r.extraAlerts.map(a => a.plan_key)).toEqual([`preopen:${DAY}`, `${DAY}:scSwing:SCSW:long:1`])
+    expect(r.fixedMessages.join('\n')).not.toContain('HELD')
+    // A held symbol that a scanner also found stays a candidate, as before.
+    const both: SignalRow = { ...held, payload: { ...(held.payload as object), sources: ['KEEP', 'TOP_PERC_GAIN'] } }
+    expect(runPreopen(pre({ scan: [...scan(PREV), both], holdings: ['HELD'] })).reply.symbols).toContainEqual({ s: 'HELD', every: 10 })
+  })
+
+  it(`adds at most ${MAX_KEEP_HOLDINGS} holdings to keep`, () => {
+    const many = Array.from({ length: MAX_KEEP_HOLDINGS + 10 }, (_, n) => `H${String(n).padStart(3, '0')}`)
+    const keep = runPreopen(pre({ holdings: many })).reply.keep as string[]
+    expect(keep.filter(s => s.startsWith('H'))).toHaveLength(MAX_KEEP_HOLDINGS)
+    expect(keep).toContain('SCSW')
+  })
+
+  it('holdingsPath: OPEN trades, filtered to the single user when known (as the live trades read)', () => {
+    expect(holdingsPath(null)).toBe('trades?select=symbol,status&status=eq.OPEN&limit=1000')
+    expect(holdingsPath('u-1')).toBe('trades?select=symbol,status&status=eq.OPEN&user_id=eq.u-1&limit=1000')
+  })
+
+  it('readHoldings: reads the scoped path; a failed read is logged and gives null, and the preopen reply is still full', async () => {
+    const paths: string[] = []
+    expect(await readHoldings(async p => { paths.push(p); return [{ symbol: 'drug', status: 'OPEN' }] }, 'u-1')).toEqual(['DRUG'])
+    expect(paths).toEqual([holdingsPath('u-1')])
+    const logs: unknown[][] = []
+    const h = await readHoldings(async () => { throw new Error('HTTP 500') }, null, (...a) => logs.push(a))
+    expect(h).toBeNull()
+    expect(logs).toEqual([['day-plan: open holdings read failed, keep is plan-only:', 'HTTP 500']])
+    const r = runPreopen(pre({ holdings: h }))
+    expect(r.reply).toEqual({ ok: true, scanDay: PREV, nextDay: DAY, plans: 1, symbols: [{ s: 'SCSW', every: 10 }], keep: ['SCSW'] })
+  })
+
+  it('holdingSymbols: OPEN trades only, checked with the worker pattern, deduped and sorted', () => {
+    expect(holdingSymbols([
+      { symbol: 'vsxy', status: 'OPEN' }, { symbol: 'DRUG', status: 'OPEN' }, { symbol: 'DRUG', status: 'OPEN' },
+      { symbol: 'AAPL', status: 'CLOSED' }, { symbol: 'MSFT', status: 'PLANNED' }, { symbol: 'X', status: 'CANCELLED' },
+      { symbol: '1ABC', status: 'OPEN' }, { symbol: 'TOO-LONG-SYMBOL', status: 'OPEN' }, { symbol: null, status: 'OPEN' }, { symbol: ' BRK.B ', status: 'OPEN' },
+    ])).toEqual(['BRK.B', 'DRUG', 'VSXY'])
+    expect(holdingSymbols(null)).toEqual([])
   })
 
   it('a rerun writes nothing new (the evening message and setups are deduped by plan_alerts)', () => {

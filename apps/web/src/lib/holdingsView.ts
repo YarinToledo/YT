@@ -9,6 +9,7 @@ import type { Trade, Direction } from './types'
 import type { Quote } from './market'
 import type { portfolioSnapshot } from './portfolio'
 import { checkQuote } from './portfolioView'
+import type { IbkrPrice } from './ibkrPrices'
 
 type Snapshot = ReturnType<typeof portfolioSnapshot>
 type SnapshotRow = Snapshot['rows'][number]
@@ -58,6 +59,8 @@ export interface HoldingGroup {
   /** Retrieval time (epoch ms) of that price, or null. */
   at: number | null
   priceState: PriceState
+  /** The price is an IBKR fallback (FMP gave none): its source and data time, for the label. Null for an FMP price. */
+  ibkr: IbkrPrice | null
   /** Quote error text when the service returned one for this symbol. */
   quoteError: string | null
   /** Sum of the lots' values; null unless every lot is priced. */
@@ -146,6 +149,7 @@ export function holdingsView(trades: Trade[], snapshot: Snapshot, opts: Holdings
     const why = allValued ? { state: 'ok' as const, error: null } : explain(symbol, direction, opts)
     const gain = allValued ? sum(rows.map(r => r!.gain!)) : null
     const weights = lots.map(l => l.weight)
+    const q = opts.quotes?.[symbol]
     out.push({
       key, symbol, direction, lots,
       company: sorted.find(t => t.company)?.company ?? null,
@@ -156,6 +160,7 @@ export function holdingsView(trades: Trade[], snapshot: Snapshot, opts: Holdings
       price: allValued ? priced!.price : null,
       at: allValued ? priced!.at : null,
       priceState: why.state,
+      ibkr: allValued && q?.source === 'IBKR' && q.ibkr ? q.ibkr : null,
       quoteError: why.error,
       value: allValued ? sum(rows.map(r => r!.value!)) : null,
       gain,

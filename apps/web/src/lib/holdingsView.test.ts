@@ -150,3 +150,30 @@ describe('holdingsView order follows the weight basis', () => {
     expect(g[0].weight!).toBeGreaterThan(g[1].weight!)
   })
 })
+
+describe('holdingsView with an IBKR fallback price', () => {
+  const ib = { symbol: 'DRUG', price: 2.5, kind: 'close' as const, day: '2026-11-27', time: null, delayed: false, dataAt: Date.parse('2026-11-27T21:00:00Z'), source: 'daily_scan' as const }
+  const ibQuote = { symbol: 'DRUG', price: 2.5, change: null, changePct: null, at: now, source: 'IBKR' as const, ibkr: ib }
+
+  it('values the holding like an FMP price and carries the IBKR source for the label', () => {
+    const trades = [trade({ id: 'd', symbol: 'DRUG', entry_price: 2, quantity: 100, fees: 1 }), trade({ id: 'b', symbol: 'B', quantity: 1, entry_price: 50, fees: 0 })]
+    const quotes = { DRUG: ibQuote, B: quote('B', 60) }
+    const snap = portfolioSnapshot(trades, 10000, quotes, now)
+    const g = holdingsView(trades, snap, { quotes, now })
+    const drug = g.find(x => x.symbol === 'DRUG')!
+    expect(drug.priceState).toBe('ok')
+    expect(drug.price).toBe(2.5)
+    expect(drug.value).toBe(250)
+    expect(drug.gain).toBe(250 - 200 - 1)
+    expect(drug.weightBasis).toBe('value')
+    expect(drug.ibkr).toEqual(ib)
+    expect(g.find(x => x.symbol === 'B')!.ibkr).toBeNull()
+  })
+
+  it('an FMP 402 with no IBKR price stays missing with the service error', () => {
+    const trades = [trade({ id: 'd', symbol: 'DRUG' })]
+    const quotes = { DRUG: { symbol: 'DRUG', price: null, change: null, changePct: null, at: now, error: 'HTTP 402' } }
+    const g = holdingsView(trades, portfolioSnapshot(trades, 10000, quotes, now), { quotes, now })
+    expect(g[0]).toMatchObject({ priceState: 'missing', quoteError: 'HTTP 402', value: null, ibkr: null })
+  })
+})

@@ -149,3 +149,75 @@ describe('HoldingDetail', () => {
     expect(out).toContain(he('Short sales ({n})', { n: 2 }))
   })
 })
+
+describe('IBKR fallback prices', () => {
+  const day = new Date(now - 86_400_000).toISOString().slice(0, 10)
+  const ib = { symbol: 'DRUG', price: 2.5, kind: 'close' as const, day, time: null, delayed: false, dataAt: now - 86_400_000, source: 'daily_scan' as const }
+  const ibQuote = { symbol: 'DRUG', price: 2.5, change: null, changePct: null, at: now, source: 'IBKR' as const, ibkr: ib }
+  const dayHe = new Date(`${day}T12:00:00Z`).toLocaleDateString('he-IL', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+
+  it('the holdings row shows the IBKR source and the close date instead of a retrieval time, with value and P&L', () => {
+    const trades = [trade({ id: 'd', symbol: 'DRUG', entry_price: 2, quantity: 100 })]
+    store.value = { ...store.value, trades }
+    const prices = { quotes: { DRUG: ibQuote }, now, busy: false, failed: false, fetchedAt: now, refresh: async () => {} }
+    const out = text(render(h(HoldingsList, { prices })))
+    expect(out).toContain(`IBKR · ${he('close {date}', { date: dayHe })}`)
+    expect(out).not.toContain(he('Retrieved {time}', { time: '' }).trim())
+    expect(out).not.toContain(he('No quote for this symbol'))
+    expect(out).toContain('250')
+  })
+
+  it('the source line names the symbols priced from IBKR and does not call them an FMP retrieval', () => {
+    const trades = [trade({ id: 'd', symbol: 'DRUG', entry_price: 2, quantity: 100 })]
+    const view = buildPortfolioView({ trades, capital: 10000, quotes: { DRUG: ibQuote }, now, system: null, demo: false })
+    expect(view.quotes).toMatchObject({ state: 'fresh', fmpPriced: 0, fetchedAt: null })
+    expect(view.quotes.ibkr).toEqual([ib])
+    const out = text(render(h(PortfolioHeader, { view, onRefresh: noop })))
+    expect(out).toContain(he('Prices from IBKR, not live: {list}', { list: '' }).trim())
+    expect(out).toContain(he('close {date}', { date: dayHe }))
+    expect(out).not.toContain(he('Prices: {source}', { source: 'FMP' }))
+  })
+
+  it('with FMP and IBKR prices both are named', () => {
+    const trades = [trade({ id: 'd', symbol: 'DRUG', entry_price: 2, quantity: 100 }), trade({ id: 'a', symbol: 'A' })]
+    const view = buildPortfolioView({ trades, capital: 10000, quotes: { DRUG: ibQuote, A: quote('A', 110) }, now, system: null, demo: false })
+    expect(view.value.value).not.toBeNull()
+    const out = text(render(h(PortfolioHeader, { view, onRefresh: noop })))
+    expect(out).toContain(he('Prices: {source}, retrieved {time} (valid {min} min)', { source: 'FMP', time: '', min: 15 }).split('(')[0].split(',')[0])
+    expect(out).toContain(he('Prices from IBKR, not live: {list}', { list: '' }).trim())
+  })
+
+  it('the failed and expired source lines still name the IBKR prices', () => {
+    const trades = [trade({ id: 'd', symbol: 'DRUG', entry_price: 2, quantity: 100 }), trade({ id: 'a', symbol: 'A' })]
+    const failed = buildPortfolioView({ trades, capital: 10000, quotes: { DRUG: ibQuote, A: { symbol: 'A', price: null, change: null, changePct: null, error: 'x' } }, quotesFailed: true, now, system: null, demo: false })
+    expect(failed.quotes.state).toBe('failed')
+    const out = text(render(h(PortfolioHeader, { view: failed, onRefresh: noop })))
+    expect(out).toContain(he('Prices could not be loaded'))
+    expect(out).toContain(he('Prices from IBKR, not live: {list}', { list: '' }).trim())
+    const expired = buildPortfolioView({ trades, capital: 10000, quotes: { DRUG: ibQuote, A: quote('A', 110, now - 20 * 60_000) }, now, system: null, demo: false })
+    expect(expired.quotes.state).toBe('expired')
+    expect(text(render(h(PortfolioHeader, { view: expired, onRefresh: noop })))).toContain(he('Prices from IBKR, not live: {list}', { list: '' }).trim())
+  })
+
+  it('a stop alert on an IBKR price names the source and the close date', () => {
+    const trades = [trade({ id: 'd', symbol: 'DRUG', entry_price: 3, quantity: 100, stop_loss: 2.6 })]
+    const view = buildPortfolioView({ trades, capital: 10000, quotes: { DRUG: ibQuote }, now, system: null, demo: false })
+    const item = view.attention.find(a => a.kind === 'stop-reached')!
+    expect(item.ibkr).toEqual({ price: ib, now })
+    const out = text(render(h(AttentionStrip, { items: view.attention })))
+    expect(out).toContain(he('IBKR price, not live: {when}', { when: he('close {date}', { date: dayHe }) }))
+  })
+
+  it('a 402 with no IBKR price shows a plain sentence, not the raw code', () => {
+    const trades = [trade({ id: 'd', symbol: 'DRUG' })]
+    store.value = { ...store.value, trades }
+    const prices = { quotes: { DRUG: { symbol: 'DRUG', price: null, change: null, changePct: null, at: now, error: 'HTTP 402' } }, now, busy: false, failed: false, fetchedAt: now, refresh: async () => {} }
+    const html = render(h(HoldingsList, { prices }))
+    const out = text(html)
+    expect(out).toContain(he('Price not available on the current data plan; IBKR price after the evening scan'))
+    expect(out).not.toContain('402')
+    expect(html).toContain('title="HTTP 402"')
+    // While the IBKR lookup runs the row says loading, not the error.
+    expect(text(render(h(HoldingsList, { prices: { ...prices, fallbackPending: true } })))).toContain(he('Loading price…'))
+  })
+})
