@@ -38,12 +38,11 @@ const PRIMARY_PAGES = PRIMARY.map(path => PAGES.find(p => p.path === path)!)
  * "data did not load" card until the first load succeeds. The shell banner would repeat those. */
 const OWN_LOAD_CARD = new Set(['/settings', '/risk', '/plan'])
 
-export function Brand() {
-  const t = useT()
+function Brand() {
   return (
-    <div className="brand">
+    <div className="brand" dir="ltr">
       <img className="brand-mark" src="/logo-mark.png" alt="" width="40" height="40" />
-      <div><div className="brand-name">TRADEPILOT</div><div className="brand-sub">{t('PERSONAL TRADING DESK')}</div></div>
+      <div><div className="brand-name">TOLEDO</div><div className="brand-sub">TRADING TEAM</div></div>
     </div>
   )
 }
@@ -67,6 +66,7 @@ export default function Layout({ email }: { email: string | null }) {
 
   return (
     <div className="app">
+      <a className="skip-link" href="#workspace">{t('Skip to content')}</a>
       <aside className="sidebar">
         <Brand />
         <nav className="nav primary-nav" aria-label={t('Main navigation')}>
@@ -80,7 +80,7 @@ export default function Layout({ email }: { email: string | null }) {
           <Link to="/more" {...navProps('/more')}><span className="ico"><Icon name="more" /></span>{t('More')}</Link>
         </nav>
       </aside>
-      <main>
+      <main id="workspace" tabIndex={-1}>
         <header className="topbar">
           <div className="topbar-left">
             <img className="topbar-mark" src="/logo-mark.png" alt="" width="28" height="28" />

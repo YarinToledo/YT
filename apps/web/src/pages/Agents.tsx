@@ -202,7 +202,7 @@ export default function Agents() {
   const selected = SPECIALISTS.find(s => s.id === params.get('tool')) ?? SPECIALISTS.find(s => s.id === 'backtest')!
   return <div className="stack desk">
     <article className="card desk-intro">
-      <div className="eyebrow">TRADEPILOT / RESEARCH DESK</div>
+      <div className="eyebrow">TOLEDO TRADING TEAM / RESEARCH DESK</div>
       <h2>{t('Seven specialists. One trading process.')}</h2>
       <p>{t('Find candidates, examine the evidence, test your rules and learn from your trades.')}</p>
       <p className="subtle">{t('No AI runs on this page. Tests and reviews use provider price history and your own records; no brokerage orders are sent.')}</p>

@@ -62,7 +62,7 @@ export default function RiskPanel() {
             : t('Daily loss limit reached. Opening new positions is blocked until the day resets.')}
         </div>
       ) : (
-        <div className="risk-note">{t('Risk per trade: {p}% of equity = {v}. Limits are enforced when you open positions in TradePilot.', { p: s.risk_per_trade_pct, v: money(u.riskPerTrade) })}</div>
+        <div className="risk-note">{t('Risk per trade: {p}% of equity = {v}. Limits are enforced when you open positions in TOLEDO TRADING TEAM.', { p: s.risk_per_trade_pct, v: money(u.riskPerTrade) })}</div>
       )}
     </article>
   )

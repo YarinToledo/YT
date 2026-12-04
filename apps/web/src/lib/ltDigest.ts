@@ -156,7 +156,7 @@ export function buildDigest(i: DigestInput, c: LtCriteria = LT_CRITERIA_V2): str
   const near = i.rows.filter(r => r.status === 'near').length
 
   const head = [
-    `📊 <b>TradePilot · סיכום שבועי לטווח ארוך</b>`,
+    `📊 <b>TOLEDO TRADING TEAM · סיכום שבועי לטווח ארוך</b>`,
     `${ltr(esc(i.etDay))} (ניו יורק) · נשלח ${ltr(esc(i.israelTime))} שעון ישראל`,
   ]
   const held = i.held.length ? heldLines(i) : []
