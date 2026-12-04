@@ -87,7 +87,7 @@ export default function Scanner({ section = false, onBusy }: { section?: boolean
   )
 
   return (
-    <div className="stack">
+    <div className="stack scanner-page">
       {/* In /opportunities the source switch is an advanced parameter: kept, but folded under its current value. */}
       {section
         ? <details className="res-details res-source-details"><summary>{t('Data source: {s}', { s: source === 'ibkr' ? 'IBKR (TWS)' : 'FMP' })}</summary>{sourceCard}</details>

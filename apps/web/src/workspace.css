@@ -6,6 +6,7 @@
   --line: #383147;
   --muted: #b8afc8;
   --gold: #c69af5;
+  --desk-gradient: linear-gradient(121deg, #36214f 0%, #1d172d 43%, #10121b 100%);
 }
 
 .app > main { min-width: 0; }
@@ -30,7 +31,7 @@
 .topbar { border-bottom: 1px solid var(--line); padding-bottom: 16px; }
 .topbar .page-title { font-size: clamp(1.45rem, 2.2vw, 2rem); }
 .pf-header {
-  background: linear-gradient(115deg, #2c1b42 0%, #191426 52%, #101117 100%);
+  background: var(--desk-gradient);
   border-color: #59416f;
 }
 .pf-value-num { font-size: clamp(2rem, 5vw, 3.5rem); letter-spacing: -.045em; }
@@ -114,4 +115,92 @@
 
 .brand:dir(rtl) .brand-wordmark {
   text-align: right;
+}
+
+.portfolio-insights {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr);
+  gap: 16px;
+  align-items: stretch;
+}
+.portfolio-insights .chart-wrap { height: clamp(190px, 26vw, 285px); }
+.portfolio-insights > .card,
+.scanner-page .res-source:not(.res-section),
+.plan-section,
+.lt-page .lt-tabs {
+  border-color: #443952;
+}
+.portfolio-insights .card-head { align-items: flex-start; }
+.portfolio-insights .pf-split-name { overflow-wrap: anywhere; }
+.portfolio-insights .pf-split-row { padding-block: 12px; }
+.portfolio-insights .allocation-track { height: 10px; }
+.pf-header .pf-stats { gap: 14px 24px; }
+.pf-header .pf-stats dt { color: #d0c4e0; }
+.trade-shortcuts a { position: relative; padding-inline-end: 30px; }
+.trade-shortcuts a::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 14px;
+  width: 7px;
+  height: 7px;
+  border-block-start: 1px solid var(--gold);
+  border-inline-end: 1px solid var(--gold);
+  transform: rotate(45deg);
+}
+.trade-shortcuts a:dir(rtl)::after { transform: rotate(-45deg); }
+
+.plan-sessionbar {
+  padding: 16px;
+  background: var(--desk-gradient);
+  border-color: #59416f;
+}
+.plan-phase.open::before {
+  content: "";
+  display: inline-block;
+  width: .55em;
+  height: .55em;
+  margin-inline-end: .6em;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 10px currentColor;
+}
+.plan-strip-item { padding: 12px 14px; }
+.plan-section.now { border-inline-start: 3px solid var(--gold); }
+.plan-row:nth-child(even) { background: #171520; }
+
+.lt-page .lt-tabs {
+  gap: 4px;
+  margin-inline: 0;
+  padding: 7px;
+  border: 1px solid #443952;
+  border-radius: 12px;
+  background: #12121b;
+}
+.lt-page .lt-tabs button {
+  border-radius: 8px;
+  border-color: transparent;
+  background: transparent;
+}
+.lt-page .lt-tabs button[aria-selected=true] {
+  border-color: #765197;
+  background: #302042;
+}
+.scanner-page .res-source:not(.res-section) {
+  background: var(--desk-gradient);
+  border-inline-start: 3px solid var(--gold);
+}
+.scanner-page .res-source:not(.res-section) .tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.scanner-page .res-source:not(.res-section) .tabs button { min-height: 44px; }
+
+@media (max-width: 1100px) {
+  .portfolio-insights { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .plan-sessionbar { padding: 12px; }
+  .lt-page .lt-tabs button { padding-inline: 12px; }
+  .scanner-page .res-source:not(.res-section) .card-head { flex-wrap: wrap; }
 }

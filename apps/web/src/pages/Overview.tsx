@@ -153,7 +153,10 @@ function OverviewLoaded() {
           <Link key={path} to={path}><Icon name={icon} size={20} />{t(label)}</Link>
         ))}
       </nav>
-      <AllocationSplit view={vm} />
+      <div className="portfolio-insights">
+        <EquityChart />
+        <AllocationSplit view={vm} />
+      </div>
       {/* HoldingsList renders the single #holdings landmark (where /positions redirects). */}
       <HoldingsList prices={q} />
       {/* CashFlowsCard is its own <details>, collapsed by default. */}
@@ -163,7 +166,7 @@ function OverviewLoaded() {
         <summary>{t('More in the portfolio')}</summary>
         <div className="overview-more-body">
           <PositionsTable title={t('Open Positions')} subtitle={t('Open and planned trades · manual entry')} trades={active} />
-          <section className="grid main-grid"><EquityChart /><RiskPanel /></section>
+          <RiskPanel />
           <ActivityFeed />
           <Top10Card />
         </div>
