@@ -18,7 +18,7 @@ export interface SweepFilter {
 }
 export const NO_FILTER: SweepFilter = { setup: 'ALL', direction: 'ALL', maxStopPct: null, minPrice: null }
 
-export const stopPct = (t: Pick<Trade, 'entry_price' | 'stop_loss'>) => (t.entry_price > 0 ? Math.abs(t.entry_price - t.stop_loss) / t.entry_price : Infinity)
+export const stopPct = (t: Pick<Trade, 'entry_price' | 'stop_loss'>) => (t.entry_price > 0 && t.stop_loss != null ? Math.abs(t.entry_price - t.stop_loss) / t.entry_price : Infinity)
 
 export function filterTrades(trades: Trade[], f: SweepFilter): Trade[] {
   return trades.filter(t =>

@@ -146,7 +146,7 @@ export function portfolioStress(trades: Trade[], settings: AccountSettings, shoc
 export function reviewJournal(trades: Trade[], minRR: number) {
   const recent = trades.filter(t => t.status === 'CLOSED' && t.closed_at && Number.isFinite(Date.parse(t.closed_at)))
     .sort((a, b) => Date.parse(a.closed_at!) - Date.parse(b.closed_at!)).slice(-20)
-  const valid = recent.filter(t => [t.entry_price, t.stop_loss, t.quantity].every(n => Number.isFinite(n) && n > 0) &&
+  const valid = recent.filter(t => [t.entry_price, t.stop_loss, t.quantity].every(n => n != null && Number.isFinite(n) && n > 0) &&
     t.exit_price != null && Number.isFinite(t.exit_price) && t.exit_price > 0 && Number.isFinite(t.fees) && t.fees >= 0 && tradeRisk(t) > 0)
   const noSetup = valid.filter(t => !t.setup?.trim()).length
   const belowRR = valid.filter(t => { const rr = plannedRR(t); return rr != null && rr < minRR }).length

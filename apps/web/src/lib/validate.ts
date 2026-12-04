@@ -4,11 +4,14 @@ import type { TradeInput } from './types'
 export function validateTrade(t: TradeInput): string | null {
   if (!/^[A-Z0-9.\-]{1,12}$/.test(t.symbol)) return 'Symbol must be 1–12 letters, digits, dots or dashes.'
   if (!(t.entry_price > 0)) return 'Entry price must be positive.'
-  if (!(t.stop_loss > 0)) return 'Stop loss must be positive.'
+  if (t.stop_loss == null) {
+    // Only a long-term LONG holding may go without a stop (trades_stop_required in the database).
+    if (!(t.investment_horizon === 'LONG_TERM' && t.direction === 'LONG')) return 'Enter a stop loss. Only a long-term holding can be recorded without one.'
+  } else if (!(t.stop_loss > 0)) return 'Stop loss must be positive.'
   if (!(t.quantity > 0)) return 'Quantity must be positive.'
   if (t.fees < 0) return 'Fees cannot be negative.'
-  if (t.direction === 'LONG' && t.stop_loss >= t.entry_price) return 'For a LONG, the stop must be below entry.'
-  if (t.direction === 'SHORT' && t.stop_loss <= t.entry_price) return 'For a SHORT, the stop must be above entry.'
+  if (t.stop_loss != null && t.direction === 'LONG' && t.stop_loss >= t.entry_price) return 'For a LONG, the stop must be below entry.'
+  if (t.stop_loss != null && t.direction === 'SHORT' && t.stop_loss <= t.entry_price) return 'For a SHORT, the stop must be above entry.'
   if (t.take_profit != null) {
     if (!(t.take_profit > 0)) return 'Target must be positive.'
     if (t.direction === 'LONG' && t.take_profit <= t.entry_price) return 'For a LONG, the target must be above entry.'

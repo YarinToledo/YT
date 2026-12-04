@@ -35,6 +35,7 @@ describe('portfolio Hebrew coverage', () => {
   it.each([
     '../pages/Overview.tsx', '../components/portfolio/PortfolioHeader.tsx', '../components/portfolio/AttentionStrip.tsx',
     '../components/portfolio/AllocationSplit.tsx', '../components/portfolio/HoldingsList.tsx', '../components/portfolio/HoldingDetail.tsx',
+    '../components/portfolio/LongTermEntry.tsx',
   ])('every literal key in %s has Hebrew', rel => {
     const found = keys(rel)
     expect(found.length).toBeGreaterThan(0)

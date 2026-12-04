@@ -67,7 +67,7 @@ function toTrade(r: Record<string, unknown>): Trade {
     direction: r.direction as Trade['direction'],
     status: r.status as Trade['status'],
     entry_price: Number(r.entry_price),
-    stop_loss: Number(r.stop_loss),
+    stop_loss: num(r.stop_loss),
     take_profit: num(r.take_profit),
     quantity: Number(r.quantity),
     exit_price: num(r.exit_price),

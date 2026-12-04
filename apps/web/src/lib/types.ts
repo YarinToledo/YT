@@ -19,7 +19,8 @@ export interface Trade {
   direction: Direction
   status: TradeStatus
   entry_price: number
-  stop_loss: number
+  /** Null only on a long-term LONG holding recorded without a stop (the database enforces this). */
+  stop_loss: number | null
   take_profit: number | null
   quantity: number
   exit_price: number | null

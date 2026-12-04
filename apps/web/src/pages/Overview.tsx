@@ -13,6 +13,7 @@ import EquityChart from '../components/EquityChart'
 import RiskPanel from '../components/RiskPanel'
 import PositionsTable from '../components/PositionsTable'
 import TradePlanner from '../components/TradePlanner'
+import LongTermEntry from '../components/portfolio/LongTermEntry'
 import ActivityFeed from '../components/ActivityFeed'
 import { useSystemBeat } from '../components/SystemStatus'
 import { useT } from '../lib/i18n'
@@ -115,8 +116,16 @@ function OverviewLoaded() {
   const [planning, setPlanning] = useState(() => params.has('symbol'))
   useEffect(() => { if (params.has('symbol')) setPlanning(true) }, [params])
   const openPlanner = () => {
+    setLongTerm(false)
     setPlanning(true)
     requestAnimationFrame(() => planner.current?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' }))
+  }
+  // ---- second action: a long-term purchase (LongTermEntry: shares or amount, no risk sizing, stop optional).
+  const [longTerm, setLongTerm] = useState(false)
+  const openLongTerm = () => {
+    setPlanning(false)
+    setLongTerm(true)
+    requestAnimationFrame(() => document.getElementById('new-long-term')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' }))
   }
 
   // ---- /#holdings (also where /positions redirects) scrolls to the list once the page has rendered.
@@ -137,7 +146,10 @@ function OverviewLoaded() {
       <PortfolioHeader
         view={vm}
         onRefresh={() => { void q.refresh() }}
-        action={<button type="button" className="btn overview-primary" aria-expanded={planning} aria-controls="new-trade" onClick={openPlanner}>{t('Record trade')}</button>}
+        action={<>
+          <button type="button" className="btn overview-primary" aria-expanded={planning} aria-controls="new-trade" onClick={openPlanner}>{t('Record trade')}</button>
+          <button type="button" className="btn secondary overview-primary" aria-expanded={longTerm} aria-controls="new-long-term" onClick={openLongTerm}>{t('Long-term purchase')}</button>
+        </>}
       />
       {vm.attention.length > 0 && <AttentionStrip items={vm.attention} />}
 
@@ -147,6 +159,14 @@ function OverviewLoaded() {
             <button type="button" className="btn secondary sm" onClick={() => setPlanning(false)}>{t('Close')}</button>
           </div>
           <TradePlanner ref={planner} />
+        </section>
+      )}
+      {longTerm && (
+        <section id="new-long-term" className="overview-planner" aria-label={t('Long-term purchase')}>
+          <div className="overview-planner-bar">
+            <button type="button" className="btn secondary sm" onClick={() => setLongTerm(false)}>{t('Close')}</button>
+          </div>
+          <LongTermEntry onDone={() => setLongTerm(false)} />
         </section>
       )}
 

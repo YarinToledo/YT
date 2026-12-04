@@ -28,7 +28,7 @@ function Dialog({ trade, mode, onClose }: { trade: Trade; mode: DialogMode; onCl
     company: trade.company ?? '',
     direction: trade.direction,
     entry: String(trade.entry_price),
-    stop: String(trade.stop_loss),
+    stop: trade.stop_loss == null ? '' : String(trade.stop_loss),
     target: trade.take_profit == null ? '' : String(trade.take_profit),
     quantity: String(trade.quantity),
     exit: trade.exit_price == null ? '' : String(trade.exit_price),
@@ -52,7 +52,8 @@ function Dialog({ trade, mode, onClose }: { trade: Trade; mode: DialogMode; onCl
     direction: f.direction,
     status,
     entry_price: parseNum(f.entry) ?? NaN,
-    stop_loss: parseNum(f.stop) ?? NaN,
+    // An empty stop is allowed only on a long-term holding (validateTrade says so otherwise).
+    stop_loss: f.stop.trim() === '' ? null : parseNum(f.stop) ?? NaN,
     take_profit: parseNum(f.target),
     quantity: parseNum(f.quantity) ?? NaN,
     exit_price: status === 'CLOSED' ? parseNum(f.exit) : null,

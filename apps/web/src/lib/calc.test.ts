@@ -100,6 +100,16 @@ describe('riskUsage', () => {
     expect(u.positionsFull).toBe(true)
     expect(u.openRisk).toBeCloseTo(30)
   })
+  it('long-term holdings take no open-position slot; one without a stop adds no risk', () => {
+    const lt = t({ status: 'OPEN', exit_price: null, investment_horizon: 'LONG_TERM', stop_loss: null })
+    const u = riskUsage(DEFAULT_SETTINGS, [t({ status: 'OPEN', exit_price: null }), lt, lt], now)
+    expect(u.openCount).toBe(1)
+    expect(u.positionsFull).toBe(false)
+    expect(u.openRisk).toBeCloseTo(15)
+  })
+  it('a holding without a stop has no R', () => {
+    expect(rMultiple(t({ investment_horizon: 'LONG_TERM', stop_loss: null }))).toBeNull()
+  })
   it('week starts Monday', () => {
     expect(startOfWeek(new Date(2026, 10, 15)).getDate()).toBe(9) // Sunday Nov 15 -> Monday Nov 9
   })

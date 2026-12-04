@@ -299,6 +299,7 @@ const HE: Record<string, string> = {
   'Symbol must be 1–12 letters, digits, dots or dashes.': 'סימול חייב להכיל 1–12 אותיות, ספרות, נקודות או מקפים.',
   'Entry price must be positive.': 'מחיר הכניסה חייב להיות חיובי.',
   'Stop loss must be positive.': 'הסטופ לוס חייב להיות חיובי.',
+  'Enter a stop loss. Only a long-term holding can be recorded without one.': 'הזן סטופ לוס. רק החזקה לטווח ארוך אפשר לרשום בלי סטופ.',
   'Quantity must be positive.': 'הכמות חייבת להיות חיובית.',
   'Fees cannot be negative.': 'עמלות לא יכולות להיות שליליות.',
   'For a LONG, the stop must be below entry.': 'בלונג, הסטופ חייב להיות מתחת למחיר הכניסה.',

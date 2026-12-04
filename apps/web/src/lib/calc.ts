@@ -31,8 +31,9 @@ export function tradePnl(t: Trade): number | null {
   return sign(t.direction) * (t.exit_price! - t.entry_price) * t.quantity - t.fees
 }
 
-/** Dollars at risk between entry and stop. */
+/** Dollars at risk between entry and stop; 0 for a holding without a stop (no defined risk, no R). */
 export function tradeRisk(t: Pick<Trade, 'entry_price' | 'stop_loss' | 'quantity'>): number {
+  if (t.stop_loss == null) return 0
   return Math.abs(t.entry_price - t.stop_loss) * t.quantity
 }
 
@@ -46,6 +47,7 @@ export function rMultiple(t: Trade): number | null {
 
 /** R reached at `price` (before fees), e.g. the best price or the end-of-day price. */
 export function rAt(t: Pick<Trade, 'direction' | 'entry_price' | 'stop_loss'>, price: number | null | undefined): number | null {
+  if (t.stop_loss == null) return null
   const dist = Math.abs(t.entry_price - t.stop_loss)
   if (price == null || dist <= 0) return null
   return (sign(t.direction) * (price - t.entry_price)) / dist
@@ -65,7 +67,7 @@ export function targetR(t: Trade, target: number): number | null {
 
 /** Planned reward:risk ratio from entry/stop/target. */
 export function plannedRR(t: Pick<Trade, 'direction' | 'entry_price' | 'stop_loss' | 'take_profit'>): number | null {
-  if (t.take_profit == null) return null
+  if (t.take_profit == null || t.stop_loss == null) return null
   const dist = Math.abs(t.entry_price - t.stop_loss)
   if (dist <= 0) return null
   return (sign(t.direction) * (t.take_profit - t.entry_price)) / dist
@@ -249,6 +251,7 @@ export interface RiskUsage {
   dailyLoss: number
   weeklyLoss: number
   openRisk: number
+  /** Open trading positions; long-term holdings are not counted (they take no slot of max_open_positions). */
   openCount: number
   dailyLocked: boolean
   weeklyLocked: boolean
@@ -258,6 +261,8 @@ export interface RiskUsage {
 export function riskUsage(settings: AccountSettings, trades: Trade[], now = new Date(), flows: CashFlow[] = []): RiskUsage {
   const equity = currentEquity(settings, trades, flows)
   const open = trades.filter(t => t.status === 'OPEN')
+  // Long-term holdings are investments, not trading positions: they do not take a slot of max_open_positions.
+  const trading = open.filter(t => t.investment_horizon !== 'LONG_TERM')
   // Limits are measured against the starting capital of the period, i.e. current equity minus the period's P&L.
   const dayPnl = realizedPnl(trades, startOfDay(now))
   const weekPnl = realizedPnl(trades, startOfWeek(now))
@@ -273,9 +278,9 @@ export function riskUsage(settings: AccountSettings, trades: Trade[], now = new 
     dailyLoss,
     weeklyLoss,
     openRisk: open.reduce((s, t) => s + tradeRisk(t), 0),
-    openCount: open.length,
+    openCount: trading.length,
     dailyLocked: dailyLoss >= dailyLimit && dailyLimit > 0,
     weeklyLocked: weeklyLoss >= weeklyLimit && weeklyLimit > 0,
-    positionsFull: open.length >= settings.max_open_positions,
+    positionsFull: trading.length >= settings.max_open_positions,
   }
 }
