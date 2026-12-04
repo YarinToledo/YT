@@ -40,9 +40,18 @@ const OWN_LOAD_CARD = new Set(['/settings', '/risk', '/plan'])
 
 function Brand() {
   return (
-    <div className="brand" dir="ltr">
-      <img className="brand-mark" src="/logo-mark.png" alt="" width="40" height="40" />
-      <div><div className="brand-name">TOLEDO</div><div className="brand-sub">TRADING TEAM</div></div>
+    <div className="brand">
+      <img
+        className="brand-mark"
+        src="/logo-mark.png"
+        alt=""
+        width="40"
+        height="40"
+      />
+      <div className="brand-wordmark" dir="ltr">
+        <div className="brand-name">TOLEDO</div>
+        <div className="brand-sub">TRADING TEAM</div>
+      </div>
     </div>
   )
 }
