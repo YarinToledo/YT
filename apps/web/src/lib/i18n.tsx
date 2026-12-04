@@ -77,6 +77,8 @@ const HE: Record<string, string> = {
   'Long-term portfolio plan': 'תוכנית תיק לטווח ארוך',
   'The long-term plan page builds on this model: the lesson checklist, the fair-value calculator, the Top 10 review and tracking.': 'דף התוכנית לטווח ארוך מרחיב את המודל הזה: רשימת הבדיקות מהשיעורים, מחשבון השווי ההוגן, סקירת ה-Top 10 ומעקב.',
   'Open the long-term plan': 'פתיחת התוכנית לטווח ארוך',
+  'Skip to content': 'דילוג לתוכן',
+  'Trading shortcuts': 'קיצורי דרך למסחר',
   'Main navigation': 'ניווט ראשי',
   // Primary navigation (sidebar, phone bottom bar) and the "More" page
   'Opportunities & watch': 'הזדמנויות ומעקב',

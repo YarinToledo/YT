@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { AccountDataUnavailable } from '../components/PortfolioSummary'
+import Icon from '../components/Icon'
 import PortfolioHeader from '../components/portfolio/PortfolioHeader'
 import AttentionStrip from '../components/portfolio/AttentionStrip'
 import AllocationSplit from '../components/portfolio/AllocationSplit'
@@ -23,6 +24,12 @@ import { isAllocModel, type AllocModel } from '../lib/allocation'
 import { systemStatus } from '../lib/systemStatus'
 import { buildPortfolioView } from '../lib/portfolioView'
 import { canShowAccountData, loadErrorReason } from '../lib/loadState'
+
+const TRADING_SHORTCUTS = [
+  { path: '/plan', icon: 'plan', label: "Today's trading plan" },
+  { path: '/long-term', icon: 'longterm', label: 'Long-term portfolio plan' },
+  { path: '/scanner', icon: 'hot', label: 'Strategy Scanner' },
+] as const
 
 /** Unused on screen (dead code per the UX review §4.14); kept exported so nothing that imports it breaks. */
 export function MetricCards() {
@@ -141,6 +148,11 @@ function OverviewLoaded() {
         </section>
       )}
 
+      <nav className="trade-shortcuts" aria-label={t('Trading shortcuts')}>
+        {TRADING_SHORTCUTS.map(({ path, icon, label }) => (
+          <Link key={path} to={path}><Icon name={icon} size={20} />{t(label)}</Link>
+        ))}
+      </nav>
       <AllocationSplit view={vm} />
       {/* HoldingsList renders the single #holdings landmark (where /positions redirects). */}
       <HoldingsList prices={q} />

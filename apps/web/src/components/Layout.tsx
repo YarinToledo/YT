@@ -66,6 +66,7 @@ export default function Layout({ email }: { email: string | null }) {
 
   return (
     <div className="app">
+      <a className="skip-link" href="#workspace">{t('Skip to content')}</a>
       <aside className="sidebar">
         <Brand />
         <nav className="nav primary-nav" aria-label={t('Main navigation')}>
@@ -79,7 +80,7 @@ export default function Layout({ email }: { email: string | null }) {
           <Link to="/more" {...navProps('/more')}><span className="ico"><Icon name="more" /></span>{t('More')}</Link>
         </nav>
       </aside>
-      <main>
+      <main id="workspace" tabIndex={-1}>
         <header className="topbar">
           <div className="topbar-left">
             <img className="topbar-mark" src="/logo-mark.png" alt="" width="28" height="28" />

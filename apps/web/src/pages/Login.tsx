@@ -18,13 +18,16 @@ export default function Login() {
   }
 
   return (
-    <div className="center-screen">
+    <div className="center-screen login-screen">
+      <div className="login-art">
+        <img src="/logo-full.png" alt="TOLEDO TRADING TEAM" width="800" height="400" />
+      </div>
       <form className="card login" onSubmit={submit}>
         <div className="login-language"><LangToggle /></div>
-        <img className="login-logo" src="/logo-full.png" alt="TOLEDO TRADING TEAM" width="800" height="400" />
-        <div className="field"><label>{t('Email')}</label><input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></div>
-        <div className="field"><label>{t('Password')}</label><input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></div>
-        {err && <div className="err">{err}</div>}
+        <h1>{t('Sign in')}</h1>
+        <div className="field"><label htmlFor="login-email">{t('Email')}</label><input id="login-email" type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></div>
+        <div className="field"><label htmlFor="login-password">{t('Password')}</label><input id="login-password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></div>
+        {err && <div className="err" role="alert">{err}</div>}
         <button className="btn" disabled={busy}>{t(busy ? 'Signing in…' : 'Sign in')}</button>
         <p className="subtle" style={{ marginTop: 16 }}>{t('Single-user app. Create your login in Supabase → Authentication → Users.')}</p>
       </form>

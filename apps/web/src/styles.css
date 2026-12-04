@@ -354,7 +354,6 @@ body{font-size:16px;background:var(--bg)}
 .brand-sub{font-size:12px;letter-spacing:.05em}
 .brand-name{letter-spacing:.08em}
 .login-language{display:flex;justify-content:flex-end}
-.login-logo{display:block;width:100%;height:auto;margin:12px 0 20px;border-radius:12px}
 .nav a{font-size:16px;padding:14px 16px;border:1px solid transparent}
 .nav a:hover{background:#1e172b;color:var(--text)}
 .nav a.active{background:#302040;border-color:#8055a2;color:#fff;box-shadow:none}

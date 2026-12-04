@@ -1,0 +1,113 @@
+/* Toledo trading workspace */
+:root {
+  --bg: #0b0b11;
+  --panel: #12121b;
+  --panel2: #1a1724;
+  --line: #383147;
+  --muted: #b8afc8;
+  --gold: #c69af5;
+}
+
+.app > main { min-width: 0; }
+.sidebar {
+  background: linear-gradient(180deg, #161122, #0b0b12 58%);
+  gap: 28px;
+}
+.sidebar .brand {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.sidebar .nav a { position: relative; min-height: 48px; padding-block: 10px; }
+.sidebar .nav a.active::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 10px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--gold);
+}
+.topbar { border-bottom: 1px solid var(--line); padding-bottom: 16px; }
+.topbar .page-title { font-size: clamp(1.45rem, 2.2vw, 2rem); }
+.pf-header {
+  background: linear-gradient(115deg, #2c1b42 0%, #191426 52%, #101117 100%);
+  border-color: #59416f;
+}
+.pf-value-num { font-size: clamp(2rem, 5vw, 3.5rem); letter-spacing: -.045em; }
+.pf-num, .metric-value, .num { font-variant-numeric: tabular-nums; }
+
+.trade-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.trade-shortcuts a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  text-decoration: none;
+  font-size: .9rem;
+  font-weight: 650;
+}
+.trade-shortcuts a:hover { border-color: #8055a2; background: var(--panel2); }
+.trade-shortcuts svg { flex: none; color: var(--gold); }
+.app :is(a, button, input, select, textarea, summary):focus-visible,
+.login-screen :is(a, button, input):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+.skip-link {
+  position: fixed;
+  z-index: 30;
+  inset-block-start: 12px;
+  inset-inline-start: 12px;
+  padding: 10px 16px;
+  background: var(--panel2);
+  border: 1px solid var(--gold);
+  border-radius: 8px;
+}
+.skip-link:not(:focus) { clip-path: inset(50%); }
+
+.login-screen {
+  grid-template-columns: minmax(0, 1.2fr) minmax(300px, .8fr);
+  gap: clamp(24px, 5vw, 84px);
+  padding: clamp(20px, 6vw, 96px);
+  background: radial-gradient(ellipse at 25% 28%, #241739, transparent 62%), var(--bg);
+}
+.login-art { width: 100%; }
+.login-art img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+  border: 1px solid #56406e;
+  box-shadow: 0 22px 56px #0007;
+}
+.login-screen .login { width: min(100%, 430px); }
+.login-screen h1 { margin: 12px 0 22px; font-size: clamp(1.6rem, 3vw, 2.2rem); }
+.login-screen input { min-height: 46px; }
+.login-screen .btn { min-height: 46px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .trade-shortcuts a { transition: background-color 160ms ease, border-color 160ms ease; }
+  .login-art { animation: login-reveal 360ms ease-out both; }
+  @keyframes login-reveal {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+@media (max-width: 760px) {
+  .login-screen {
+    grid-template-columns: minmax(0, 430px);
+    place-content: center;
+    gap: 16px;
+  }
+}
+@media (max-width: 550px) {
+  .trade-shortcuts { grid-template-columns: 1fr; }
+}
