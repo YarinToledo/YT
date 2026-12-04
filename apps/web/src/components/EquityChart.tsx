@@ -22,7 +22,9 @@ export const EQUITY_CHART_KEYS = Object.freeze({
 /** Performance chart: cumulative realized market P&L (closed trades, by close date). Deposits and withdrawals are cash
  * flows, not performance, so they never move the line (UX review §4.1); the net deposited capital and the equity are
  * shown beside it as text, and a day with a cash flow is marked on the axis. */
-export default function EquityChart({ days = 30 }: { days?: number }) {
+export default function EquityChart({ days: initialDays = 30, adjustable = false }: { days?: number; adjustable?: boolean }) {
+  const [range, setRange] = useState(initialDays)
+  const days = adjustable ? range : initialDays
   const { settings, trades, cashFlows } = useStore()
   const t = useT()
   const pts = useMemo(() => equityCurve(settings, trades, days, new Date(), cashFlows), [settings, trades, days, cashFlows])
@@ -62,7 +64,12 @@ export default function EquityChart({ days = 30 }: { days?: number }) {
           <div className="subtle">{t(EQUITY_CHART_KEYS.sub, { n: days, v: signedMoney(last - first) })}</div>
           <div className="subtle">{t(EQUITY_CHART_KEYS.capital, { d: money(lastPt.netDeposited), e: money(lastPt.equity) })}</div>
         </div>
-        <span className="subtle">{t(EQUITY_CHART_KEYS.days, { n: days })}</span>
+        {adjustable ? <div className="portfolio-ranges">
+          {[7, 30, 90, 365].map(n => <button key={n} type="button" aria-pressed={days === n} onClick={() => {
+            setHover(null)
+            setRange(n)
+          }}>{t(EQUITY_CHART_KEYS.days, { n })}</button>)}
+        </div> : <span className="subtle">{t(EQUITY_CHART_KEYS.days, { n: days })}</span>}
       </div>
       <div className="chart-wrap" ref={ref} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={t(EQUITY_CHART_KEYS.aria, { n: days, a: signedMoney(first), b: signedMoney(last) })}>

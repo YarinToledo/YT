@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { AccountDataUnavailable } from '../components/PortfolioSummary'
 import Icon from '../components/Icon'
+import PortfolioResearch, { type ResearchSymbol } from '../components/portfolio/PortfolioResearch'
 import PortfolioHeader from '../components/portfolio/PortfolioHeader'
 import AttentionStrip from '../components/portfolio/AttentionStrip'
 import AllocationSplit from '../components/portfolio/AllocationSplit'
@@ -88,6 +89,7 @@ function OverviewLoaded() {
   // One quote source for the whole screen (header, split, attention strip and the holdings list), so a single
   // "Refresh prices" updates every number. The hook is request-order guarded and fetches every open symbol.
   const q = useHoldingQuotes()
+  const [research, setResearch] = useState<ResearchSymbol | null>(null)
   const [model] = usePref<AllocModel | null>('allocModel', null, isModelOrNull)
   const beat = useSystemBeat()
   const system = useMemo(() => systemStatus({ beat: beat.beat, loaded: beat.loaded, now: beat.now, demo: isDemo, checkFailed: beat.checkFailed, lastCheck: beat.lastCheck }), [beat])
@@ -153,12 +155,16 @@ function OverviewLoaded() {
           <Link key={path} to={path}><Icon name={icon} size={20} />{t(label)}</Link>
         ))}
       </nav>
-      <div className="portfolio-insights">
-        <EquityChart />
-        <AllocationSplit view={vm} />
+      <div className="portfolio-dashboard">
+        <div className="portfolio-core">
+          <div className="portfolio-insights">
+            <EquityChart adjustable />
+            <AllocationSplit view={vm} />
+          </div>
+          <HoldingsList prices={q} onResearch={setResearch} />
+        </div>
+        <PortfolioResearch selected={research} onSelect={setResearch} holdings={q} />
       </div>
-      {/* HoldingsList renders the single #holdings landmark (where /positions redirects). */}
-      <HoldingsList prices={q} />
       {/* CashFlowsCard is its own <details>, collapsed by default. */}
       <CashFlowsCard />
 

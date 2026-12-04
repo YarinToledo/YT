@@ -14,7 +14,7 @@ import WatchRemoveDialog from '../components/opportunities/WatchRemoveDialog'
  * request (the free FMP plan allows 250 requests a day). Earlier prices stay on screen when a refresh fails; each row
  * says when its price was retrieved. Request-order guarded: a slow older request never overwrites a newer one.
  */
-function useWatchQuotes(symbolsKey: string): WatchRequest & { quotes: Record<string, Quote>; error: string | null; refresh(): void } {
+export function useWatchQuotes(symbolsKey: string): WatchRequest & { quotes: Record<string, Quote>; error: string | null; refresh(): void } {
   const [quotes, setQuotes] = useState<Record<string, Quote>>({})
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)

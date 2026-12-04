@@ -39,7 +39,9 @@ export default function AllocationSplit({ view }: { view: PortfolioView }) {
   const t = useT()
   const s = view.sleeves
   const tg = s.target
-  const parts = [s.long, s.short, s.unclassified]
+  const longEnd = (s.long.pctOfHoldings ?? 0) * 100
+  const shortEnd = longEnd + (s.short.pctOfHoldings ?? 0) * 100
+  const split = `conic-gradient(var(--allocation-long) 0 ${longEnd}%, var(--allocation-short) ${longEnd}% ${shortEnd}%, var(--allocation-other) ${shortEnd}% 100%)`
   return (
     <section className="card pf-split" aria-labelledby="pf-split-title">
       <div className="card-head">
@@ -51,8 +53,8 @@ export default function AllocationSplit({ view }: { view: PortfolioView }) {
         </div>
       </div>
       {s.hasHoldings
-        ? <div className="allocation-track" role="img" aria-label={t('Share of holdings: long term {a}, short term {b}, unclassified {c}', { a: pct(s.long.pctOfHoldings, 1), b: pct(s.short.pctOfHoldings, 1), c: pct(s.unclassified.pctOfHoldings, 1) })}>
-          {parts.map((p, i) => <span key={i} className={`allocation-segment segment-${i}`} style={{ width: `${(p.pctOfHoldings ?? 0) * 100}%` }} />)}
+        ? <div className="portfolio-donut" style={{ background: split }} role="img" aria-label={t('Share of holdings: long term {a}, short term {b}, unclassified {c}', { a: pct(s.long.pctOfHoldings, 1), b: pct(s.short.pctOfHoldings, 1), c: pct(s.unclassified.pctOfHoldings, 1) })}>
+          <span aria-hidden="true"><bdi>{pct(1, 0)}</bdi></span>
         </div>
         : <p className="subtle">{t('No open holdings, so there is no split yet.')}</p>}
       <ul className="pf-split-rows">
