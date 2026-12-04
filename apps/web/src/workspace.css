@@ -6,6 +6,7 @@
   --line: #383147;
   --muted: #b8afc8;
   --gold: #c69af5;
+  --desk-gradient: linear-gradient(121deg, #36214f 0%, #1d172d 43%, #10121b 100%);
 }
 
 .app > main { min-width: 0; }
@@ -30,7 +31,7 @@
 .topbar { border-bottom: 1px solid var(--line); padding-bottom: 16px; }
 .topbar .page-title { font-size: clamp(1.45rem, 2.2vw, 2rem); }
 .pf-header {
-  background: linear-gradient(115deg, #2c1b42 0%, #191426 52%, #101117 100%);
+  background: var(--desk-gradient);
   border-color: #59416f;
 }
 .pf-value-num { font-size: clamp(2rem, 5vw, 3.5rem); letter-spacing: -.045em; }
@@ -114,4 +115,189 @@
 
 .brand:dir(rtl) .brand-wordmark {
   text-align: right;
+}
+
+.portfolio-insights {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr);
+  gap: 16px;
+  align-items: stretch;
+}
+.portfolio-insights .chart-wrap { height: clamp(190px, 26vw, 285px); }
+.portfolio-insights > .card,
+.scanner-page .res-source:not(.res-section),
+.plan-section,
+.lt-page .lt-tabs {
+  border-color: #443952;
+}
+.portfolio-insights .card-head { align-items: flex-start; }
+.portfolio-insights .pf-split-name { overflow-wrap: anywhere; }
+.portfolio-insights .pf-split-row { padding-block: 12px; }
+.portfolio-insights .allocation-track { height: 10px; }
+.pf-header .pf-stats { gap: 14px 24px; }
+.pf-header .pf-stats dt { color: #d0c4e0; }
+.trade-shortcuts a { position: relative; padding-inline-end: 30px; }
+.trade-shortcuts a::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 14px;
+  width: 7px;
+  height: 7px;
+  border-block-start: 1px solid var(--gold);
+  border-inline-end: 1px solid var(--gold);
+  transform: rotate(45deg);
+}
+.trade-shortcuts a:dir(rtl)::after { transform: rotate(-45deg); }
+
+.plan-sessionbar {
+  padding: 16px;
+  background: var(--desk-gradient);
+  border-color: #59416f;
+}
+.plan-phase.open::before {
+  content: "";
+  display: inline-block;
+  width: .55em;
+  height: .55em;
+  margin-inline-end: .6em;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 10px currentColor;
+}
+.plan-strip-item { padding: 12px 14px; }
+.plan-section.now { border-inline-start: 3px solid var(--gold); }
+.plan-row:nth-child(even) { background: #171520; }
+
+.lt-page .lt-tabs {
+  gap: 4px;
+  margin-inline: 0;
+  padding: 7px;
+  border: 1px solid #443952;
+  border-radius: 12px;
+  background: #12121b;
+}
+.lt-page .lt-tabs button {
+  border-radius: 8px;
+  border-color: transparent;
+  background: transparent;
+}
+.lt-page .lt-tabs button[aria-selected=true] {
+  border-color: #765197;
+  background: #302042;
+}
+.scanner-page .res-source:not(.res-section) {
+  background: var(--desk-gradient);
+  border-inline-start: 3px solid var(--gold);
+}
+.scanner-page .res-source:not(.res-section) .tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.scanner-page .res-source:not(.res-section) .tabs button { min-height: 44px; }
+
+@media (max-width: 1100px) {
+  .portfolio-insights { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .plan-sessionbar { padding: 12px; }
+  .lt-page .lt-tabs button { padding-inline: 12px; }
+  .scanner-page .res-source:not(.res-section) .card-head { flex-wrap: wrap; }
+}
+
+/* Portfolio dashboard */
+.portfolio-dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(224px, .32fr);
+  gap: 14px;
+  align-items: start;
+}
+.portfolio-core, .portfolio-rail {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.portfolio-dashboard .card {
+  padding: clamp(13px, 1.35vw, 19px);
+  border-radius: 13px;
+  background: linear-gradient(145deg, #20152e, #15111e 74%);
+  border-color: #443450;
+}
+.portfolio-dashboard .portfolio-insights {
+  grid-template-columns: minmax(0, 1.6fr) minmax(200px, 1fr);
+  gap: 14px;
+}
+.portfolio-ranges { display: flex; flex-wrap: wrap; gap: 4px; }
+.portfolio-ranges button {
+  padding: 3px 7px;
+  min-height: 36px;
+  color: var(--text);
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.portfolio-ranges button[aria-pressed=true] {
+  background: #58317a;
+  border-color: var(--gold);
+}
+.pf-split {
+  --allocation-long: #a755ef;
+  --allocation-short: #ba91ef;
+  --allocation-other: #695078;
+}
+.pf-split .segment-0 { background: var(--allocation-long); }
+.pf-split .segment-1 { background: var(--allocation-short); }
+.pf-split .segment-2 { background: var(--allocation-other); }
+.portfolio-donut {
+  display: grid;
+  place-items: center;
+  width: min(130px, 90%);
+  aspect-ratio: 1;
+  margin: 8px auto 14px;
+  border-radius: 50%;
+}
+.portfolio-donut span {
+  display: grid;
+  place-items: center;
+  width: 69%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--panel2);
+  color: var(--text);
+  font-weight: 750;
+}
+.portfolio-donut span { align-content: center; gap: 2px; line-height: 1.1; }
+.portfolio-donut small { font-size: .68rem; font-weight: 500; color: var(--muted); }
+.portfolio-stock { display: grid; gap: 3px; margin: 16px 0; }
+.portfolio-stock strong { font-size: 1.45rem; }
+.portfolio-stock-price { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 5px; }
+.portfolio-research > .btn { display: inline-flex; align-items: center; min-height: 42px; text-decoration: none; }
+.portfolio-watch .card-head { gap: 6px; margin-bottom: 5px; }
+.portfolio-watch ul { padding: 0; margin: 0; list-style: none; }
+.portfolio-watch li + li { border-top: 1px solid var(--line); }
+.portfolio-watch li button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 43px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+}
+.portfolio-watch li button:hover, .portfolio-watch li button[aria-pressed=true] { background: #312040; }
+.holding-research { font-size: .78rem; }
+
+@media (max-width: 1250px) {
+  .portfolio-dashboard .portfolio-insights { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1010px) {
+  .portfolio-dashboard { grid-template-columns: minmax(0, 1fr); }
+  .portfolio-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 550px) {
+  .portfolio-rail { grid-template-columns: minmax(0, 1fr); }
 }

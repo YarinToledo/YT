@@ -9,6 +9,7 @@ import { money, pct, px, qty, signedMoney, signedPct, tone } from '../../lib/for
 import { isDemo } from '../../lib/data'
 import { ibkrLabelText, withIbkrFallback } from '../../lib/ibkrPrices'
 import { canShowAccountData } from '../../lib/loadState'
+import type { ResearchSymbol } from './PortfolioResearch'
 import HoldingDetail, { PnlArrow } from './HoldingDetail'
 
 /** Quotes for the open trades (long holdings and open shorts), as the portfolio screen loads them (cache first, forced on refresh). */
@@ -113,10 +114,10 @@ function missingReason(g: HoldingGroup, prices: HoldingQuotes, t: T, lang: strin
  * "My holdings": one row per symbol and side (open lots summed for display only). A row opens its
  * detail with every lot, its stop, target, horizon and the close / edit actions.
  */
-export default function HoldingsList({ prices }: { prices?: HoldingQuotes }) {
+export default function HoldingsList({ prices, onResearch }: { prices?: HoldingQuotes; onResearch?(item: ResearchSymbol): void }) {
   const store = useStore()
   if (!canShowAccountData(store)) return null
-  return prices ? <HoldingsListLoaded prices={prices} /> : <HoldingsListOwnQuotes />
+  return prices ? <HoldingsListLoaded prices={prices} onResearch={onResearch} /> : <HoldingsListOwnQuotes />
 }
 
 function HoldingsListOwnQuotes() {
@@ -124,7 +125,7 @@ function HoldingsListOwnQuotes() {
   return <HoldingsListLoaded prices={prices} />
 }
 
-function HoldingsListLoaded({ prices }: { prices: HoldingQuotes }) {
+function HoldingsListLoaded({ prices, onResearch }: { prices: HoldingQuotes; onResearch?(item: ResearchSymbol): void }) {
   const { trades, capital } = useStore()
   const { t, lang } = useLang()
   const [open, setOpen] = useState<Set<string>>(() => new Set())
@@ -178,6 +179,10 @@ function HoldingsListLoaded({ prices }: { prices: HoldingQuotes }) {
                           <span className="hl-company">{g.company ?? t('{q} shares', { q: qty(g.quantity) })}</span>
                         </span>
                       </button>
+                      {onResearch && <button className="holding-research pf-link-btn" type="button" onClick={event => {
+                        event.stopPropagation()
+                        onResearch(g)
+                      }}>{t('Show in side panel')}</button>}
                     </td>
                     <td className="num" data-label={t('Last price')}>
                       <span className="hl-val">
