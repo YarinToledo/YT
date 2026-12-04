@@ -1,8 +1,6 @@
 import { useState } from 'react'
-import { useT } from '../lib/i18n'
+import { LangToggle, useT } from '../lib/i18n'
 import { supabase } from '../lib/data'
-import { Brand } from '../components/Layout'
-import { LangToggle } from '../lib/i18n'
 
 export default function Login() {
   const t = useT()
@@ -22,7 +20,8 @@ export default function Login() {
   return (
     <div className="center-screen">
       <form className="card login" onSubmit={submit}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}><Brand /><LangToggle /></div>
+        <div className="login-language"><LangToggle /></div>
+        <img className="login-logo" src="/logo-full.png" alt="TOLEDO TRADING TEAM" width="800" height="400" />
         <div className="field"><label>{t('Email')}</label><input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></div>
         <div className="field"><label>{t('Password')}</label><input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></div>
         {err && <div className="err">{err}</div>}

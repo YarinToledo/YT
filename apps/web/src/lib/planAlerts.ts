@@ -357,4 +357,4 @@ export function eodMessages(rows: readonly DayPlanRow[], day: string, ctx: Messa
 }
 
 /** The `test` mode message. */
-export const TEST_MESSAGE = `✅ <b>TradePilot</b>: פונקציית תוכנית המסחר מחוברת לטלגרם. התראות התוכנית יגיעו לכאן.\n\n${FOOTER}`
+export const TEST_MESSAGE = `✅ <b>TOLEDO TRADING TEAM</b>: פונקציית תוכנית המסחר מחוברת לטלגרם. התראות התוכנית יגיעו לכאן.\n\n${FOOTER}`

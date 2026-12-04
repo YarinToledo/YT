@@ -470,7 +470,7 @@ function BackupCard({ state, onImported }: { state: { draft: Draft; rules: Recor
     const blob = new Blob([JSON.stringify({ format: 'tradepilot-research', version: 1, exportedAt: new Date().toISOString(), state: { draft: state.draft, policy: state.policy, rules: state.rules, journal } }, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    a.href = url; a.download = `TradePilot_Research_Backup_${new Date().toISOString().slice(0, 10)}.json`; a.click()
+    a.href = url; a.download = `TOLEDO_TRADING_TEAM_Research_Backup_${new Date().toISOString().slice(0, 10)}.json`; a.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }, [state])
   const existing = useMemo(() => new Set(state.decisions.map(d => `${d.createdAt}|${d.reason}`)), [state.decisions])

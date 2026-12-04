@@ -163,7 +163,7 @@ export interface ParsedBackup { draft: Draft; rules: Record<string, string>; pol
 export function parseBackup(text: string): ParsedBackup {
   let payload: any
   try { payload = JSON.parse(text) } catch { throw new Error('The file is not valid JSON.') }
-  if (payload?.format !== 'tradepilot-research' || payload?.version !== 1 || !payload.state) throw new Error('This is not a TradePilot Research backup.')
+  if (payload?.format !== 'tradepilot-research' || payload?.version !== 1 || !payload.state) throw new Error('This is not a TOLEDO TRADING TEAM Research backup.')
   const s = payload.state
   if (!validDraft(s.draft) || !validPolicy(s.policy) || !Array.isArray(s.journal) || s.journal.length > 2000) throw new Error('The backup structure is not valid.')
   const rules = s.rules && typeof s.rules === 'object' && !Array.isArray(s.rules) ? s.rules : {}

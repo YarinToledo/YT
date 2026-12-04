@@ -254,7 +254,7 @@ const HE: Record<string, string> = {
   'Avg planned R:R · minimum {v}': 'יחס סיכוי:סיכון ממוצע · מינימום {v}',
   'Weekly loss limit reached. Opening new positions is blocked until the week resets.': 'הגעת למגבלת ההפסד השבועית. פתיחת פוזיציות חדשות חסומה עד תחילת השבוע הבא.',
   'Daily loss limit reached. Opening new positions is blocked until the day resets.': 'הגעת למגבלת ההפסד היומית. פתיחת פוזיציות חדשות חסומה עד מחר.',
-  'Risk per trade: {p}% of equity = {v}. Limits are enforced when you open positions in TradePilot.': 'סיכון לעסקה: {p}% מההון = {v}. המגבלות נאכפות כשפותחים פוזיציות ב-TradePilot.',
+  'Risk per trade: {p}% of equity = {v}. Limits are enforced when you open positions in TOLEDO TRADING TEAM.': 'סיכון לעסקה: {p}% מההון = {v}. המגבלות נאכפות כשפותחים פוזיציות ב-TOLEDO TRADING TEAM.',
 
   // Activity
   'Recent Activity': 'פעילות אחרונה',

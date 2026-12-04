@@ -37,7 +37,7 @@ const FOOTER = (appUrl: string) => `\n\nפרטים ומדריך כניסה: ${ap
 /** After the close: what meets all conditions for the next session. */
 export function closeAlert(day: string, rows: SymbolBars[], appUrl: string): string {
   const hits = nextSessionHits(rows)
-  const head = `📊 <b>סורק TradePilot</b> · מסחר ${day} · ${rows.length} מניות נבדקו`
+  const head = `📊 <b>סורק TOLEDO TRADING TEAM</b> · מסחר ${day} · ${rows.length} מניות נבדקו`
   if (hits.length === 0) return `${head}\n\nאין היום מניה שעומדת בכל התנאים של אסטרטגיות היום הבא.${FOOTER(appUrl)}`
   const lines = hits.map(h => {
     const base = `• <b>${h.symbol}</b> · ${HE[h.strategy]} · סגירה ${usd(h.price)}${pct(h.movePct)}`

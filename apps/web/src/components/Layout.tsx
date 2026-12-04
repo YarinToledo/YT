@@ -38,12 +38,11 @@ const PRIMARY_PAGES = PRIMARY.map(path => PAGES.find(p => p.path === path)!)
  * "data did not load" card until the first load succeeds. The shell banner would repeat those. */
 const OWN_LOAD_CARD = new Set(['/settings', '/risk', '/plan'])
 
-export function Brand() {
-  const t = useT()
+function Brand() {
   return (
-    <div className="brand">
+    <div className="brand" dir="ltr">
       <img className="brand-mark" src="/logo-mark.png" alt="" width="40" height="40" />
-      <div><div className="brand-name">TRADEPILOT</div><div className="brand-sub">{t('PERSONAL TRADING DESK')}</div></div>
+      <div><div className="brand-name">TOLEDO</div><div className="brand-sub">TRADING TEAM</div></div>
     </div>
   )
 }
