@@ -111,3 +111,7 @@
 @media (max-width: 550px) {
   .trade-shortcuts { grid-template-columns: 1fr; }
 }
+
+.brand:dir(rtl) .brand-wordmark {
+  text-align: right;
+}
