@@ -260,8 +260,7 @@ export function runPreopen(i: PreopenInput): RunResult {
   const listed = listedPlans(res.rows)
   // The worker polls these symbols the next session: open plans first (5 for SCR/SCM, else 10), A: at most 14 kept by
   // the worker (PLAN_CAP), so order matters.
-  const symbols: { s: string; every: 5 | 10 }[] = []
-  for (const { p } of listed) if (!symbols.some(x => x.s === p.symbol)) symbols.push({ s: p.symbol, every: p.strategy === 'scm' || p.strategy === 'scr' ? 5 : 10 })
+  const symbols = nextSessionSymbols(listed.map(({ p }) => p))
   // keep: the open multi-day plans' symbols and the open holdings' (not polled intraday: `symbols` stays plan-only)
   const planKeep = res.plans.filter(p => strategyHorizon(p) === 'multi' && !isClosedStatus(p.status) && p.status !== 'near').map(p => p.symbol)
   const keep = [...new Set([...planKeep, ...holdings])].sort()
@@ -278,6 +277,39 @@ export function runPreopen(i: PreopenInput): RunResult {
     watch: [],
     msg: i.ctx.msg,
   }
+}
+
+/** How much a plan needs the worker's intraday bars next session (lower first). The worker keeps only the first
+ * PLAN_CAP − 1 symbols (worker.py), so the order decides who is dropped when the plan is long:
+ * 0 – the plan cannot act without intraday bars: forming (levels come from an intraday candle), a same-day order, or
+ *     an open same-day position (stop/target/exit by the close);
+ * 1 – an open multi-day position (intraday stop and target alerts);
+ * 2 – a multi-day GTC order waiting at the broker (fill alerts);
+ * 3 – blocked by a limit (shown for the record). */
+export function intradayNeed(p: Pick<Plan, 'status' | 'strategy'>): number {
+  if (p.status === 'blocked') return 3
+  const day = strategyHorizon(p) === 'day'
+  if (p.status === 'forming' || day) return 0
+  return p.status === 'triggered' ? 1 : 2
+}
+
+/** The next-session symbols for the worker, most-needed first (intradayNeed, then quality A before B, then the
+ * symbol): before, rows went in alphabetical order and late-alphabet grade A setups were cut by PLAN_CAP. SCR/SCM are
+ * polled every 5 minutes, the rest every 10. */
+export function nextSessionSymbols(plans: readonly Plan[]): { s: string; every: 5 | 10 }[] {
+  const qual = (q: Plan['quality']) => (q === 'A' ? 0 : q === 'B' ? 1 : 2)
+  const best = new Map<string, { need: number; q: number; every: 5 | 10 }>()
+  for (const p of plans) {
+    const cur = { need: intradayNeed(p), q: qual(p.quality), every: (p.strategy === 'scm' || p.strategy === 'scr' ? 5 : 10) as 5 | 10 }
+    const old = best.get(p.symbol)
+    if (!old) { best.set(p.symbol, cur); continue }
+    best.set(p.symbol, {
+      need: Math.min(old.need, cur.need),
+      q: old.need < cur.need ? old.q : cur.need < old.need ? cur.q : Math.min(old.q, cur.q),
+      every: Math.min(old.every, cur.every) as 5 | 10,
+    })
+  }
+  return [...best].sort(([a, x], [b, y]) => x.need - y.need || x.q - y.q || (a < b ? -1 : a > b ? 1 : 0)).map(([s, v]) => ({ s, every: v.every }))
 }
 
 export interface LiveInput {

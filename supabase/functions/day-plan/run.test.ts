@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { addSessions, etInstant } from '../_shared/scan/marketClock.ts'
 import {
-  alertRowsAfterHead, canon, carriedPlans, contextFrom, DAILY_MESSAGE_CAP, freeMsgSlots, holdingsPath, holdingSymbols, MAX_KEEP_HOLDINGS, messagesSentOn, msgSlotKey, parseRequest, parseStored,
+  alertRowsAfterHead, canon, carriedPlans, contextFrom, DAILY_MESSAGE_CAP, freeMsgSlots, holdingsPath, holdingSymbols, MAX_KEEP_HOLDINGS, messagesSentOn, msgSlotKey, nextSessionSymbols, parseRequest, parseStored,
   readHoldings, runLive, runPreopen, splitUpserts, tradesOn, upsertBatches, type LiveInput, type PreopenInput, type RunContext, type SignalRow, type StoredAlert,
 } from './run.ts'
+import type { Plan } from '../_shared/scan/planTypes.ts'
 
 const DAY = '2026-12-02'
 const PREV = addSessions(DAY, -1)
@@ -111,6 +112,28 @@ const scan = (day: string): SignalRow[] => [
 ]
 const pre = (over: Partial<PreopenInput>): PreopenInput => ({
   now: at('20:00', PREV), scanDay: PREV, scan: scan(PREV), nextStored: [], earlierStored: [], earlierDay: null, sent: [], ctx: CTX, ...over,
+})
+
+describe('nextSessionSymbols', () => {
+  const plan = (symbol: string, strategy: Plan['strategy'], status: Plan['status'], quality: Plan['quality'] = 'A') =>
+    ({ symbol, strategy, status, quality }) as Plan
+  it('puts the plans that need intraday bars first, grade A before B, not alphabetical', () => {
+    const out = nextSessionSymbols([
+      plan('APUS', 'scSwing', 'waiting'), plan('BE', 'boll2', 'triggered'), plan('ZZZ', 'dayAfter', 'blocked'),
+      plan('SMMT', 'dayAfter', 'forming', 'B'), plan('SHAZ', 'dayAfter', 'forming'), plan('SCRX', 'scr', 'waiting'),
+    ])
+    expect(out.map(x => x.s)).toEqual(['SCRX', 'SHAZ', 'SMMT', 'BE', 'APUS', 'ZZZ'])
+    expect(out.find(x => x.s === 'SCRX')?.every).toBe(5)
+  })
+  it('a symbol with several plans takes its most-needed plan, once', () => {
+    const out = nextSessionSymbols([plan('CBRS', 'boll2', 'triggered'), plan('CBRS', 'boll1', 'forming', 'B'), plan('AAA', 'scSwing', 'waiting')])
+    expect(out).toEqual([{ s: 'CBRS', every: 10 }, { s: 'AAA', every: 10 }])
+  })
+  it('15 grade A Day After setups late in the alphabet are not cut by earlier GTC orders', () => {
+    const gtc = 'ABCDEFGHIJKLM'.split('').map(c => plan(`A${c}`, 'scSwing', 'waiting'))
+    const da = ['SHAZ', 'SLGL', 'SMMT'].map(s => plan(s, 'dayAfter', 'forming'))
+    expect(nextSessionSymbols([...gtc, ...da]).slice(0, 13).map(x => x.s)).toEqual(expect.arrayContaining(['SHAZ', 'SLGL', 'SMMT']))
+  })
 })
 
 describe('runPreopen', () => {
