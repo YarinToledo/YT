@@ -1,6 +1,7 @@
 import type { RawBar } from './hotstocks'
 import { isDemo, supabase } from './data'
 import type { Bar } from './indicators'
+import type { IbkrPrice } from './ibkrPrices'
 
 /** Raw response of the market-data Edge Function: each FMP endpoint is either {data} or {error}. */
 type Part = { data?: unknown; error?: string; source?: string }
@@ -202,7 +203,12 @@ export async function fetchMarketData(symbol: string, force = false): Promise<Ma
   return { ...fresh, cache: { cached: false, stale: false, at: Date.now() } }
 }
 
-export interface Quote { at?: number; symbol: string; price: number | null; change: number | null; changePct: number | null; error?: string }
+export interface Quote {
+  at?: number; symbol: string; price: number | null; change: number | null; changePct: number | null; error?: string
+  /** Set when the price is an IBKR fallback (ibkrPrices.ts) because FMP gave none; `ibkr` holds its data time. */
+  source?: 'IBKR'
+  ibkr?: IbkrPrice
+}
 
 /** The market-data function prices at most this many symbols per request (it silently drops the rest). */
 export const QUOTES_PER_REQUEST = 30

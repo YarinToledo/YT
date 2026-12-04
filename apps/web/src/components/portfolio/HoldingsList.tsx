@@ -7,6 +7,7 @@ import { holdingsView, type HoldingGroup } from '../../lib/holdingsView'
 import { checkQuote } from '../../lib/portfolioView'
 import { money, pct, px, qty, signedMoney, signedPct, tone } from '../../lib/format'
 import { isDemo } from '../../lib/data'
+import { ibkrLabelText, withIbkrFallback } from '../../lib/ibkrPrices'
 import { canShowAccountData } from '../../lib/loadState'
 import HoldingDetail, { PnlArrow } from './HoldingDetail'
 
@@ -21,6 +22,8 @@ export interface HoldingQuotes {
   /** Epoch ms of the last successful quote request, or null. */
   fetchedAt: number | null
   refresh(): Promise<void>
+  /** The IBKR fallback lookup (after the FMP prices are shown) is still running. */
+  fallbackPending?: boolean
 }
 
 /**
@@ -41,33 +44,56 @@ export function useHoldingQuotes(enabled = true): HoldingQuotes {
   // set, the screen is loading: otherwise the first paint (before the effect starts the request) and the paint after
   // the open trades change would report "no price for …" instead of "loading prices…".
   const [settledFor, setSettledFor] = useState<string | null>(null)
+  // The IBKR fallback lookup for the symbols FMP gave no price is still running (rows say "loading", not the error).
+  const [fallbackPending, setFallbackPending] = useState(false)
   const seq = useRef(0)
+  const held = useRef(quotes)
+  held.current = quotes
   const load = useCallback(async (force: boolean) => {
     const id = ++seq.current
     setBusy(true); setFailed(false)
+    const list = symbols ? symbols.split(',') : []
+    let base: Record<string, Quote>
     try {
-      const q = await fetchQuotes(symbols ? symbols.split(',') : [], force)
+      const q = await fetchQuotes(list, force)
       if (id !== seq.current) return
+      base = q
       setQuotes(q); setFetchedAt(Date.now()); setNow(Date.now())
     } catch {
-      if (id === seq.current) setFailed(true)
+      if (id !== seq.current) return
+      setFailed(true)
+      // The whole FMP request failed: the symbols left without a usable price can still use IBKR.
+      base = held.current
     } finally {
       if (id === seq.current) { setBusy(false); setSettledFor(symbols) }
+    }
+    // Then, in the background, a symbol FMP gave no usable price for (e.g. 402 on the free plan) falls back to the
+    // latest IBKR price from market_signals, labelled with its own data time (ibkrPrices.ts). The FMP prices are already
+    // on screen; a slow lookup is given up after IBKR_LOAD_TIMEOUT_MS. Only the latest request's result is applied.
+    setFallbackPending(true)
+    try {
+      const q = await withIbkrFallback(base, list).catch(() => base)
+      if (id === seq.current && q !== base) { setQuotes(q); setNow(Date.now()) }
+    } finally {
+      if (id === seq.current) setFallbackPending(false)
     }
   }, [symbols])
   useEffect(() => { if (enabled) load(false) }, [enabled, load])
   useEffect(() => { const h = window.setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(h) }, [])
   const refresh = useCallback(() => load(true), [load])
   const pending = enabled && symbols !== '' && settledFor !== symbols
-  return { quotes, now, busy: busy || pending, failed, fetchedAt, refresh }
+  return { quotes, now, busy: busy || pending, failed, fetchedAt, refresh, fallbackPending }
 }
 
 const hhmm = (at: number, lang: string) =>
   new Date(at).toLocaleTimeString(lang === 'he' ? 'he-IL' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
 
+/** FMP refuses the symbol on the current plan (402 Payment Required, 403 Forbidden). */
+const PLAN_LIMIT = /\b40[23]\b/
+
 /** Plain-language reason for a missing price. Never a bare "—". */
 function missingReason(g: HoldingGroup, prices: HoldingQuotes, t: T, lang: string): string {
-  if (prices.busy && g.priceState !== 'short' && g.priceState !== 'demo') return t('Loading price…')
+  if ((prices.busy || (prices.fallbackPending && g.priceState === 'missing')) && g.priceState !== 'short' && g.priceState !== 'demo') return t('Loading price…')
   switch (g.priceState) {
     case 'expired': {
       const at = prices.quotes[g.symbol]?.at
@@ -77,7 +103,8 @@ function missingReason(g: HoldingGroup, prices: HoldingQuotes, t: T, lang: strin
     case 'error': return t('The price request failed')
     case 'demo': return t('Demo mode: no market prices')
     case 'short': return t('Short sales are not valued on this screen')
-    case 'missing': return g.quoteError ? t('No quote for this symbol ({e})', { e: g.quoteError }) : t('No quote for this symbol')
+    // The service's error code is not shown as text (it is in the cell's title); a plan limit gets a plain sentence.
+    case 'missing': return PLAN_LIMIT.test(g.quoteError ?? '') ? t('Price not available on the current data plan; IBKR price after the evening scan') : t('No quote for this symbol')
     default: return ''
   }
 }
@@ -104,6 +131,9 @@ function HoldingsListLoaded({ prices }: { prices: HoldingQuotes }) {
   const snapshot = useMemo(() => portfolioSnapshot(trades, capital, prices.quotes, prices.now), [trades, capital, prices.quotes, prices.now])
   const groups = useMemo(() => holdingsView(trades, snapshot, { quotes: prices.quotes, quoteFailed: prices.failed, demo: isDemo, now: prices.now }), [trades, snapshot, prices.quotes, prices.failed, prices.now])
 
+  // An FMP price shows when it was retrieved; an IBKR fallback shows its source and data time (a close or a delayed bar).
+  const priceSource = (ibkr: HoldingGroup['ibkr'], at: number) =>
+    ibkr ? `IBKR · ${ibkrLabelText(ibkr, prices.now, t, lang)}` : t('Retrieved {time}', { time: hhmm(at, lang) })
   const toggle = (key: string) => setOpen(s => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n })
   const costBasis = groups.some(g => g.direction === 'LONG') && snapshot.basis === 'cost'
 
@@ -151,9 +181,9 @@ function HoldingsListLoaded({ prices }: { prices: HoldingQuotes }) {
                     </td>
                     <td className="num" data-label={t('Last price')}>
                       <span className="hl-val">
-                        {g.price != null ? <>{px(g.price)}<span className="hl-sub">{t('Retrieved {time}', { time: hhmm(g.at!, lang) })}</span></>
-                          : notValued && shortQuote.price != null ? <>{px(shortQuote.price)}<span className="hl-sub">{t('Retrieved {time}', { time: hhmm(shortQuote.at!, lang) })}</span></>
-                            : <span className="hl-missing"><b>{t('No price')}</b><span className="hl-sub">{reason}</span></span>}
+                        {g.price != null ? <>{px(g.price)}<span className="hl-sub">{priceSource(g.ibkr, g.at!)}</span></>
+                          : notValued && shortQuote.price != null ? <>{px(shortQuote.price)}<span className="hl-sub">{priceSource(prices.quotes[g.symbol]?.source === 'IBKR' ? prices.quotes[g.symbol].ibkr ?? null : null, shortQuote.at!)}</span></>
+                            : <span className="hl-missing" title={g.priceState === 'missing' && g.quoteError ? g.quoteError : undefined}><b>{t('No price')}</b><span className="hl-sub">{reason}</span></span>}
                       </span>
                     </td>
                     <td className="num" data-label={t('Value')}>

@@ -178,6 +178,54 @@ export interface PreopenInput {
   earlierDay: string | null
   sent: readonly SentAlert[]
   ctx: RunContext
+  /** Symbols of the open holdings (journal trades with status OPEN; holdingSymbols()). They are added to `keep`, so the
+   * worker's evening scan fetches their daily bars even when no plan holds them (the portfolio's price fallback).
+   * null or missing: plan-only keep (for example when the trades read failed). */
+  holdings?: readonly string[] | null
+}
+
+/** The worker's symbol pattern (worker.py SYMBOL): a symbol it would drop from `keep` is not sent. */
+export const WORKER_SYMBOL = /^[A-Z][A-Z0-9.\-]{0,11}$/
+/** At most this many holdings are added to `keep` (each costs the worker a year of daily bars every evening and a
+ * daily_scan row the next preopen reads). */
+export const MAX_KEEP_HOLDINGS = 50
+/** The preopen daily_scan read: one scan is ~230 rows (scanners, gainers/losers, index ETFs, movers, KEEP). */
+export const SCAN_READ_LIMIT = 1000
+
+/** The open holdings' trades read (PostgREST path), limited to the single user when contextFrom found one (as the
+ * live trades read): the service role bypasses RLS. */
+export function holdingsPath(userId: string | null): string {
+  return 'trades?select=symbol,status&status=eq.OPEN' + (userId ? `&user_id=eq.${encodeURIComponent(userId)}` : '') + '&limit=1000'
+}
+
+/** The open holdings' symbols via `read` (index.ts select). A failed read is logged (its message only) and gives null:
+ * the preopen then keeps plan-only `keep` and still replies in full. */
+export async function readHoldings(read: (path: string) => Promise<TradeRow[]>, userId: string | null, log: (...a: unknown[]) => void = console.error): Promise<string[] | null> {
+  try {
+    return holdingSymbols(await read(holdingsPath(userId)))
+  } catch (e) {
+    log('day-plan: open holdings read failed, keep is plan-only:', e instanceof Error ? e.message : String(e))
+    return null
+  }
+}
+
+/** A daily_scan row the worker wrote only because the symbol is held (tagged KEEP, no scanner source), for a symbol no
+ * carried plan holds: it is there for the portfolio price, not as a scanner candidate. */
+function holdingOnlyRow(c: ScanCandidate, holdings: ReadonlySet<string>, planned: ReadonlySet<string>): boolean {
+  const src = c.sources ?? []
+  return holdings.has(c.symbol) && !planned.has(c.symbol) && src.length > 0 && src.every(s => s === 'KEEP')
+}
+
+/** The open holdings' symbols from journal trades (`symbol,status`): status OPEN only, upper-cased, checked with the
+ * worker's pattern, deduped and sorted. */
+export function holdingSymbols(trades: readonly TradeRow[] | null): string[] {
+  const out = new Set<string>()
+  for (const t of trades ?? []) {
+    if (t.status !== 'OPEN' || typeof t.symbol !== 'string') continue
+    const s = t.symbol.trim().toUpperCase()
+    if (WORKER_SYMBOL.test(s)) out.add(s)
+  }
+  return [...out].sort()
 }
 
 /** Scan candidates from daily_scan rows ({sources, bars, name?, stock_type?}). */
@@ -201,15 +249,21 @@ export function runPreopen(i: PreopenInput): RunResult {
   if (!sessionInfo(i.scanDay).open) return empty('the scan day is not a session')
   const nextDay = nextSessionDay(i.scanDay)
   if (nextDay < today) return empty('the scan is older than the last session')
-  const rows = sessionRowsFromScan(scanCandidates(i.scan, i.scanDay), null, nextDay)
   const carried = carriedPlans(parseStored(i.nextStored, nextDay), i.earlierDay ? parseStored(i.earlierStored, i.earlierDay) : new Map(), nextDay)
+  const holdings = [...new Set((i.holdings ?? []).map(h => h.trim().toUpperCase()).filter(h => WORKER_SYMBOL.test(h)))].sort().slice(0, MAX_KEEP_HOLDINGS)
+  // Rows that are in the scan only for a holding's price do not go through the strategy scanner: a held stock would
+  // otherwise get a new entry plan, a setup message and one of the worker's intraday slots.
+  const held = new Set(holdings)
+  const planned = new Set(carried.map(p => p.symbol))
+  const rows = sessionRowsFromScan(scanCandidates(i.scan, i.scanDay).filter(c => !holdingOnlyRow(c, held, planned)), null, nextDay)
   const res = evaluateSession({ day: nextDay, now: i.now, rows, carried, settings: i.ctx.settings, tradesToday: 0 })
   const listed = listedPlans(res.rows)
   // The worker polls these symbols the next session: open plans first (5 for SCR/SCM, else 10), A: at most 14 kept by
   // the worker (PLAN_CAP), so order matters.
-  const symbols: { s: string; every: 5 | 10 }[] = []
-  for (const { p } of listed) if (!symbols.some(x => x.s === p.symbol)) symbols.push({ s: p.symbol, every: p.strategy === 'scm' || p.strategy === 'scr' ? 5 : 10 })
-  const keep = [...new Set(res.plans.filter(p => strategyHorizon(p) === 'multi' && !isClosedStatus(p.status) && p.status !== 'near').map(p => p.symbol))].sort()
+  const symbols = nextSessionSymbols(listed.map(({ p }) => p))
+  // keep: the open multi-day plans' symbols and the open holdings' (not polled intraday: `symbols` stays plan-only)
+  const planKeep = res.plans.filter(p => strategyHorizon(p) === 'multi' && !isClosedStatus(p.status) && p.status !== 'near').map(p => p.symbol)
+  const keep = [...new Set([...planKeep, ...holdings])].sort()
   // The evening message is the setup of each order it lists: live runs do not alert them again.
   const setups: AlertRow[] = listed.filter(({ p }) => (p.status === 'waiting' || p.status === 'triggered') && p.quality != null && p.stop != null)
     .map(({ p }) => ({ plan_key: p.key, event: 'setup', trading_day: nextDay }))
@@ -223,6 +277,39 @@ export function runPreopen(i: PreopenInput): RunResult {
     watch: [],
     msg: i.ctx.msg,
   }
+}
+
+/** How much a plan needs the worker's intraday bars next session (lower first). The worker keeps only the first
+ * PLAN_CAP − 1 symbols (worker.py), so the order decides who is dropped when the plan is long:
+ * 0 – the plan cannot act without intraday bars: forming (levels come from an intraday candle), a same-day order, or
+ *     an open same-day position (stop/target/exit by the close);
+ * 1 – an open multi-day position (intraday stop and target alerts);
+ * 2 – a multi-day GTC order waiting at the broker (fill alerts);
+ * 3 – blocked by a limit (shown for the record). */
+export function intradayNeed(p: Pick<Plan, 'status' | 'strategy'>): number {
+  if (p.status === 'blocked') return 3
+  const day = strategyHorizon(p) === 'day'
+  if (p.status === 'forming' || day) return 0
+  return p.status === 'triggered' ? 1 : 2
+}
+
+/** The next-session symbols for the worker, most-needed first (intradayNeed, then quality A before B, then the
+ * symbol): before, rows went in alphabetical order and late-alphabet grade A setups were cut by PLAN_CAP. SCR/SCM are
+ * polled every 5 minutes, the rest every 10. */
+export function nextSessionSymbols(plans: readonly Plan[]): { s: string; every: 5 | 10 }[] {
+  const qual = (q: Plan['quality']) => (q === 'A' ? 0 : q === 'B' ? 1 : 2)
+  const best = new Map<string, { need: number; q: number; every: 5 | 10 }>()
+  for (const p of plans) {
+    const cur = { need: intradayNeed(p), q: qual(p.quality), every: (p.strategy === 'scm' || p.strategy === 'scr' ? 5 : 10) as 5 | 10 }
+    const old = best.get(p.symbol)
+    if (!old) { best.set(p.symbol, cur); continue }
+    best.set(p.symbol, {
+      need: Math.min(old.need, cur.need),
+      q: old.need < cur.need ? old.q : cur.need < old.need ? cur.q : Math.min(old.q, cur.q),
+      every: Math.min(old.every, cur.every) as 5 | 10,
+    })
+  }
+  return [...best].sort(([a, x], [b, y]) => x.need - y.need || x.q - y.q || (a < b ? -1 : a > b ? 1 : 0)).map(([s, v]) => ({ s, every: v.every }))
 }
 
 export interface LiveInput {

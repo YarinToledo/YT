@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
-import { useT } from '../../lib/i18n'
+import { useLang, useT } from '../../lib/i18n'
+import { ibkrLabelText } from '../../lib/ibkrPrices'
 import { money, signedMoney, signedPct } from '../../lib/format'
 import { REASON_KEYS, type Amount, type PortfolioView, type Reason } from '../../lib/portfolioView'
 import MissingExitNote from '../MissingExitNote'
@@ -41,8 +42,12 @@ function CapitalNote({ view }: { view: PortfolioView }) {
 
 /** Source line: where the holdings and prices come from, when the prices were fetched, and the refresh control. */
 function SourceLine({ view, onRefresh }: { view: PortfolioView; onRefresh: () => void }) {
-  const t = useT()
+  const { t, lang } = useLang()
   const q = view.quotes
+  // Symbols priced from IBKR (FMP gave none): named with their own data time, never as a live retrieval.
+  const ibkr = q.ibkr.length > 0 && <span>{t('Prices from IBKR, not live: {list}', {
+    list: q.ibkr.map(p => `\u2066${p.symbol}\u2069 (${ibkrLabelText(p, q.now, t, lang)})`).join(', '),
+  })}</span>
   const refresh = (label: string) => (
     <button type="button" className="pf-link-btn" onClick={onRefresh} disabled={q.state === 'loading' || q.state === 'demo'}>{t(label)}</button>
   )
@@ -58,16 +63,17 @@ function SourceLine({ view, onRefresh }: { view: PortfolioView; onRefresh: () =>
       prices = <span role="status">{t('Loading prices…')}</span>
       break
     case 'expired':
-      prices = <><span className="pf-src-warn"><span aria-hidden="true">! </span>{t('Prices expired')}</span> · {refresh('Refresh now')}</>
+      prices = <><span className="pf-src-warn"><span aria-hidden="true">! </span>{t('Prices expired')}</span>{ibkr && <> · {ibkr}</>} · {refresh('Refresh now')}</>
       break
     case 'failed':
-      prices = <><span className="pf-src-warn"><span aria-hidden="true">! </span>{t('Prices could not be loaded')}</span> · {refresh('Refresh now')}</>
+      prices = <><span className="pf-src-warn"><span aria-hidden="true">! </span>{t('Prices could not be loaded')}</span>{ibkr && <> · {ibkr}</>} · {refresh('Refresh now')}</>
       break
     default:
       prices = <>
-        <span>{q.fetchedAt != null
+        {(q.fmpPriced > 0 || q.ibkr.length === 0) && <span>{q.fetchedAt != null
           ? t('Prices: {source}, retrieved {time} (valid {min} min)', { source: q.source, time: `⁦${hhmm(q.fetchedAt)}⁩`, min: q.validMin })
-          : t('Prices: {source}', { source: q.source })}</span>
+          : t('Prices: {source}', { source: q.source })}</span>}
+        {ibkr && <>{q.fmpPriced > 0 && ' · '}{ibkr}</>}
         {q.state === 'partial' && <span className="pf-src-warn"> · <span aria-hidden="true">! </span>{t('No price for {symbols}', { symbols: `⁦${q.missing.join(', ')}⁩` })}</span>}
         {q.refreshFailed && <span className="pf-src-warn"> · <span aria-hidden="true">! </span>{t('the last refresh failed')}</span>}
         {' · '}{refresh('Refresh prices')}

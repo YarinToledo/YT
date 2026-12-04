@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { translate } from './i18n'
 import { PORTFOLIO_HE } from './portfolio-he'
 import { PORTFOLIO_VIEW_KEYS } from './portfolioView'
+import { IBKR_LABEL_KEYS } from './ibkrPrices'
 
 /** i18n falls back to English silently. Every key the portfolio screen emits must have Hebrew, either already in HE or
  * in PORTFOLIO_HE (spread into HE in i18n.tsx). */
@@ -27,6 +28,9 @@ function keys(rel: string): string[] {
 describe('portfolio Hebrew coverage', () => {
   it('every view-model key has Hebrew', () => {
     expect(PORTFOLIO_VIEW_KEYS.filter(k => !hasHe(k))).toEqual([])
+  })
+  it('every IBKR price label key has Hebrew', () => {
+    expect(Object.values(IBKR_LABEL_KEYS).filter(k => !hasHe(k))).toEqual([])
   })
   it.each([
     '../pages/Overview.tsx', '../components/portfolio/PortfolioHeader.tsx', '../components/portfolio/AttentionStrip.tsx',

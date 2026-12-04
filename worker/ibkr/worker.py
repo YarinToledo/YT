@@ -595,7 +595,12 @@ def plan_symbols(today: date) -> list[tuple[str, int]]:
     out: dict[str, int] = {"SPY": 10}
     for s, every in sorted(picked, key=lambda x: x[1]):
         out.setdefault(s, every)
-    return list(out.items())[:PLAN_CAP]
+    items = list(out.items())
+    if len(items) > PLAN_CAP:
+        # day-plan sends the symbols most-needed first, so the cut drops the least needed; say which.
+        log.warning("plan symbols over the cap of %d: not polled intraday: %s", PLAN_CAP,
+                    ", ".join(s for s, _ in items[PLAN_CAP:]))
+    return items[:PLAN_CAP]
 
 
 # --------------------------------------------------------------------------- one day's state

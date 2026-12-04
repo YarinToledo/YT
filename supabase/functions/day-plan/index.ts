@@ -14,7 +14,7 @@ import { nextSessionDay, sessionInfo, etDay } from '../_shared/scan/marketClock.
 import { TEST_MESSAGE } from '../_shared/scan/planAlerts.ts'
 import { sendTelegram } from '../_shared/telegram.ts'
 import {
-  alertRowsAfterHead, contextFrom, daysBefore, etMidnightIso, eventMessages, freeMsgSlots, KEEP_DAYS, parseRequest, runLive, runPreopen,
+  alertRowsAfterHead, contextFrom, daysBefore, etMidnightIso, eventMessages, freeMsgSlots, KEEP_DAYS, parseRequest, readHoldings, runLive, runPreopen, SCAN_READ_LIMIT,
   SENT_LOOKBACK_DAYS, splitUpserts, upsertBatches, type AlertRow, type RunResult, type SettingsRow, type SignalRow, type StoredAlert,
   type TradeRow,
 } from './run.ts'
@@ -108,6 +108,13 @@ async function deleteAlerts(rows: AlertRow[]): Promise<void> {
 
 // ------------------------------------------------------------------------------------------------ loading
 
+/** The preopen scan rows. A read that returns exactly the limit may have lost rows (no order), so it is logged. */
+async function scanRows(day: string): Promise<SignalRow[]> {
+  const rows = await dayRows('daily_scan', day, '', SCAN_READ_LIMIT)
+  if (rows.length >= SCAN_READ_LIMIT) console.warn(`day-plan: daily_scan ${day} read hit the ${SCAN_READ_LIMIT}-row limit; some rows may be missing`)
+  return rows
+}
+
 async function load(mode: 'preopen' | 'live' | 'eod', symbols: string[] | null, now: number, appUrl: string | null): Promise<{ res: RunResult; sent: StoredAlert[] }> {
   const today = etDay(now)
   const [settings, sent] = await Promise.all([select<SettingsRow>('account_settings?select=user_id,prefs&limit=2'), loadSent(today)])
@@ -116,10 +123,10 @@ async function load(mode: 'preopen' | 'live' | 'eod', symbols: string[] | null, 
     const scanDay = await latestDay('daily_scan', 'lte', today)
     const ok = scanDay != null && sessionInfo(scanDay).open
     const nextDay = ok ? nextSessionDay(scanDay!) : null
-    const [scan, nextStored, prev] = ok && nextDay! >= today
-      ? await Promise.all([dayRows('daily_scan', scanDay!, '', 300), dayRows('day_plan', nextDay!), earlier(nextDay!)])
-      : [[], [], { earlierDay: null, earlierStored: [] }]
-    return { res: runPreopen({ now, scanDay, scan, nextStored, ...prev, sent, ctx }), sent }
+    const [scan, nextStored, prev, holdings] = ok && nextDay! >= today
+      ? await Promise.all([scanRows(scanDay!), dayRows('day_plan', nextDay!), earlier(nextDay!), readHoldings(p => select<TradeRow>(p), ctx.userId)])
+      : [[], [], { earlierDay: null, earlierStored: [] }, null]
+    return { res: runPreopen({ now, scanDay, scan, nextStored, ...prev, sent, ctx, holdings }), sent }
   }
   if (!sessionInfo(today).open) {
     return { res: runLive({ mode, now, bars: [], symbols, todayStored: [], earlierStored: [], earlierDay: null, sent, trades: [], ctx }), sent }
