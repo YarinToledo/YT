@@ -8,6 +8,7 @@ import type { Trade } from '../lib/types'
 import { SettingsFields } from './Risk'
 import { downloadFullBackup, type BackupClient } from '../lib/backup'
 import SystemStatus from '../components/SystemStatus'
+import Explain from '../components/Explain'
 import { AccountDataUnavailable } from '../components/PortfolioSummary'
 import { canShowAccountData } from '../lib/loadState'
 
@@ -59,7 +60,7 @@ function SettingsPage({ email }: { email: string | null }) {
     <section className="grid two-col">
       <div className="stack">
         <article className="card">
-          <div className="card-head"><div><div className="card-title">{t('Account')}</div><div className="subtle">{t(EQUITY_FORMULA_KEY)}</div></div></div>
+          <div className="card-head"><div><div className="card-title">{t('Account')}</div><Explain><p className="subtle">{t(EQUITY_FORMULA_KEY)}</p></Explain></div></div>
           <SettingsFields fields={[{ key: 'starting_capital', label: 'Starting capital ($)', min: 0, hint: 'The amount you started with. Record later deposits and withdrawals on My portfolio.' }]} />
           <label className="check" style={{ marginTop: 16 }}>
             <input type="checkbox" checked={settings.fractional_shares} onChange={e => saveSettings({ ...settings, fractional_shares: e.target.checked }).catch(() => {})} />
@@ -73,7 +74,7 @@ function SettingsPage({ email }: { email: string | null }) {
             {!isDemo && <button className="btn secondary" disabled={backup === 'busy'} onClick={runBackup}>{t(backup === 'busy' ? 'Preparing backup…' : 'Download full backup (JSON)')}</button>}
             {isDemo && <button className="btn danger" onClick={() => { if (confirm(t('Erase all demo data in this browser and restore the sample trades?'))) { resetDemo(); location.reload() } }}>{t('Reset demo data')}</button>}
           </div>
-          {!isDemo && <div className="subtle" style={{ marginTop: 10 }}>{t('The full backup holds every table of your account: trades, deposits, settings, research and long-term inputs.')}</div>}
+          {!isDemo && <Explain><p className="subtle">{t('The full backup holds every table of your account: trades, deposits, settings, research and long-term inputs.')}</p></Explain>}
           {backup === 'error' && <div className="risk-note">{t('The backup failed. Check the connection and try again.')}</div>}
         </article>
       </div>

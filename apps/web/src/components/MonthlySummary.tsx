@@ -5,6 +5,7 @@ import { useLang, useT } from '../lib/i18n'
 import { useStore } from '../lib/store'
 import { tradingTrades } from '../lib/calc'
 import { useTargetR } from '../lib/targetR'
+import Explain from './Explain'
 
 /** Per-month results: theoretical (fixed target) vs actual, and how far trades ran — from the trade-journal lesson. */
 export default function MonthlySummary() {
@@ -35,7 +36,7 @@ export default function MonthlySummary() {
       <div className="card-head">
         <div>
           <div className="card-title">{t('Monthly summary')}</div>
-          <div className="subtle">{t('Theoretical = a fixed target if the best price reached it, otherwise the end-of-day result.')}</div>
+          <Explain><p className="subtle">{t('Theoretical = a fixed target if the best price reached it, otherwise the end-of-day result.')}</p></Explain>
         </div>
         <label className="target-select">{t('Target')}
           <select value={target} onChange={e => setTarget(Number(e.target.value))}>{[1, 1.5, 2, 2.5, 3, 4].map(x => <option key={x} value={x}>{x}R</option>)}</select>
@@ -71,7 +72,7 @@ export default function MonthlySummary() {
                 </div>
               ))}
             </div>
-            <p className="hint">{t('Based on {n} trades with a best price. If many trades run past your target, a farther target may pay; if few reach it, a closer one may.', { n: reach.n })}</p>
+            <Explain><p className="hint">{t('Based on {n} trades with a best price. If many trades run past your target, a farther target may pay; if few reach it, a closer one may.', { n: reach.n })}</p></Explain>
           </>
         )}
         {total.targetN < total.trades && total.trades > 0 && (

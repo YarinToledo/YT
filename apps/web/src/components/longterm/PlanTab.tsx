@@ -1,4 +1,5 @@
 import ScrollableTable from '../living/ScrollableTable'
+import Explain from '../Explain'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useT } from '../../lib/i18n'
@@ -171,7 +172,7 @@ function PlanTabBody({ ctx }: { ctx: LtCtx }) {
         <div className="card-head">
           <div>
             <h2 className="card-title">{t('Long-term plan')}</h2>
-            <p className="subtle">{t('The diversification lesson’s model: index ETFs at fixed weights, then single-stock slots filled in order: names you hold that are in the Top 10 or pass the rules, Top 10 names that pass, other Top 10 names, then other names that pass.')}</p>
+            <Explain><p className="subtle">{t('The diversification lesson’s model: index ETFs at fixed weights, then single-stock slots filled in order: names you hold that are in the Top 10 or pass the rules, Top 10 names that pass, other Top 10 names, then other names that pass.')}</p></Explain>
           </div>
         </div>
         <div className="lt-tiles">
@@ -228,7 +229,7 @@ function PlanTabBody({ ctx }: { ctx: LtCtx }) {
           </table>
         </ScrollableTable>
         <div className="reach">
-          <p className="hint">{t('Holdings are valued at the latest close or quote when available, otherwise at entry cost. The base uses account equity from recorded capital and closed trades.')}</p>
+          <Explain><p className="hint">{t('Holdings are valued at the latest close or quote when available, otherwise at entry cost. The base uses account equity from recorded capital and closed trades.')}</p></Explain>
         </div>
       </section>
 
@@ -253,7 +254,7 @@ function PlanTabBody({ ctx }: { ctx: LtCtx }) {
             )
           })}</div>
         )}
-        <p className="hint">{t('Bars run to the {x}% sector cap from your model (an assumption: the lesson only says to spread across sectors).', { x: model.maxSectorPct })}</p>
+        <Explain><p className="hint">{t('Bars run to the {x}% sector cap from your model (an assumption: the lesson only says to spread across sectors).', { x: model.maxSectorPct })}</p></Explain>
       </article>
 
       <TargetCard ctx={ctx} target={target} values={values} etfs={model.core.map(c => c.symbol)} etfRet={etfRet} onEtfRet={setEtfRet} />
@@ -291,12 +292,14 @@ function TargetCard({ ctx, target, values, etfs, etfRet, onEtfRet }: { ctx: LtCt
         <div className="lt-tile"><span>{t('Coverage of the plan weight')}</span><b dir="ltr">{pct(target.coveragePct / 100, 0)}</b></div>
       </div>
       {target.uncovered.length > 0 && <p className="hint">{t('Left out (no calculator result or no ETF return): {s}', { s: target.uncovered.join(', ') })}</p>}
-      <ul className="lt-assumptions">
-        <li>{t('Weighted by plan weight over the covered slots only; ETFs count only when you set their return below.')}</li>
-        <li>{t('Each stock: the course calculator at the middle multiple, 5 years ahead, price only (no dividends, fees or taxes).')}</li>
-        <li>{t('The implied %/year is derived from the calculator, not taught in the lessons (assumption), and not yet checked against the workshops.')}</li>
-        {dates.length > 0 && <li>{t('Inputs as of: {list}', { list: dates.join(', ') })}</li>}
-      </ul>
+      {dates.length > 0 && <p className="hint">{t('Inputs as of: {list}', { list: dates.join(', ') })}</p>}
+      <Explain>
+        <ul className="lt-assumptions">
+          <li>{t('Weighted by plan weight over the covered slots only; ETFs count only when you set their return below.')}</li>
+          <li>{t('Each stock: the course calculator at the middle multiple, 5 years ahead, price only (no dividends, fees or taxes).')}</li>
+          <li>{t('The implied %/year is derived from the calculator, not taught in the lessons (assumption), and not yet checked against the workshops.')}</li>
+        </ul>
+      </Explain>
       <details className="lt-details">
         <summary>{t('Your expected return for the index ETFs')}</summary>
         <div className="lt-form-row">
@@ -427,7 +430,8 @@ function ReviewCard({ ctx, px, core }: { ctx: LtCtx; px: Record<string, number |
       {trim.mode !== 'off' && (
         <>
           <h4 className="ai-sub">{t('Large gain and high P/E, per held name')}</h4>
-          <p className="subtle">{t('The lesson’s condition has two parts: a large gain and an “astronomical” P/E. The lesson gives no number for the gain; the P/E line is {x} (assumption).', { x: trim.peAbove ?? '—' })} <span className="lt-src" dir="ltr">{CRITERIA_SOURCES_V2['review.trim.mode']}</span></p>
+          <Explain><p className="subtle">{t('The lesson’s condition has two parts: a large gain and an “astronomical” P/E. The lesson gives no number for the gain; the P/E line is {x} (assumption).', { x: trim.peAbove ?? '—' })} <span className="lt-src" dir="ltr">{CRITERIA_SOURCES_V2['review.trim.mode']}</span></p>
+          <p className="hint">{t('P/E basis: adjusted TTM EPS when typed, else GAAP TTM (assumption). Open gain uses the latest close or quote; without one it is unknown.')}</p></Explain>
           {rows.length === 0 ? <p className="hint">{t('No long-term stock holdings yet (index ETFs are left out).')}</p> : (
             <div className="table-scroll">
               <table className="lt-table">
@@ -445,7 +449,6 @@ function ReviewCard({ ctx, px, core }: { ctx: LtCtx; px: Record<string, number |
               </table>
             </div>
           )}
-          <p className="hint">{t('P/E basis: adjusted TTM EPS when typed, else GAAP TTM (assumption). Open gain uses the latest close or quote; without one it is unknown.')}</p>
         </>
       )}
       {drop.mode !== 'off' && (
@@ -459,8 +462,8 @@ function ReviewCard({ ctx, px, core }: { ctx: LtCtx; px: Record<string, number |
                 <div className="lt-tile"><span>{t('Below the high')}</span><b dir="ltr">{signedPct(-md.dropPct / 100, 1)}</b></div>
                 <div className="lt-tile"><span>{t('Steps crossed')}</span><b dir="ltr">{md.stepsAtMin} · {md.stepsAtMax}</b><span>{t('at {a}% · at {b}%', { a: md.stepPctMin, b: md.stepPctMax })}</span></div>
               </div>
-              <p className="subtle">{t('The lesson’s 2022 practice: one tranche for every ~10–15% market fall, only into names that pass.')} <span className="lt-src" dir="ltr">{md.src}</span></p>
-              <p className="hint">{t('The index ({s}) and the window (the closes stored, up to five years) are assumptions; the lesson says only “the market”.', { s: md.symbol })}{src === 'daily_scan' ? ` ${t('Closes: {list}.', { list: t('one year of bars from the worker’s daily scan') })}` : src === 'demo' ? ` ${t('Closes: {list}.', { list: t('fictional closes') })}` : ''}</p>
+              <Explain><p className="subtle">{t('The lesson’s 2022 practice: one tranche for every ~10–15% market fall, only into names that pass.')} <span className="lt-src" dir="ltr">{md.src}</span></p>
+              <p className="hint">{t('The index ({s}) and the window (the closes stored, up to five years) are assumptions; the lesson says only “the market”.', { s: md.symbol })}{src === 'daily_scan' ? ` ${t('Closes: {list}.', { list: t('one year of bars from the worker’s daily scan') })}` : src === 'demo' ? ` ${t('Closes: {list}.', { list: t('fictional closes') })}` : ''}</p></Explain>
             </>
           )}
         </>

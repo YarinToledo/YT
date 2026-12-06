@@ -213,6 +213,7 @@ const HE: Record<string, string> = {
   'Instrument': 'נייר',
   'Direction': 'כיוון',
   'Entry': 'כניסה',
+  'Explanation': 'הסבר',
   'Stop loss': 'סטופ לוס',
   'Take profit': 'יעד רווח',
   'Qty': 'כמות',

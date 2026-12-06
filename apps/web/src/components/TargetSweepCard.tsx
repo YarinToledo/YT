@@ -3,6 +3,7 @@ import { useStore } from '../lib/store'
 import { tradingTrades } from '../lib/calc'
 import { useT } from '../lib/i18n'
 import { pct, rMult, tone } from '../lib/format'
+import Explain from './Explain'
 import { filterTrades, NO_FILTER, setupsInUse, targetSweep, type SweepFilter } from '../lib/sweep'
 
 const MIN_SAMPLE = 20
@@ -22,7 +23,7 @@ export default function TargetSweepCard() {
       <div className="card-head">
         <div>
           <div className="card-title">{t('Target sweep')}</div>
-          <div className="subtle">{t('What your closed trades would have made with one fixed target for all of them, as in the strategy lessons. A trade counts at the target if its best price got there, otherwise at its end-of-day result.')}</div>
+          <Explain><p className="subtle">{t('What your closed trades would have made with one fixed target for all of them, as in the strategy lessons. A trade counts at the target if its best price got there, otherwise at its end-of-day result.')}</p></Explain>
         </div>
       </div>
       <div className="sweep-filters">

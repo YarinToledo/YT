@@ -1403,3 +1403,14 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
 .policy-limits div{display:flex;flex-direction:column;gap:2px}
 .policy-limits dt{color:var(--muted);font-size:.85rem}
 .policy-limits dd{margin:0;font-weight:600}
+
+/* ⓘ method notes (components/Explain.tsx): collapsed by default so a card leads with its figures */
+.explain{margin:4px 0}
+.explain>summary{list-style:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding-inline:2px;cursor:pointer;color:var(--muted);font-size:13px;font-weight:600}
+.explain>summary::-webkit-details-marker{display:none}
+.explain>summary:hover{color:var(--gold)}
+.explain>summary:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:6px}
+.explain-mark{font-size:16px;line-height:1;color:var(--gold)}
+.explain[open]>summary{color:var(--text)}
+.explain-body{display:grid;gap:6px;padding:2px 0 6px}
+.explain-body>p,.explain-body>ul{margin:0}
