@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { AccountDataUnavailable } from '../components/PortfolioSummary'
 import Icon from '../components/Icon'
+import LivingHome from '../components/living/LivingHome'
+import '../components/portfolio/livingGlobe.css'
 import PortfolioResearch, { type ResearchSymbol } from '../components/portfolio/PortfolioResearch'
 import PortfolioHeader from '../components/portfolio/PortfolioHeader'
 import AttentionStrip from '../components/portfolio/AttentionStrip'
@@ -114,15 +116,25 @@ function OverviewLoaded() {
   // A trade sent from the scanner / day plan (?symbol=…) must land on an open planner.
   const planner = useRef<HTMLElement>(null)
   const [planning, setPlanning] = useState(() => params.has('symbol'))
-  useEffect(() => { if (params.has('symbol')) setPlanning(true) }, [params])
+  const [handoffOpen, setHandoffOpen] = useState(() => params.has('symbol'))
+  const [longTerm, setLongTerm] = useState(false)
+  const handoff = params.get('symbol')
+  useEffect(() => {
+    if (!handoff) return
+    setHandoffOpen(true)
+    setLongTerm(false)
+    setPlanning(true)
+    const frame = requestAnimationFrame(() => document.getElementById('new-trade')?.scrollIntoView({ block: 'start' }))
+    return () => cancelAnimationFrame(frame)
+  }, [handoff, params])
   const openPlanner = () => {
     setLongTerm(false)
     setPlanning(true)
     requestAnimationFrame(() => planner.current?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' }))
   }
   // ---- second action: a long-term purchase (LongTermEntry: shares or amount, no risk sizing, stop optional).
-  const [longTerm, setLongTerm] = useState(false)
   const openLongTerm = () => {
+    setHandoffOpen(false)
     setPlanning(false)
     setLongTerm(true)
     requestAnimationFrame(() => document.getElementById('new-long-term')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' }))
@@ -130,8 +142,9 @@ function OverviewLoaded() {
 
   // ---- /#holdings (also where /positions redirects) scrolls to the list once the page has rendered.
   useEffect(() => {
-    if (hash !== '#holdings') return
-    requestAnimationFrame(() => document.getElementById('holdings')?.scrollIntoView({ block: 'start' }))
+    if (hash !== '#holdings' && hash !== '#portfolio-detail') return
+    const frame = requestAnimationFrame(() => document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }))
+    return () => cancelAnimationFrame(frame)
   }, [hash])
 
   // Open and planned trades with their close / edit / open / delete actions (PositionsTable). Kept under "More in the
@@ -143,20 +156,23 @@ function OverviewLoaded() {
   return (
     <div className="overview">
       <StaleDataNote />
-      <PortfolioHeader
-        view={vm}
-        onRefresh={() => { void q.refresh() }}
-        action={<>
-          <button type="button" className="btn overview-primary" aria-expanded={planning} aria-controls="new-trade" onClick={openPlanner}>{t('Record trade')}</button>
-          <button type="button" className="btn secondary overview-primary" aria-expanded={longTerm} aria-controls="new-long-term" onClick={openLongTerm}>{t('Long-term purchase')}</button>
-        </>}
-      />
+      {!handoffOpen && <LivingHome view={vm} onPortfolio={() => requestAnimationFrame(() => document.getElementById('portfolio-detail')?.scrollIntoView({ block: 'start' }))} />}
+      <div id="portfolio-detail" className="ttt-home-portfolio-detail">
+        <PortfolioHeader
+          view={vm}
+          onRefresh={() => { void q.refresh() }}
+          action={<>
+            <button type="button" className="btn overview-primary" aria-expanded={planning} aria-controls="new-trade" onClick={openPlanner}>{t('Record trade')}</button>
+            <button type="button" className="btn secondary overview-primary" aria-expanded={longTerm} aria-controls="new-long-term" onClick={openLongTerm}>{t('Long-term purchase')}</button>
+          </>}
+        />
+      </div>
       {vm.attention.length > 0 && <AttentionStrip items={vm.attention} />}
 
       {planning && (
         <section id="new-trade" className="overview-planner" aria-label={t('Record trade')}>
           <div className="overview-planner-bar">
-            <button type="button" className="btn secondary sm" onClick={() => setPlanning(false)}>{t('Close')}</button>
+            <button type="button" className="btn secondary sm" onClick={() => { setHandoffOpen(false); setPlanning(false) }}>{t('Close')}</button>
           </div>
           <TradePlanner ref={planner} />
         </section>

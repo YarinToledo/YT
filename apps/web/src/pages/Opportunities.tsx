@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useT } from '../lib/i18n'
 import Icon from '../components/Icon'
+import GlassSurface from '../components/living/GlassSurface'
 import { WatchSection } from './MarketWatch'
 import { ScannerResults } from './Scanner'
 import { HotStocksResults } from './HotStocks'
@@ -100,7 +101,7 @@ export default function Opportunities() {
 
   return (
     <div className="opportunities">
-      <header className="opp-head">
+      <header className="opp-head ttt-glass">
         <p className="opp-intro">{t('Your watchlist and the results of the strategy checks. Check results, not recommendations.')}</p>
         <div className="opp-head-action">
           <button type="button" className="btn opp-refresh" onClick={refresh} disabled={anyBusy} aria-describedby={anyBusy ? 'opp-refresh-wait' : undefined}>{t('Refresh results')}</button>
@@ -110,7 +111,7 @@ export default function Opportunities() {
         </div>
       </header>
 
-      <section ref={watchRef} className="opp-section" aria-labelledby="opp-watch-title">
+      <section ref={watchRef} className="opp-section ttt-glass" aria-labelledby="opp-watch-title">
         <div className="opp-section-head">
           <h2 className="opp-section-title" id="opp-watch-title">{t('Watch')}</h2>
         </div>
@@ -131,7 +132,7 @@ export default function Opportunities() {
         </div>
 
         {view.horizon === 'short' ? (
-          <div className="opp-results">
+          <GlassSurface className="opp-results">
             <LinkCard to="/plan" ico="plan" label={t("Today's plan")}
               desc={t("Today's day-trading and swing results are in Today's plan, with the session freshness line.")} />
             <div className="opp-filter opp-filter-sub" role="group" aria-label={t('Results source')}>
@@ -143,9 +144,9 @@ export default function Opportunities() {
             <div className="opp-source">
               {view.source === 'scan' ? <ScannerResults key={`scan-${gen}`} embedded onBusy={onResultsBusy} /> : <HotStocksResults key={`hot-${gen}`} embedded onBusy={onResultsBusy} />}
             </div>
-          </div>
+          </GlassSurface>
         ) : (
-          <div className="opp-results">
+          <GlassSurface className="opp-results">
             <p className="opp-section-note">{t('Long-term results stay in the long-term plan.')}</p>
             <ul className="more-list">
               <li><LinkCard to="/long-term?tab=shortlist" ico="longterm" label={t('Shortlist')}
@@ -153,7 +154,7 @@ export default function Opportunities() {
               <li><LinkCard to="/long-term?tab=top10" ico="longterm" label={t('Top 10')}
                 desc={t('The yearly Top 10 review and the screen status of each name. In the long-term plan.')} /></li>
             </ul>
-          </div>
+          </GlassSurface>
         )}
       </section>
     </div>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { LangToggle, useT } from '../lib/i18n'
 import { supabase } from '../lib/data'
+import TradingWordmark from '../components/living/TradingWordmark'
 
 export default function Login() {
   const t = useT()
@@ -18,9 +19,9 @@ export default function Login() {
   }
 
   return (
-    <div className="center-screen login-screen">
+    <div className="center-screen login-screen ttt-login">
       <div className="login-art">
-        <img src="/logo-full.png" alt="TOLEDO TRADING TEAM" width="800" height="400" />
+        <TradingWordmark eager />
       </div>
       <form className="card login" onSubmit={submit}>
         <div className="login-language"><LangToggle /></div>
