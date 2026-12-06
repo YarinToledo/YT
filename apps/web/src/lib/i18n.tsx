@@ -496,6 +496,8 @@ const HE: Record<string, string> = {
   'Password': 'סיסמה',
   'Signing in…': 'מתחבר…',
   'Sign in': 'התחברות',
+  'Sign in again': 'התחברות מחדש',
+  'Your sign-in session expired. Sign in to continue: what you typed on the page is kept.': 'תוקף ההתחברות פג. התחבר כדי להמשיך: מה שהקלדת בדף נשמר.',
   'Single-user app. Create your login in Supabase → Authentication → Users.': 'אפליקציה למשתמש יחיד. יוצרים משתמש ב-Supabase ← Authentication ← Users.',
 
 

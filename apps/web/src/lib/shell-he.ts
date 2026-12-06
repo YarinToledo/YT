@@ -26,6 +26,7 @@ export const SHELL_HE: Record<string, string> = {
   "See price sources below": "מקורות המחיר מופיעים בתיק המלא",
   "Demo": "הדגמה",
   "Demo · sample data in this browser, no service or broker connection": "נתונים לדוגמה בדפדפן הזה, בלי חיבור לשירות או לברוקר",
+  "Not connected: this deployment is missing its database settings, so it shows sample data only. Nothing you enter is saved to your account.": "לא מחובר: בפריסה הזו חסרות הגדרות מסד הנתונים, ולכן מוצגים נתונים לדוגמה בלבד. שום דבר שתזין לא יישמר בחשבון שלך.",
   "Checking system status…": "בודק את מצב המערכת…",
   "Service on the computer": "השירות במחשב",
   "TWS": "TWS",

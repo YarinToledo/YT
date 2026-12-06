@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useStore } from '../lib/store'
 import { useT } from '../lib/i18n'
-import { isDemo, resetDemo, supabase } from '../lib/data'
+import { isDemo, resetDemo, signOut, supabase } from '../lib/data'
 import { EQUITY_FORMULA_KEY, tradePnl } from '../lib/calc'
 import type { Trade } from '../lib/types'
 import { SettingsFields } from './Risk'
@@ -91,7 +91,7 @@ function SettingsPage({ email }: { email: string | null }) {
         {isDemo ? (
           <div className="risk-note">{t('Demo mode stores data only in this browser. Add your Supabase URL and anon key to apps/web/.env to sync across devices.')}</div>
         ) : (
-          <div style={{ marginTop: 18 }}><button className="btn secondary" onClick={() => supabase!.auth.signOut()}>{t('Sign out')}</button></div>
+          <div style={{ marginTop: 18 }}><button className="btn secondary" onClick={() => signOut()}>{t('Sign out')}</button></div>
         )}
       </article>
     </section>

@@ -50,6 +50,13 @@ describe('parseSystemBeat', () => {
 })
 
 describe('systemStatus', () => {
+  it('a deployment missing its settings says so instead of a plain demo label', () => {
+    const m = systemStatus({ beat: beat(), loaded: true, now: NOW, demo: true, unconfigured: true })
+    expect(m.kind).toBe('demo')
+    if (m.kind === 'demo') { expect(m.unconfigured).toBe(true); expect(m.text.key).toMatch(/^Not connected/) }
+    const plain = systemStatus({ beat: beat(), loaded: true, now: NOW, demo: true })
+    if (plain.kind === 'demo') expect(plain.unconfigured).toBeUndefined()
+  })
   it('demo mode shows only a demo label and never names IBKR', () => {
     const m = systemStatus({ beat: beat(), loaded: true, now: NOW, demo: true })
     expect(m.kind).toBe('demo')

@@ -33,7 +33,27 @@ const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 
 export const isDemo = !url || !anonKey
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost|.+\.test)$/
+/** A deployed production build without the Supabase settings: it falls back to the demo, which must say so plainly
+ * instead of looking like a working app. A deployment meant as a demo sets VITE_DEMO=1. */
+export const unconfiguredDeploy = isDemo && import.meta.env.PROD && import.meta.env.VITE_DEMO !== '1'
+  && typeof location !== 'undefined' && !LOCAL_HOST.test(location.hostname)
+if (unconfiguredDeploy) console.error('TOLEDO TRADING TEAM: VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are missing in this deployment; showing the demo.')
 export const supabase: SupabaseClient | null = isDemo ? null : createClient(url!, anonKey!)
+
+// A sign-out the user asked for, told apart from a session that expired: both arrive as SIGNED_OUT, but only an
+// expired session keeps the app (and any unsaved input) on screen behind a sign-in dialog.
+let signingOut = false
+export function signOut() {
+  signingOut = true
+  return supabase!.auth.signOut()
+}
+/** True once after signOut() was called; resets itself. */
+export function takeSigningOut(): boolean {
+  const v = signingOut
+  signingOut = false
+  return v
+}
 
 // ---------------------------------------------------------------------------
 // Normalizers: PostgREST returns numeric columns as strings.

@@ -91,7 +91,7 @@ export type RowId = 'service' | 'tws' | 'data'
 export interface StatusRow { id: RowId; label: string; mark: Mark; text: Line; detail: Line[] }
 
 export type SystemStatusModel =
-  | { kind: 'demo'; text: Line }
+  | { kind: 'demo'; text: Line; unconfigured?: boolean }
   | { kind: 'loading'; text: Line }
   | { kind: 'status'; rows: StatusRow[]; summary: { mark: Mark; row: RowId | null; text: Line }; notice: Line | null }
 
@@ -129,13 +129,16 @@ export interface StatusInput {
   loaded: boolean
   now: number
   demo: boolean
+  /** A deployed build missing its Supabase settings, so the demo is not intended (data.ts unconfiguredDeploy). */
+  unconfigured?: boolean
   /** True when the latest check could not reach the database: `beat` is then the last good report, not a new one. */
   checkFailed?: boolean
   /** Epoch ms of the last successful check, for the "could not check" line. */
   lastCheck?: number | null
 }
 
-export function systemStatus({ beat, loaded, now, demo, checkFailed = false, lastCheck = null }: StatusInput): SystemStatusModel {
+export function systemStatus({ beat, loaded, now, demo, unconfigured = false, checkFailed = false, lastCheck = null }: StatusInput): SystemStatusModel {
+  if (demo && unconfigured) return { kind: 'demo', unconfigured: true, text: { key: 'Not connected: this deployment is missing its database settings, so it shows sample data only. Nothing you enter is saved to your account.' } }
   if (demo) return { kind: 'demo', text: { key: 'Demo · sample data in this browser, no service or broker connection' } }
   if (!loaded) return { kind: 'loading', text: { key: 'Checking system status…' } }
 

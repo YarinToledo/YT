@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
-import { isDemo, supabase } from './lib/data'
+import { isDemo, supabase, takeSigningOut } from './lib/data'
 import { StoreProvider } from './lib/store'
 import Layout from './components/Layout'
 import Overview from './pages/Overview'
 import Login from './pages/Login'
 import { useT } from './lib/i18n'
+import { authScreen, nextUser, type SignedUser } from './lib/authState'
 
 // The two plan pages carry the rule engines; load them on first visit so the main bundle stays small.
 // Every page but the start page (My portfolio) and Login loads on first visit, keeping the first download small.
@@ -62,15 +63,31 @@ function Shell({ email }: { email: string | null }) {
 function AuthGate() {
   const t = useT()
   const [session, setSession] = useState<Session | null | undefined>(undefined)
+  // The user of the last live session: kept when the session expires, cleared by a sign-out the user asked for.
+  const [user, setUser] = useState<SignedUser | null>(null)
   useEffect(() => {
-    supabase!.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = supabase!.auth.onAuthStateChange((_e, s) => setSession(s))
+    const apply = (s: Session | null) => {
+      setSession(s)
+      const purposely = !s && takeSigningOut()
+      setUser(prev => nextUser(prev, s, purposely))
+    }
+    supabase!.auth.getSession().then(({ data }) => apply(data.session))
+    const { data } = supabase!.auth.onAuthStateChange((_e, s) => apply(s))
     return () => data.subscription.unsubscribe()
   }, [])
-  if (session === undefined) return <div className="center-screen subtle">{t('Loading…')}</div>
-  if (!session) return <Login />
-  // key: remount the store when the user changes so no data leaks between sessions
-  return <Shell key={session.user.id} email={session.user.email ?? null} />
+  const screen = authScreen(session, user)
+  if (screen.kind === 'loading') return <div className="center-screen subtle">{t('Loading…')}</div>
+  if (screen.kind === 'login') return <Login />
+  return (
+    <>
+      {/* inert while the sign-in dialog is open: nothing behind it can be reached or saved without a session. */}
+      <div className="auth-shell" {...(screen.expired ? { inert: '', 'aria-hidden': true } : {})}>
+        {/* key: remount the store when the user changes so no data leaks between sessions */}
+        <Shell key={screen.user.id} email={screen.user.email} />
+      </div>
+      {screen.expired && <Login expired />}
+    </>
+  )
 }
 
 export default function App() {

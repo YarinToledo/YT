@@ -354,6 +354,11 @@ body{font-size:16px;background:var(--bg)}
 .brand-sub{font-size:12px;letter-spacing:.05em}
 .brand-name{letter-spacing:.08em}
 .login-language{display:flex;justify-content:flex-end}
+/* The app stays mounted behind the expired-session dialog; display:contents keeps the layout unchanged. */
+.auth-shell{display:contents}
+.session-expired{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:16px;background:rgba(5,5,10,.78)}
+.session-expired .login h1{margin-bottom:8px}
+.session-expired .login .subtle{margin-bottom:16px}
 .nav a{font-size:16px;padding:14px 16px;border:1px solid transparent}
 .nav a:hover{background:#1e172b;color:var(--text)}
 .nav a.active{background:#302040;border-color:#8055a2;color:#fff;box-shadow:none}

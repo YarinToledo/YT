@@ -1,5 +1,5 @@
 import { useId, useState, useSyncExternalStore } from 'react'
-import { isDemo } from '../lib/data'
+import { isDemo, unconfiguredDeploy } from '../lib/data'
 import { useT } from '../lib/i18n'
 import { readSystemBeat, MARK_LABEL, MARK_SYMBOL, systemStatus, type Line, type Mark, type StatusRow, type SystemBeat } from '../lib/systemStatus'
 
@@ -77,8 +77,11 @@ export default function SystemStatus({ compact = false }: { compact?: boolean })
   const id = useId()
   const [open, setOpen] = useState(false)
   const { beat, now, loaded, checkFailed, lastCheck } = useSystemBeat()
-  const model = systemStatus({ beat, loaded, now, demo: isDemo, checkFailed, lastCheck })
+  const model = systemStatus({ beat, loaded, now, demo: isDemo, unconfigured: unconfiguredDeploy, checkFailed, lastCheck })
 
+  if (model.kind === 'demo' && model.unconfigured) {
+    return <div className="risk-note danger sys-note" role="alert"><span aria-hidden="true">! </span>{line(model.text)}</div>
+  }
   if (model.kind !== 'status') {
     return <div className="subtle sys-note" role="status">{model.kind === 'demo' && <b>{t('Demo')} · </b>}{line(model.text)}</div>
   }
