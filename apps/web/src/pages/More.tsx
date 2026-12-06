@@ -17,7 +17,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     title: 'Records and rules',
     items: [
       { to: '/journal', label: 'Detailed journal', desc: 'Every trade you recorded, open and closed.', ico: 'journal' },
-      { to: '/positions', label: 'Open Positions', desc: 'Open and planned trades, with close and edit.', ico: 'positions' },
+      { to: '/#open-positions', label: 'Open Positions', desc: 'Open and planned trades, with close and edit.', ico: 'positions' },
       { to: '/analytics', label: 'Statistics', desc: 'How your closed trades performed.', ico: 'analytics' },
       { to: '/risk', label: 'Strategy rules', desc: 'Risk limits and position-size rules.', ico: 'risk' },
     ],

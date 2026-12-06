@@ -120,19 +120,19 @@ const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
         <span className="subtle">{t('RISK-BASED')}</span>
       </div>
       <form className="trade-form" onSubmit={e => { e.preventDefault(); save('PLANNED') }}>
-        <div className="field"><label>{t('Symbol')}</label><input value={symbol} onChange={e => setSymbol(e.target.value.toUpperCase())} maxLength={12} autoCapitalize="characters" list="watch-symbols" /></div>
+        <div className="field"><label htmlFor="plan-symbol">{t('Symbol')}</label><input id="plan-symbol" value={symbol} onChange={e => setSymbol(e.target.value.toUpperCase())} maxLength={12} autoCapitalize="characters" list="watch-symbols" /></div>
         <datalist id="watch-symbols">{watchlist.map(w => <option key={w.symbol} value={w.symbol}>{w.company}</option>)}</datalist>
-        <div className="field"><label>{t('Direction')}</label><select value={direction} onChange={e => setDirection(e.target.value as Direction)}><option value="LONG">{t('LONG')}</option><option value="SHORT">{t('SHORT')}</option></select></div>
+        <div className="field"><label htmlFor="plan-direction">{t('Direction')}</label><select id="plan-direction" value={direction} onChange={e => setDirection(e.target.value as Direction)}><option value="LONG">{t('LONG')}</option><option value="SHORT">{t('SHORT')}</option></select></div>
         <div className="field"><label htmlFor="plan-setup">{t('Strategy / setup')}</label><SetupInput id="plan-setup" value={setup} onChange={setSetup} placeholder={t('Optional')} /></div>
-        <div className="field"><label>{t('Entry price ($)')}</label><input type="number" inputMode="decimal" min="0" step="any" value={entry} onChange={e => setEntry(e.target.value)} /></div>
-        <div className="field"><label>{t('Stop loss ($)')}</label><input type="number" inputMode="decimal" min="0" step="any" value={stop} onChange={e => setStop(e.target.value)} /></div>
-        <div className="field"><label>{t('Target price ($)')}</label><input type="number" inputMode="decimal" min="0" step="any" value={targetValue} onChange={e => { setRr(''); setTarget(e.target.value) }} /></div>
+        <div className="field"><label htmlFor="plan-entry">{t('Entry price ($)')}</label><input id="plan-entry" type="number" inputMode="decimal" min="0" step="any" value={entry} onChange={e => setEntry(e.target.value)} /></div>
+        <div className="field"><label htmlFor="plan-stop">{t('Stop loss ($)')}</label><input id="plan-stop" type="number" inputMode="decimal" min="0" step="any" value={stop} onChange={e => setStop(e.target.value)} /></div>
+        <div className="field"><label htmlFor="plan-targetValue">{t('Target price ($)')}</label><input id="plan-targetValue" type="number" inputMode="decimal" min="0" step="any" value={targetValue} onChange={e => { setRr(''); setTarget(e.target.value) }} /></div>
         <div className="field">
-          <label>{usd ? t('Risk per trade ($)') : t('Risk per trade (%)')}</label>
+          <label htmlFor="plan-risk">{usd ? t('Risk per trade ($)') : t('Risk per trade (%)')}</label>
           <div className="input-unit">
             {usd
-              ? <input type="number" inputMode="decimal" min="0" step="any" value={riskUsd} onChange={e => setRiskUsd(e.target.value)} aria-label={t('Risk per trade ($)')} />
-              : <input type="number" inputMode="decimal" min="0" max="100" step="any" value={riskPct} onChange={e => setRiskPct(e.target.value)} aria-label={t('Risk per trade (%)')} />}
+              ? <input id="plan-risk" type="number" inputMode="decimal" min="0" step="any" value={riskUsd} onChange={e => setRiskUsd(e.target.value)} aria-label={t('Risk per trade ($)')} />
+              : <input id="plan-risk" type="number" inputMode="decimal" min="0" max="100" step="any" value={riskPct} onChange={e => setRiskPct(e.target.value)} aria-label={t('Risk per trade (%)')} />}
             <div className="unit-toggle" role="group" aria-label={t('Risk unit')}>
               <button type="button" aria-pressed={!usd} className={!usd ? 'active' : ''} onClick={() => setRiskUnit('pct')}>%</button>
               <button type="button" aria-pressed={usd} className={usd ? 'active' : ''} onClick={() => setRiskUnit('usd')}>$</button>
@@ -140,7 +140,7 @@ const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
           </div>
           <div className="hint">{usd ? (usage.tradingCapital > 0 ? t('{p}% of short-term capital', { p: riskOk ? ((usdNum! / usage.tradingCapital) * 100).toFixed(2) : '—' }) : '') : t('Percent of short-term capital (25% of the account)')}</div>
         </div>
-        <div className="field"><label>{t('Reward : risk (1:X)')}</label><input type="number" inputMode="decimal" min="0" step="any" value={rr} onChange={e => setRr(e.target.value)} placeholder={t('Manual target')} /><div className="hint">{rrNum != null ? t('Target is calculated from this ratio') : t('Empty = enter target manually')}</div></div>
+        <div className="field"><label htmlFor="plan-rr">{t('Reward : risk (1:X)')}</label><input id="plan-rr" type="number" inputMode="decimal" min="0" step="any" value={rr} onChange={e => setRr(e.target.value)} placeholder={t('Manual target')} /><div className="hint">{rrNum != null ? t('Target is calculated from this ratio') : t('Empty = enter target manually')}</div></div>
 
         {!riskOk ? (
           <div className="form-result error" aria-live="polite">{usd ? t('Risk amount must be more than $0.') : t('Risk per trade must be between 0 and 100%.')}</div>

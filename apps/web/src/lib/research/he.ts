@@ -230,4 +230,6 @@ export const RESEARCH_HE: Record<string, string> = {
   'This is not a TOLEDO TRADING TEAM Research backup.': 'זה אינו גיבוי של TOLEDO TRADING TEAM Research.',
   'The backup structure is not valid.': 'מבנה הגיבוי אינו תקין.',
   'A journal entry in the backup is not valid.': 'רשומת יומן בגיבוי אינה תקינה.',
+  'Open in the trade planner': 'פתח במתכנן העסקאות',
+  'Record the purchase': 'רשום את הקנייה',
 }

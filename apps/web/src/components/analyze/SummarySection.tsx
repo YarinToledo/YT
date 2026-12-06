@@ -82,6 +82,8 @@ export default function SummarySection({ symbol, data, name, saved, failed, onAn
         {watched
           ? <span className="az-done"><span aria-hidden="true">✓ </span>{t('On the watchlist')} · <Link to="/opportunities">{t('Open')}</Link></span>
           : <button type="button" className="btn secondary" onClick={() => addWatch({ symbol, company: title ?? null, note: null }).catch(() => { /* the store shows the error */ })}>{t('Add to watchlist')}</button>}
+        <Link className="btn" to={`/?symbol=${encodeURIComponent(symbol)}`}>{t('Plan trade')}</Link>
+        <Link className="btn secondary" to={`/?buy=${encodeURIComponent(symbol)}`}>{t('Long-term purchase')}</Link>
         <Link className="btn secondary" to={`/research?s=${encodeURIComponent(symbol)}`}>{t('Record a decision')}</Link>
         <button type="button" className={`btn secondary${included ? ' on' : ''}`} aria-pressed={included} onClick={() => setPins(toggleInclude(pins, symbol, LT_PINS_MAX))}>
           {included ? <><span aria-hidden="true">✓ </span>{t('In the long-term plan · remove')}</> : t('Include in the long-term plan')}

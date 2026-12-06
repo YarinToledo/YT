@@ -20,13 +20,16 @@ export function sharesFor(amount: number, price: number, fractional: boolean): n
  * without one the holding has no defined risk or R. Long-term holdings take no slot of the open-position limit, and the
  * daily / weekly loss locks do not block recording them (they are investments, not day trades).
  */
-export default function LongTermEntry({ onDone }: { onDone?(): void }) {
+/** Values a link may prefill (/?buy=SYM&price=…&shares=…, from a research decision or the stock analysis). */
+export interface LongTermPrefill { symbol?: string; price?: string; shares?: string }
+
+export default function LongTermEntry({ onDone, prefill }: { onDone?(): void; prefill?: LongTermPrefill }) {
   const { settings, watchlist, createTrade } = useStore()
   const t = useT()
-  const [symbol, setSymbol] = useState('')
-  const [price, setPrice] = useState('')
+  const [symbol, setSymbol] = useState(prefill?.symbol ?? '')
+  const [price, setPrice] = useState(prefill?.price ?? '')
   const [sizeBy, setSizeBy] = useState<SizeBy>('shares')
-  const [size, setSize] = useState('')
+  const [size, setSize] = useState(prefill?.shares ?? '')
   const [bought, setBought] = useState(() => toLocalInput(new Date()))
   const [fees, setFees] = useState('')
   const [stop, setStop] = useState('')

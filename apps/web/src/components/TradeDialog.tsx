@@ -19,6 +19,13 @@ function strip(t: Trade): TradeInput {
   return rest
 }
 
+/** validateTrade errors about the fields the close form shows; any other error is about the trade's own fields. */
+const CLOSE_FIELD_ERRORS: ReadonlySet<string> = new Set([
+  'Enter the exit price.', 'Close time is before open time.', 'Fees cannot be negative.',
+  'Best price must be positive.', 'For a LONG, the best price reached is at or above entry.', 'For a SHORT, the best price reached is at or below entry.',
+  'End-of-day price must be positive.',
+])
+
 function Dialog({ trade, mode, onClose }: { trade: Trade; mode: DialogMode; onClose(): void }) {
   const { updateTrade } = useStore()
   const t = useT()
@@ -42,6 +49,9 @@ function Dialog({ trade, mode, onClose }: { trade: Trade; mode: DialogMode; onCl
   })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Closing shows only the exit fields. When the error is about a field of the trade itself (entry, stop, target,
+  // quantity, open time), those fields are shown too, so the error never points at something hidden.
+  const [reveal, setReveal] = useState(false)
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value })
 
   const status = mode === 'open' ? 'OPEN' : mode === 'close' ? 'CLOSED' : trade.status
@@ -71,41 +81,44 @@ function Dialog({ trade, mode, onClose }: { trade: Trade; mode: DialogMode; onCl
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     const err = validateTrade(next)
-    if (err) return setError(t(err))
+    if (err) {
+      if (mode === 'close' && !CLOSE_FIELD_ERRORS.has(err)) setReveal(true)
+      return setError(t(err))
+    }
     setBusy(true)
     try { await updateTrade(trade.id, next); onClose() } catch (x) { setError((x as Error).message) } finally { setBusy(false) }
   }
 
   const title = t(mode === 'open' ? 'Open {s}' : mode === 'close' ? 'Close {s}' : 'Edit {s}', { s: trade.symbol })
   const subtitle = t(mode === 'open' ? 'Record your actual fill.' : mode === 'close' ? 'Record the exit to realize P&L.' : 'Correct any detail of this trade.')
-  const showCore = mode !== 'close'
-  const showOpened = mode === 'open' || (mode === 'edit' && (status === 'OPEN' || status === 'CLOSED'))
+  const showCore = mode !== 'close' || reveal
+  const showOpened = mode === 'open' || reveal || (mode === 'edit' && (status === 'OPEN' || status === 'CLOSED'))
   const showClose = mode === 'close' || (mode === 'edit' && status === 'CLOSED')
 
   return (
     <Modal title={title} subtitle={subtitle} onClose={onClose}>
       <form className="form-grid" onSubmit={submit}>
         {mode === 'edit' && <>
-          <div className="field"><label>{t('Symbol')}</label><input value={f.symbol} onChange={set('symbol')} maxLength={12} /></div>
-          <div className="field"><label>{t('Company')}</label><input value={f.company} onChange={set('company')} /></div>
-          <div className="field"><label>{t('Direction')}</label><select value={f.direction} onChange={set('direction')}><option value="LONG">{t('LONG')}</option><option value="SHORT">{t('SHORT')}</option></select></div>
+          <div className="field"><label htmlFor="dlg-symbol">{t('Symbol')}</label><input id="dlg-symbol" value={f.symbol} onChange={set('symbol')} maxLength={12} /></div>
+          <div className="field"><label htmlFor="dlg-company">{t('Company')}</label><input id="dlg-company" value={f.company} onChange={set('company')} /></div>
+          <div className="field"><label htmlFor="dlg-direction">{t('Direction')}</label><select id="dlg-direction" value={f.direction} onChange={set('direction')}><option value="LONG">{t('LONG')}</option><option value="SHORT">{t('SHORT')}</option></select></div>
         </>}
         {showCore && <>
-          <div className="field"><label>{t(mode === 'open' ? 'Fill price ($)' : 'Entry ($)')}</label><input type="number" inputMode="decimal" step="any" value={f.entry} onChange={set('entry')} /></div>
-          <div className="field"><label>{t('Quantity')}</label><input type="number" inputMode="decimal" step="any" value={f.quantity} onChange={set('quantity')} /></div>
-          <div className="field"><label>{t('Stop loss ($)')}</label><input type="number" inputMode="decimal" step="any" value={f.stop} onChange={set('stop')} /></div>
-          <div className="field"><label>{t('Target ($)')}</label><input type="number" inputMode="decimal" step="any" value={f.target} onChange={set('target')} /></div>
+          <div className="field"><label htmlFor="dlg-entry">{t(mode === 'open' ? 'Fill price ($)' : 'Entry ($)')}</label><input id="dlg-entry" type="number" inputMode="decimal" step="any" value={f.entry} onChange={set('entry')} /></div>
+          <div className="field"><label htmlFor="dlg-quantity">{t('Quantity')}</label><input id="dlg-quantity" type="number" inputMode="decimal" step="any" value={f.quantity} onChange={set('quantity')} /></div>
+          <div className="field"><label htmlFor="dlg-stop">{t('Stop loss ($)')}</label><input id="dlg-stop" type="number" inputMode="decimal" step="any" value={f.stop} onChange={set('stop')} /></div>
+          <div className="field"><label htmlFor="dlg-target">{t('Target ($)')}</label><input id="dlg-target" type="number" inputMode="decimal" step="any" value={f.target} onChange={set('target')} /></div>
         </>}
-        {showOpened && <div className="field"><label>{t('Opened at')}</label><input type="datetime-local" value={f.opened} onChange={set('opened')} /></div>}
+        {showOpened && <div className="field"><label htmlFor="dlg-opened">{t('Opened at')}</label><input id="dlg-opened" type="datetime-local" value={f.opened} onChange={set('opened')} /></div>}
         {showClose && <>
-          <div className="field"><label>{t('Exit price ($)')}</label><input type="number" inputMode="decimal" step="any" value={f.exit} onChange={set('exit')} autoFocus={mode === 'close'} /></div>
-          <div className="field"><label>{t('Closed at')}</label><input type="datetime-local" value={f.closed} onChange={set('closed')} /></div>
-          <div className="field"><label>{t('Fees ($)')}</label><input type="number" inputMode="decimal" step="any" min="0" value={f.fees} onChange={set('fees')} /></div>
-          <div className="field"><label>{t(f.direction === 'SHORT' ? 'Lowest price reached ($)' : 'Highest price reached ($)')}</label><input type="number" inputMode="decimal" step="any" min="0" value={f.best} onChange={set('best')} placeholder={t('Optional')} /><div className="hint">{t('Best point after entry, even if you were later stopped out')}</div></div>
-          <div className="field"><label>{t('End-of-day price ($)')}</label><input type="number" inputMode="decimal" step="any" min="0" value={f.eod} onChange={set('eod')} placeholder={t('Optional')} /><div className="hint">{t('If you were stopped out, enter the stop price')}</div></div>
+          <div className="field"><label htmlFor="dlg-exit">{t('Exit price ($)')}</label><input id="dlg-exit" type="number" inputMode="decimal" step="any" value={f.exit} onChange={set('exit')} autoFocus={mode === 'close'} /></div>
+          <div className="field"><label htmlFor="dlg-closed">{t('Closed at')}</label><input id="dlg-closed" type="datetime-local" value={f.closed} onChange={set('closed')} /></div>
+          <div className="field"><label htmlFor="dlg-fees">{t('Fees ($)')}</label><input id="dlg-fees" type="number" inputMode="decimal" step="any" min="0" value={f.fees} onChange={set('fees')} /></div>
+          <div className="field"><label htmlFor="dlg-best">{t(f.direction === 'SHORT' ? 'Lowest price reached ($)' : 'Highest price reached ($)')}</label><input id="dlg-best" type="number" inputMode="decimal" step="any" min="0" value={f.best} onChange={set('best')} placeholder={t('Optional')} /><div className="hint">{t('Best point after entry, even if you were later stopped out')}</div></div>
+          <div className="field"><label htmlFor="dlg-eod">{t('End-of-day price ($)')}</label><input id="dlg-eod" type="number" inputMode="decimal" step="any" min="0" value={f.eod} onChange={set('eod')} placeholder={t('Optional')} /><div className="hint">{t('If you were stopped out, enter the stop price')}</div></div>
         </>}
         <div className="field"><label htmlFor="dlg-setup">{t('Strategy / setup')}</label><SetupInput id="dlg-setup" value={f.setup} onChange={v => setF({ ...f, setup: v })} placeholder={t('Gap, SCR, breakout…')} /></div>
-        <div className="field full"><label>{t('Notes')}</label><textarea value={f.notes} onChange={set('notes')} placeholder={mode === 'close' ? t('What went right or wrong?') : ''} /></div>
+        <div className="field full"><label htmlFor="dlg-notes">{t('Notes')}</label><textarea id="dlg-notes" value={f.notes} onChange={set('notes')} placeholder={mode === 'close' ? t('What went right or wrong?') : ''} /></div>
         {preview != null && (
           <div className="form-result"><span>{t('Entry {v} × {q}', { v: money(trade.entry_price), q: trade.quantity })}</span><span>{t('Realized P&L')} <b className={tone(preview)}>{signedMoney(preview)}</b></span></div>
         )}

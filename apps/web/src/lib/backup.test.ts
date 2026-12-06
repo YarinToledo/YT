@@ -69,6 +69,6 @@ describe('buildBackup', () => {
   })
 
   it('names the file by date', () => {
-    expect(backupFileName(new Date('2026-12-02T10:00:00Z'))).toBe('tradepilot-backup-2026-12-02.json')
+    expect(backupFileName(new Date('2026-12-02T10:00:00Z'))).toBe('toledo-trading-team-backup-2026-12-02.json')
   })
 })

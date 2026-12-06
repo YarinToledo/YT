@@ -36,8 +36,8 @@ function Shell({ email }: { email: string | null }) {
       <Routes>
         <Route element={<Layout email={email} />}>
           <Route index element={<Overview />} />
-          {/* /positions merged into the portfolio screen; the Positions page file stays for reference. */}
-          <Route path="positions" element={<Navigate to={{ pathname: '/', hash: '#holdings' }} replace />} />
+          {/* /positions merged into the portfolio screen ("More in the portfolio", opened by #open-positions). */}
+          <Route path="positions" element={<Navigate to={{ pathname: '/', hash: '#open-positions' }} replace />} />
           <Route path="journal" element={<Lazy><Journal /></Lazy>} />
           <Route path="watch" element={<Lazy><MarketWatch /></Lazy>} />
           <Route path="opportunities" element={<Lazy><Opportunities /></Lazy>} />

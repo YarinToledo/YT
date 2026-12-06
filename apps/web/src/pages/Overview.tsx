@@ -15,7 +15,7 @@ import EquityChart from '../components/EquityChart'
 import RiskPanel from '../components/RiskPanel'
 import PositionsTable from '../components/PositionsTable'
 import TradePlanner from '../components/TradePlanner'
-import LongTermEntry from '../components/portfolio/LongTermEntry'
+import LongTermEntry, { type LongTermPrefill } from '../components/portfolio/LongTermEntry'
 import ActivityFeed from '../components/ActivityFeed'
 import { useSystemBeat } from '../components/SystemStatus'
 import { useT } from '../lib/i18n'
@@ -86,7 +86,7 @@ function OverviewLoaded() {
   const { trades, capital, settings, flowsAvailable, cashFlows } = useStore()
   const t = useT()
   const { hash } = useLocation()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
 
   // ---- data for the view model (composed from existing functions; no formula lives in this page)
   // One quote source for the whole screen (header, split, attention strip and the holdings list), so a single
@@ -117,8 +117,32 @@ function OverviewLoaded() {
   const planner = useRef<HTMLElement>(null)
   const [planning, setPlanning] = useState(() => params.has('symbol'))
   const [handoffOpen, setHandoffOpen] = useState(() => params.has('symbol'))
-  const [longTerm, setLongTerm] = useState(false)
+  const [longTerm, setLongTerm] = useState(() => params.has('buy'))
   const handoff = params.get('symbol')
+  // ?buy=SYM[&price=…&shares=…] (research decision, stock analysis): the long-term purchase form, prefilled. Read once;
+  // the form keeps its own state after that.
+  const buy = params.get('buy')
+  const buyPrice = params.get('price')
+  const buyShares = params.get('shares')
+  const [prefill, setPrefill] = useState<LongTermPrefill | undefined>(undefined)
+  useEffect(() => {
+    if (!buy) return
+    const num = (v: string | null) => (v && Number(v) > 0 ? v : undefined)
+    setPrefill({ symbol: /^[A-Z0-9.\-]{1,12}$/i.test(buy) ? buy.toUpperCase() : undefined, price: num(buyPrice), shares: num(buyShares) })
+    setHandoffOpen(false)
+    setPlanning(false)
+    setLongTerm(true)
+    // A copy: mutating the router's params in place would hide the values from a second effect run.
+    const next = new URLSearchParams(params)
+    for (const k of ['buy', 'price', 'shares']) next.delete(k)
+    setParams(next, { replace: true })
+  }, [buy, buyPrice, buyShares, params, setParams])
+  // Scroll once the prefilled form has rendered (it remounts on a new symbol).
+  useEffect(() => {
+    if (!prefill) return
+    const frame = requestAnimationFrame(() => document.getElementById('new-long-term')?.scrollIntoView({ block: 'start' }))
+    return () => cancelAnimationFrame(frame)
+  }, [prefill])
   useEffect(() => {
     if (!handoff) return
     setHandoffOpen(true)
@@ -140,9 +164,14 @@ function OverviewLoaded() {
     requestAnimationFrame(() => document.getElementById('new-long-term')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' }))
   }
 
-  // ---- /#holdings (also where /positions redirects) scrolls to the list once the page has rendered.
+  // ---- /#open-positions (where /positions and More → Open Positions go) opens "More in the portfolio", where the open
+  // and planned trades with their actions are, and scrolls to it.
+  const [moreOpen, setMoreOpen] = useState(hash === '#open-positions')
+  useEffect(() => { if (hash === '#open-positions') setMoreOpen(true) }, [hash])
+
+  // ---- /#holdings scrolls to the list once the page has rendered.
   useEffect(() => {
-    if (hash !== '#holdings' && hash !== '#portfolio-detail') return
+    if (hash !== '#holdings' && hash !== '#portfolio-detail' && hash !== '#open-positions') return
     const frame = requestAnimationFrame(() => document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }))
     return () => cancelAnimationFrame(frame)
   }, [hash])
@@ -186,7 +215,7 @@ function OverviewLoaded() {
           <div className="overview-planner-bar">
             <button type="button" className="btn secondary sm" onClick={() => setLongTerm(false)}>{t('Close')}</button>
           </div>
-          <LongTermEntry onDone={() => setLongTerm(false)} />
+          <LongTermEntry key={prefill?.symbol ?? ''} prefill={prefill} onDone={() => setLongTerm(false)} />
         </section>
       )}
 
@@ -208,7 +237,7 @@ function OverviewLoaded() {
       {/* CashFlowsCard is its own <details>, collapsed by default. */}
       <CashFlowsCard />
 
-      <details className="deep-analysis overview-more">
+      <details id="open-positions" className="deep-analysis overview-more" open={moreOpen} onToggle={e => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>{t('More in the portfolio')}</summary>
         <div className="overview-more-body">
           <PositionsTable title={t('Open Positions')} subtitle={t('Open and planned trades · manual entry')} trades={active} />

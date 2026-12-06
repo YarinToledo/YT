@@ -360,6 +360,11 @@ function DecisionCard({ r, day, onReview }: { r: Decision; day: (v: string | nul
       </div>
       <p>{r.reason}</p>
       {r.reviewDate && <p className={due ? 'negative' : 'subtle'}>{t('Review date: {d}', { d: day(r.reviewDate) })}</p>}
+      {r.decision === 'consider' && d.ticker && !d.isDemo && (
+        <p>{d.mode === 'trade'
+          ? <Link className="btn sm" to={`/?${new URLSearchParams({ symbol: d.ticker, ...(d.price ? { entry: d.price } : {}), ...(d.price && d.stop ? { stop: d.stop } : {}), ...(d.price && d.stop && d.target ? { target: d.target } : {}) })}`}>{t('Open in the trade planner')}</Link>
+          : <Link className="btn sm" to={`/?${new URLSearchParams({ buy: d.ticker, ...(d.price ? { price: d.price } : {}), ...(d.shares ? { shares: d.shares } : {}) })}`}>{t('Record the purchase')}</Link>}</p>
+      )}
       <details>
         <summary>{t('Snapshot at decision time')}</summary>
         <dl className="snapshot">

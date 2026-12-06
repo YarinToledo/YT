@@ -58,7 +58,7 @@ export async function buildBackup(client: BackupClient, now: Date = new Date()):
 }
 
 export function backupFileName(now: Date = new Date()): string {
-  return `tradepilot-backup-${now.toISOString().slice(0, 10)}.json`
+  return `toledo-trading-team-backup-${now.toISOString().slice(0, 10)}.json`
 }
 
 export async function downloadFullBackup(client: BackupClient): Promise<Backup> {
