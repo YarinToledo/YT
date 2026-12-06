@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import WorkspaceTabs from '../components/living/WorkspaceTabs'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import FreshnessBar from '../components/longterm/FreshnessBar'
 import PlanTab from '../components/longterm/PlanTab'
@@ -103,11 +104,7 @@ export default function LongTerm() {
   const addFacts = useCallback((f: Record<string, SnapFacts>) => setFacts(cur => ({ ...cur, ...f })), [])
   const setTab = useCallback((x: LtTab) => setParams(p => { p.set('tab', x); return p }), [setParams])
   const openStock = useCallback((s: string) => setParams(p => { p.set('tab', 'stock'); p.set('s', s); return p }), [setParams])
-  // The tab bar scrolls sideways on phones: keep the selected tab in view for deep links (?tab=rules) and tab changes.
-  const tabsRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    tabsRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
-  }, [tab])
+  const tabsId = useId()
 
   const ctx: LtCtx | null = data && fresh ? {
     today, demo: isDemo, data, fresh, inputs, criteria: active.criteria, criteriaVersion: active.version, criteriaSkipped: active.skipped,
@@ -116,24 +113,21 @@ export default function LongTerm() {
 
   return (
     <div className="stack lt-page">
-      <div className="lt-tabs" role="tablist" aria-label={t('Long-term plan sections')} ref={tabsRef}>
-        {LT_TABS.map(x => (
-          <button key={x} type="button" role="tab" aria-selected={tab === x} className={tab === x ? 'active' : ''} onClick={() => setTab(x)}>{t(TAB_TEXT[x])}</button>
-        ))}
-      </div>
+      <WorkspaceTabs id={tabsId} label={t('Long-term plan sections')} className="lt-tabs"
+        tabs={LT_TABS.map(id => ({ id, label: t(TAB_TEXT[id]) }))} selected={tab} onSelect={setTab} />
       {isDemo && <p className="lt-demo-note">{t('Fictional example data · not market prices')} · {t('Eight made-up companies show how the planner works. Nothing here is fetched or sent to AI.')}</p>}
       <FreshnessBar fresh={fresh} data={data} />
       {data?.error && <p className="risk-note danger" role="alert">{t('The long-term data could not be loaded: {msg}', { msg: data.error })}</p>}
-      {!ctx ? <Skeleton /> : (
-        <div role="tabpanel" aria-label={t(TAB_TEXT[tab])}>
+      <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}`} tabIndex={0}>
+        {!ctx ? <Skeleton /> : <>
           {tab === 'plan' && <PlanTab ctx={ctx} />}
           {tab === 'shortlist' && <ShortlistTab ctx={ctx} />}
           {tab === 'stock' && <StockTab ctx={ctx} symbol={symbol} />}
           {tab === 'top10' && <Top10Tab ctx={ctx} />}
           {tab === 'tracking' && <TrackingTab ctx={ctx} />}
           {tab === 'rules' && <RulesTab ctx={ctx} />}
-        </div>
-      )}
+        </>}
+      </div>
       <p className="subtle top10-note lt-footer">{t('Rule check from the lessons, not a recommendation')}</p>
     </div>
   )

@@ -1,3 +1,4 @@
+import ScrollableTable from '../living/ScrollableTable'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useT } from '../../lib/i18n'
@@ -198,7 +199,7 @@ function PlanTabBody({ ctx }: { ctx: LtCtx }) {
 
       <section className="card table-card">
         <div className="card-head"><div className="card-title">{t('Slots and holdings')}</div></div>
-        <div className="table-scroll">
+        <ScrollableTable label={t('Slots and holdings')}>
           <table className="lt-table">
             <thead><tr>
               <th>{t('Symbol')}</th><th className="num">{t('Model')}</th><th className="num">{t('Model amount')}</th><th className="num">{t('Held')}</th>
@@ -225,7 +226,7 @@ function PlanTabBody({ ctx }: { ctx: LtCtx }) {
               )
             })}</tbody>
           </table>
-        </div>
+        </ScrollableTable>
         <div className="reach">
           <p className="hint">{t('Holdings are valued at the latest close or quote when available, otherwise at entry cost. The base uses account equity from recorded capital and closed trades.')}</p>
         </div>

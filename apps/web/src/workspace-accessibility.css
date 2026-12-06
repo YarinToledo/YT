@@ -1,0 +1,90 @@
+/* Shared route surfaces and controls for the TTT workspaces. */
+.ttt-shell:not(.ttt-home-shell), .ttt-login {
+  --workspace-focus: #e6b8ff;
+  --workspace-border: #80639e;
+  --workspace-content: #eee4f7;
+  --workspace-secondary: #c9bbd9;
+  --workspace-row: #151021;
+  --workspace-row-alternate: #1c142a;
+}
+.ttt-shell:not(.ttt-home-shell) :is(a, button, input, textarea, select, summary, [tabindex]):focus-visible,
+.ttt-login :is(a, button, input):focus-visible {
+  outline: 2px solid var(--workspace-focus);
+  outline-offset: 3px;
+}
+.ttt-shell:not(.ttt-home-shell) .sidebar { gap: 20px; padding-block-start: 18px; }
+.workspace-brand-link { display: block; border-radius: 12px; text-decoration: none; }
+.ttt-shell:not(.ttt-home-shell) .sidebar .nav a { min-height: 44px; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .topbar {
+  align-items: center;
+  margin-block-end: clamp(18px, 2vw, 28px);
+  border-inline-start: 3px solid #bc82ff;
+  box-shadow: inset 0 1px 0 #ebc4ff20, 0 9px 24px #07050d80;
+}
+.ttt-shell:not(.ttt-home-shell) .page-title { line-height: 1.2; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.empty,.analysis-empty,.wl-empty) {
+  padding: clamp(16px, 2.5vw, 30px);
+  color: var(--workspace-content);
+  border: 1px dashed #775793;
+  border-radius: 12px;
+  background: #130e20;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.card-head, .toolbar, .research-top) {
+  gap: 12px;
+  min-width: 0;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.toolbar,.research-top) { flex-wrap: wrap; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.subtle,.hint) { color: var(--workspace-secondary); }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.field input,.field select,.field textarea,.search),
+.ttt-login .field input { min-height: 44px; border-color: var(--workspace-border); }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.search,.field input,.field select,.field textarea) {
+  max-width: 100%;
+  background-color: #100b1b;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.tabs,.lt-tabs) button { min-height: 44px; padding-inline: 11px; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.tabs,.lt-tabs) :is([aria-selected="true"],[aria-pressed="true"]) {
+  box-shadow: inset 0 -2px 0 #d9a7fe;
+}
+.ttt-shell:not(.ttt-home-shell) .workspace-tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #936cb8 #1c142a;
+}
+.workspace-tabs button { flex: none; white-space: nowrap; }
+.workspace-tabs button:focus-visible { outline-offset: -2px !important; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .workspace-table {
+  max-width: 100%;
+  border: 1px solid #543b70;
+  border-radius: 12px;
+  scrollbar-color: #936cb8 var(--workspace-row);
+  scrollbar-width: thin;
+}
+.ttt-shell:not(.ttt-home-shell) .workspace-table th { background: #291a3d; color: var(--workspace-content); }
+.ttt-shell:not(.ttt-home-shell) .workspace-table tbody tr { background: var(--workspace-row); }
+.ttt-shell:not(.ttt-home-shell) .workspace-table tbody tr:nth-child(even) { background: var(--workspace-row-alternate); }
+.ttt-shell:not(.ttt-home-shell) .workspace-table tbody tr:focus-within { background: #35234b; }
+.workspace-table-hint { margin: 8px 0 4px; font-size: .8rem; color: #dcc8f0; }
+.ttt-shell:not(.ttt-home-shell) .more-link { min-height: 56px; padding: 14px 16px; }
+.ttt-login .login .btn { min-height: 44px; }
+@media (max-width: 760px) {
+  .ttt-shell:not(.ttt-home-shell) .ttt-workspace .topbar { padding: 12px; }
+  .ttt-shell:not(.ttt-home-shell) .ttt-workspace .topbar .top-actions { gap: 7px; }
+  .ttt-shell:not(.ttt-home-shell) .ttt-workspace .topbar .lang-toggle { min-height: 44px; min-width: 44px; }
+  .ttt-shell:not(.ttt-home-shell) .ttt-workspace .toolbar > .btn-row { max-width: 100%; }
+  .ttt-shell:not(.ttt-home-shell) .workspace-table .row-actions button { min-height: 44px; }
+}
+.ttt-shell:not(.ttt-home-shell) .more-page { max-width: 1120px; gap: 18px; }
+.ttt-shell:not(.ttt-home-shell) .more-group {
+  min-width: 0;
+  padding: clamp(12px, 1.6vw, 20px);
+  border: 1px solid #60417f;
+  border-radius: var(--ttt-glass-radius);
+  background: var(--ttt-glass-bg);
+}
+.ttt-shell:not(.ttt-home-shell) .more-group-title { color: var(--workspace-content); font-size: 1rem; margin-block-end: 12px; }
+.ttt-shell:not(.ttt-home-shell) .more-copy small { color: var(--workspace-secondary); }
+@media (min-width: 1120px) {
+  .ttt-shell:not(.ttt-home-shell) .more-page { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}

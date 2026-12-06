@@ -73,9 +73,9 @@ export default function Scanner({ section = false, onBusy }: { section?: boolean
             <div className="card-title">{t('Data source')}</div>
             {!section && <div className="subtle">{source === 'ibkr' ? t('After-close scan from the service on the computer') : t('End-of-day data from FMP, fetched on demand')}</div>}
           </div>
-          <div className="tabs" role="tablist" aria-label={t('Data source')}>
-            <button role="tab" aria-selected={source === 'ibkr'} className={source === 'ibkr' ? 'active' : ''} onClick={() => setSource('ibkr')}>IBKR (TWS)</button>
-            <button role="tab" aria-selected={source === 'fmp'} className={source === 'fmp' ? 'active' : ''} onClick={() => setSource('fmp')}>FMP</button>
+          <div className="tabs" role="group" aria-label={t('Data source')}>
+            <button type="button" aria-pressed={source === 'ibkr'} className={source === 'ibkr' ? 'active' : ''} onClick={() => setSource('ibkr')}>IBKR (TWS)</button>
+            <button type="button" aria-pressed={source === 'fmp'} className={source === 'fmp' ? 'active' : ''} onClick={() => setSource('fmp')}>FMP</button>
           </div>
         </div>
         <details className="res-rules">

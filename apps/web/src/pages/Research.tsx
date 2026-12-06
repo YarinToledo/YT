@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import WorkspaceTabs from '../components/living/WorkspaceTabs'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { num2 } from '../lib/format'
 import { useLang, useT } from '../lib/i18n'
@@ -61,6 +62,7 @@ export default function Research() {
     return () => window.clearTimeout(id)
   }, [draft, rules, loaded])
 
+  const tabsId = useId()
   const openTab = (id: Tab) => setParams(id === 'research' ? {} : { tab: id })
   // One source for the trading limits: risk per trade, reward:risk, open trades and the loss limits always come from
   // the account's Risk Management settings; the research policy keeps only its own fields (goal, horizon, max exposure).
@@ -75,13 +77,11 @@ export default function Research() {
   return (
     <div className="stack">
       <div className="research-top">
-        <div className="tabs" role="tablist">
-          {TABS.map(x => (
-            <button key={x.id} role="tab" aria-selected={tab === x.id} className={tab === x.id ? 'active' : ''} onClick={() => openTab(x.id)}>
-              {t(x.label)}{x.id === 'decisions' && decisions.length > 0 ? ` · ${decisions.length}` : ''}
-            </button>
-          ))}
-        </div>
+        <WorkspaceTabs id={tabsId} label={t('Research')} selected={tab} onSelect={openTab}
+          tabs={TABS.map(({ id, label }) => ({
+            id,
+            label: t(label) + (id === 'decisions' && decisions.length > 0 ? ` · ${decisions.length}` : ''),
+          }))} />
         <span className="subtle">
           {t('Policy')}: <b>{policy.status === 'active' ? t('active · version {v}', { v: policy.version }) : t('draft')}</b>
           {saveState === 'saving' && ` · ${t('Saving…')}`}
@@ -90,13 +90,15 @@ export default function Research() {
         </span>
       </div>
 
-      {tab === 'research' && (
-        <ResearchTab draft={draft} setDraft={setDraft} policy={effective} initialQuery={sParam}
-          onSaved={d => { setDecisions(list => [d, ...list]); notify(t('Decision saved to the log')); openTab('decisions') }} />
-      )}
-      {tab === 'decisions' && <DecisionsTab decisions={decisions} setDecisions={setDecisions} onNew={() => openTab('research')} />}
-      {tab === 'principles' && <PrinciplesTab rules={rules} setRules={setRules} />}
-      {tab === 'policy' && <PolicyTab policy={effective} onSaved={p => { setPolicy(p); notify(p.status === 'active' ? t('New policy version activated') : t('Policy draft saved')) }} />}
+      <div className="stack" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}`} tabIndex={0}>
+        {tab === 'research' && (
+          <ResearchTab draft={draft} setDraft={setDraft} policy={effective} initialQuery={sParam}
+            onSaved={d => { setDecisions(list => [d, ...list]); notify(t('Decision saved to the log')); openTab('decisions') }} />
+        )}
+        {tab === 'decisions' && <DecisionsTab decisions={decisions} setDecisions={setDecisions} onNew={() => openTab('research')} />}
+        {tab === 'principles' && <PrinciplesTab rules={rules} setRules={setRules} />}
+        {tab === 'policy' && <PolicyTab policy={effective} onSaved={p => { setPolicy(p); notify(p.status === 'active' ? t('New policy version activated') : t('Policy draft saved')) }} />}
+      </div>
 
       <BackupCard state={{ draft, rules, policy: effective, decisions }} onImported={(d, list) => { setDraft(d.draft); setRules(d.rules); setDecisions(list) }} />
     </div>

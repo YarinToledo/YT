@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { useStore } from '../lib/store'
 import { LangToggle, useT } from '../lib/i18n'
@@ -64,14 +64,21 @@ export default function Layout({ email }: { email: string | null }) {
     'aria-current': section === path ? ('page' as const) : undefined,
   })
 
-  // A new page opens at its top. Hash links (/settings#data) scroll themselves; ?tab= changes keep the position.
-  useEffect(() => { if (!hash) window.scrollTo(0, 0) }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
+  const previousPath = useRef(pathname)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    const changed = previousPath.current !== pathname
+    previousPath.current = pathname
+    if (hash || !changed) return
+    window.scrollTo(0, 0)
+    heading.current?.focus({ preventScroll: true })
+  }, [pathname, hash])
 
   return (
     <div className={`app ttt-shell${isHome ? ' ttt-home-shell' : ''}`}>
       <a className="skip-link" href="#workspace">{t('Skip to content')}</a>
       {!isHome && <aside className="sidebar">
-        <Brand />
+        <Link className="workspace-brand-link" to="/" aria-label={t('Home')}><Brand /></Link>
         <nav className="nav primary-nav" aria-label={t('Main navigation')}>
           {PRIMARY_PAGES.map(p => (
             <Link key={p.path} to={p.path} {...navProps(p.path)}>
@@ -85,7 +92,7 @@ export default function Layout({ email }: { email: string | null }) {
       </aside>}
       <main id="workspace" className="ttt-workspace" tabIndex={-1}>
         {isHome ? <HomeMasthead email={email} atPortfolio={hash === '#portfolio-detail' || hash === '#holdings'} /> : <header className="topbar">
-          <WorkspaceHeading title={t(page.title)} icon={page.ico} />
+          <WorkspaceHeading title={t(page.title)} icon={page.ico} headingRef={heading} />
           <div className="top-actions">
             {/* System status slot: the shared status component (service / TWS / market data) renders here. */}
             <SystemStatus compact />
