@@ -3,7 +3,7 @@ import { LangToggle, useLang } from '../../lib/i18n'
 import Icon from '../Icon'
 import SystemStatus from '../SystemStatus'
 import DashboardIcon from './DashboardIcon'
-import { HOME_ROOMS } from './LivingHome'
+import { HOME_ROOMS } from './homeRooms'
 
 /** The prototype's horizontal home navigation; other screens keep their established shell. */
 export default function HomeMasthead({ email, atPortfolio }: { email: string | null; atPortfolio: boolean }) {
@@ -18,7 +18,7 @@ export default function HomeMasthead({ email, atPortfolio }: { email: string | n
         <nav dir={lang === 'he' ? 'rtl' : 'ltr'} className="ttt-home-mainnav" aria-label={t('Main navigation')}>
           {[['/', 'Home', '', 'home'] as const, ...HOME_ROOMS].map(([to, label, , icon]) => {
             const active = atPortfolio ? to === '/#portfolio-detail' : to === '/'
-            return <Link to={to} key={to} aria-current={active ? 'page' : undefined}><DashboardIcon name={icon} size={17} />{t(label)}</Link>
+            return <Link to={to} key={to} aria-current={active ? (atPortfolio ? 'location' : 'page') : undefined}><DashboardIcon name={icon} size={17} />{t(label)}</Link>
           })}
         </nav>
         <div className="ttt-home-tools">

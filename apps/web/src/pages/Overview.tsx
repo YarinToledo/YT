@@ -156,8 +156,12 @@ function OverviewLoaded() {
   return (
     <div className="overview">
       <StaleDataNote />
-      {!handoffOpen && <LivingHome view={vm} onPortfolio={() => requestAnimationFrame(() => document.getElementById('portfolio-detail')?.scrollIntoView({ block: 'start' }))} />}
-      <div id="portfolio-detail" className="ttt-home-portfolio-detail">
+      {!handoffOpen && <LivingHome view={vm} onPortfolio={() => requestAnimationFrame(() => {
+        const detail = document.getElementById('portfolio-detail')
+        detail?.focus({ preventScroll: true })
+        detail?.scrollIntoView({ block: 'start' })
+      })} />}
+      <div id="portfolio-detail" tabIndex={-1} className="ttt-home-portfolio-detail">
         <PortfolioHeader
           view={vm}
           onRefresh={() => { void q.refresh() }}

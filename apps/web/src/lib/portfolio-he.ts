@@ -128,6 +128,8 @@ export const PORTFOLIO_HE: Record<string, string> = {
   'Available cash assumes {n} closed trades without an exit price closed at break-even. Add their exit prices for the real figure.': 'המזומן הפנוי מניח ש-{n} עסקאות סגורות ללא מחיר יציאה נסגרו באיזון. להוספת מחירי היציאה יתקבל הסכום האמיתי.',
 
   // performance chart (review §4.1): cumulative realized P&L; deposits and withdrawals are not shown as gains
+  'Explore daily values': 'עיון בערכים יומיים',
+  'Chart date': 'תאריך בגרף',
   'Cumulative realized P&L': 'רווח והפסד ממומש מצטבר',
   'Closed trades by close date · {n}-day change {v}': 'עסקאות סגורות לפי תאריך הסגירה · שינוי ב-{n} ימים {v}',
   'Net deposited capital {d} · equity {e}': 'הון שהופקד נטו {d} · הון בחשבון {e}',

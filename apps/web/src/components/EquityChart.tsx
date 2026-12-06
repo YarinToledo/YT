@@ -17,6 +17,8 @@ export const EQUITY_CHART_KEYS = Object.freeze({
   base: 'no profit',
   aria: 'Cumulative realized P&L over the last {n} days, from {a} to {b}',
   days: '{n}D',
+  explore: 'Explore daily values',
+  date: 'Chart date',
 })
 
 /** Performance chart: cumulative realized market P&L (closed trades, by close date). Deposits and withdrawals are cash
@@ -31,6 +33,7 @@ export default function EquityChart({ days: initialDays = 30, adjustable = false
   const pts = useMemo(() => equityCurve(settings, trades, days, new Date(), cashFlows), [settings, trades, days, cashFlows])
   const missing = useMemo(() => missingExitTrades(trades).length, [trades])
   const [hover, setHover] = useState<number | null>(null)
+  const [selected, setSelected] = useState<number | null>(null)
   const ref = useRef<HTMLDivElement>(null)
 
   const vals = pts.map(p => p.pnl)
@@ -47,6 +50,9 @@ export default function EquityChart({ days: initialDays = 30, adjustable = false
   const labelIdx = [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(f * (pts.length - 1)))
   const first = vals[0], last = vals[vals.length - 1]
   const lastPt = pts[pts.length - 1]
+  const selectedIndex = Math.min(selected ?? pts.length - 1, pts.length - 1)
+  const selectedPoint = pts[selectedIndex]
+  const selectedValue = `${shortDate(selectedPoint.date)} · ${signedMoney(selectedPoint.pnl)}`
   // Days on which the net deposited capital changed (a deposit or a withdrawal is dated that day).
   const flowOn = (i: number) => (i > 0 ? pts[i].netDeposited - pts[i - 1].netDeposited : 0)
   const flowDays = pts.map((_, i) => i).filter(i => Math.abs(flowOn(i)) > 1e-9)
@@ -68,6 +74,7 @@ export default function EquityChart({ days: initialDays = 30, adjustable = false
         {adjustable ? <div className="portfolio-ranges">
           {[7, 30, 90, 365].map(n => <button key={n} type="button" aria-pressed={days === n} onClick={() => {
             setHover(null)
+            setSelected(null)
             setRange(n)
           }}>{t(EQUITY_CHART_KEYS.days, { n })}</button>)}
         </div> : !compact && <span className="subtle">{t(EQUITY_CHART_KEYS.days, { n: days })}</span>}
@@ -98,6 +105,16 @@ export default function EquityChart({ days: initialDays = 30, adjustable = false
         )}
       </div>
       <div className="chart-labels">{labelIdx.map(i => <span key={i}>{shortDate(pts[i].date).toUpperCase()}</span>)}</div>
+      <details className="equity-explore">
+        <summary>{t(EQUITY_CHART_KEYS.explore)}</summary>
+        <label>
+          {t(EQUITY_CHART_KEYS.date)}
+          <input type="range" dir="ltr" min={0} max={pts.length - 1} value={selectedIndex}
+            aria-valuetext={selectedValue} onChange={event => setSelected(event.currentTarget.valueAsNumber)} />
+        </label>
+        <output><bdi>{selectedValue}</bdi>{Math.abs(flowOn(selectedIndex)) > 1e-9 &&
+          <> · {t(EQUITY_CHART_KEYS.flowDay, { v: signedMoney(flowOn(selectedIndex)) })}</>}</output>
+      </details>
       {(!compact || missing > 0) && <p className="hint">{!compact && t(EQUITY_CHART_KEYS.flowsNote)}{missing > 0 && <>{!compact && ' · '}<span className="warn">{t(EQUITY_CHART_KEYS.missing, { n: missing })}</span></>}</p>}
     </article>
   )

@@ -9,19 +9,11 @@ import { ibkrLabelText } from '../../lib/ibkrPrices'
 import { useWatchQuotes } from '../../pages/MarketWatch'
 import EquityChart from '../EquityChart'
 import DashboardIcon from './DashboardIcon'
+import { HOME_ROOMS } from './homeRooms'
 import GlassSurface from './GlassSurface'
 import TradingWordmark from './TradingWordmark'
 
 const Globe = lazy(() => import('../portfolio/LivingGlobe'))
-
-export const HOME_ROOMS = [
-  ['/#portfolio-detail', 'Portfolio', 'Performance, allocation and management', 'wallet'],
-  ['/analyze', 'Stock Analysis', 'Company data and valuation', 'chart'],
-  ['/research', 'AI research', 'Research and model review', 'ai'],
-  ['/scanner', 'Opportunity scanner', 'Screen and monitor stocks', 'target'],
-  ['/analyze?lens=news', 'Events and reports', 'Financial reports and events', 'calendar'],
-  ['/research?tab=principles', 'Learning', 'Knowledge and research tools', 'learn'],
-] as const
 
 const WORKSPACE_LINKS = [
   ['/plan', "Today's trading plan"], ['/long-term', 'Long-term plan'], ['/journal', 'Trade Journal'],
@@ -78,7 +70,7 @@ export default function LivingHome({ view, onPortfolio }: { view: PortfolioView;
           <div className="ttt-home-value">{view.value.value == null ? t('Not available') : <bdi>{money(view.value.value)}</bdi>}</div>
           {missing ? <p className="ttt-home-source">{t(REASON_KEYS[missing.code], { symbols: missing.symbols?.join(', ') ?? '' })}</p>
             : <p className="ttt-home-source">{t('See price sources below')}{quoteAge != null && <> · {t('Retrieved')} <bdi>{clockLabel(quoteAge, view.quotes.now)}</bdi></>}</p>}
-          <EquityChart compact days={90} />
+          <EquityChart compact adjustable days={90} />
           <Link className="ttt-home-panel-link" to="/#portfolio-detail" onClick={onPortfolio}>{t('Open my portfolio')}</Link>
         </GlassSurface>
       </div>
