@@ -3,7 +3,6 @@ import { phaseAt } from '../lib/marketClock'
 import { planDayAt } from '../lib/planEngine'
 import { planState, type PlanBanner, type PlanView } from '../lib/sessionData'
 import { bothTimes, dayLabel, Tx, useLocalVars, type Vars } from './PlanRow'
-import SystemStatus from './SystemStatus'
 
 /** Banners about the calendar (holiday, half day, unknown year). The SessionBar shows them; the page shows the rest. */
 export const CALENDAR_BANNERS: readonly PlanBanner['id'][] = ['holiday', 'halfDay', 'calendar']
@@ -18,10 +17,10 @@ function countdown(min: number): { key: string; vars: Vars } {
   return { key: '{m}m', vars: { m } }
 }
 
-/** Sticky session bar (spec §5): phase and countdown in Israel and NY time, the holiday / half-day banner, the IBKR
- * system status (service, TWS, market data: SystemStatus, compact), the data delay chip ("IBKR data 15 min delayed · as of 10:05 NY / 17:05 Israel") whenever statuses come
+/** Session bar (spec §5; sticky from tablet width up): phase and countdown in Israel and NY time, the holiday / half-day
+ * banner, the data delay chip ("IBKR data 15 min delayed · as of 10:05 NY / 17:05 Israel") whenever statuses come
  * from bars, and Refresh. Computed locally from the clock, so it shows while the plan loads. In demo mode `now` is the
- * demo's fictional clock. */
+ * demo's fictional clock. The IBKR system status is not repeated here: the top bar shows it on every page. */
 export default function SessionBar({ view, now, demo, busy, onRefresh }: { view: PlanView | null; now: number; demo: boolean; busy: boolean; onRefresh(): void }) {
   const { lang, t } = useLang()
   const lv = useLocalVars()
@@ -64,7 +63,6 @@ export default function SessionBar({ view, now, demo, busy, onRefresh }: { view:
         </div>
         <button type="button" className="btn secondary plan-btn plan-refresh" onClick={onRefresh} disabled={busy}>{busy ? t('Refreshing…') : t('Refresh')}</button>
       </div>
-      <SystemStatus compact />
       {delay && <div className="top10-chips plan-sb-chips">
         <span className={`top10-chip ${delay.cls}`}><Tx k={delay.key} v={delay.vars} /></span>
       </div>}

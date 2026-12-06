@@ -168,7 +168,7 @@ function TodayPlanPage() {
             <p className="hint plan-section-hint"><Tx k={SECTION_HINT[s.id]} v={{ n: ACT_NOW_MIN }} /></p>
             {open && <div className="plan-rows" id={bodyId}>
               {s.items.map(({ row, plan }) => (
-                <PlanRow key={plan.key} row={row} plan={plan} day={view.day} demo={view.source === 'demo'} name={nameOf(row.symbol)}
+                <PlanRow key={plan.key} row={row} plan={plan} day={view.day} demo={view.source === 'demo'} name={nameOf(row.symbol)} sharedAsOf={view.asOf}
                   budget={budget} equity={usage.equity} fractional={settings.fractional_shares} planSettings={planSettings} loadBars={loadBars} />
               ))}
             </div>}

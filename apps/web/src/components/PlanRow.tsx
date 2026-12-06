@@ -251,6 +251,8 @@ export interface PlanRowProps {
   day: string
   demo: boolean
   name: string | null
+  /** The data time the session bar already shows ("Data as of …"). A row with the same time does not repeat it. */
+  sharedAsOf?: string | null
   budget: RiskBudget
   equity: number
   fractional: boolean
@@ -261,7 +263,7 @@ export interface PlanRowProps {
 
 type ChartState = { kind: '5m' | 'daily'; bars: Bar[] } | 'loading' | 'none' | null
 
-export default function PlanRow({ row, plan: p, day, demo, name, budget, equity, fractional, planSettings, loadBars }: PlanRowProps) {
+export default function PlanRow({ row, plan: p, day, demo, name, sharedAsOf = null, budget, equity, fractional, planSettings, loadBars }: PlanRowProps) {
   const t = useT()
   const lv = useLocalVars()
   const [open, setOpen] = useState(false)
@@ -270,7 +272,7 @@ export default function PlanRow({ row, plan: p, day, demo, name, budget, equity,
   const long = p.side === 'long'
   const levels = hasLevels(p)
   const size = sizePlan(p, budget.riskUsd, { equity, fractional, commissionUsd: planSettings.commissionUsd })
-  const asOf = row.as_of ? bothTimes(row.day, row.as_of) : null
+  const asOf = row.as_of && row.as_of !== sharedAsOf ? bothTimes(row.day, row.as_of) : null
   const blockedNote = p.notes.find(n => n.key.startsWith('Daily limit:'))
   const bodyId = `plan-body-${p.key.replace(/[^A-Za-z0-9_-]/g, '-')}`
 

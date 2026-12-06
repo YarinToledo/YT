@@ -585,7 +585,9 @@ main{padding:36px 40px 64px}.topbar{margin-bottom:32px}.eyebrow{font-size:12px;l
 .plan-settings-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 
 @media(max-width:600px){
-  .plan-sessionbar{padding:8px 10px;border-radius:12px}
+  /* on a phone a pinned bar would cover a quarter of the screen, so it scrolls with the page */
+  .plan-sessionbar{position:static;padding:8px 10px;border-radius:12px;box-shadow:none}
+  .plan-sb-phase .subtle{font-size:12px}
   .plan-phase{font-size:14px}
   /* the risk strip stays one short row of three on phones, so the first plan shows on the first screen; the detail
      lines show only when the daily limit is reached */
@@ -597,6 +599,15 @@ main{padding:36px 40px 64px}.topbar{margin-bottom:32px}.eyebrow{font-size:12px;l
   .plan-strip-item.warn small{display:block}
   .plan-section{padding:12px}
   .plan-row{padding:10px}
+  /* plan header in two short lines: ticker with strategy and state, then the checks; the chevron sits in the corner */
+  .plan-row-head{position:relative;gap:6px 8px;padding-inline-end:22px}
+  .plan-row-id,.plan-row-tags{display:contents}
+  .plan-row-id .company{order:3;max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .plan-row-tags .top10-chip{order:4}
+  .plan-row-tags .top10-chip{font-size:11px;padding:2px 8px;flex-basis:auto}
+  .plan-row .plan-chev{position:absolute;inset-inline-end:0;top:12px;margin:0}
+  .plan-tiles{margin:6px 0 4px}
+  .plan-tiles span{font-size:11px;line-height:1.3}
   .plan-tiles{gap:6px}
   .plan-tiles>div{padding:7px 8px}
   .plan-tiles b{font-size:15px}
