@@ -90,7 +90,8 @@ export interface HoldingsViewOptions {
   now?: number
 }
 
-/** A recorded stop of 0 or less means "no stop recorded" (long-term lots are saved with stop 0). */
+/** The stop, or null when none is recorded. Long-term lots without a stop are saved with stop_loss null; a value of 0 or
+ * less (rows from before the null convention, 196fc99) is read the same way. */
 export const recordedStop = (t: Pick<Trade, 'stop_loss'>): number | null =>
   t.stop_loss != null && Number.isFinite(t.stop_loss) && t.stop_loss > 0 ? t.stop_loss : null
 export const recordedTarget = (t: Pick<Trade, 'take_profit'>): number | null =>

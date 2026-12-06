@@ -30,5 +30,9 @@ describe('sharesFor', () => {
     expect(sharesFor(1000, 672.5, true)).toBeCloseTo(1.486988, 6)
     expect(sharesFor(500, 672.5, false)).toBe(0)
     expect(sharesFor(0, 10, true)).toBe(0)
+    // Floating point: 3.3 / 1.1 is 2.9999999999999996, still 3 shares.
+    expect(sharesFor(3.3, 1.1, false)).toBe(3)
+    expect(sharesFor(3.3, 1.1, true)).toBe(3)
+    expect(sharesFor(0.3, 0.1, false)).toBe(3)
   })
 })

@@ -4,7 +4,7 @@ import { canShowAccountData } from '../lib/loadState'
 import { AccountDataUnavailable } from './PortfolioSummary'
 import { useLang, useT } from '../lib/i18n'
 import { money, signedMoney, tone } from '../lib/format'
-import { parseNum } from '../lib/validate'
+import { parseNum, roundToScale } from '../lib/validate'
 import { availableCash, checkWithdrawal } from '../lib/portfolio'
 import { missingExitTrades } from '../lib/calc'
 
@@ -43,7 +43,9 @@ function CashFlows() {
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    const v = parseNum(amount)
+    // Rounded to cents first, as cash_flows.amount (numeric(14,2), amount <> 0) stores it: 0.004 would become 0.
+    const raw = parseNum(amount)
+    const v = raw == null ? null : roundToScale(raw, 2)
     if (v == null || !(v > 0) || v > 1e9) { setError(t('Enter a positive amount.')); return }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today()) { setError(t('Choose a date that is not in the future.')); return }
     if (kind === 'out') {
@@ -52,7 +54,7 @@ function CashFlows() {
     }
     setError(null); setBusy(true)
     try {
-      await addCashFlow({ flow_date: date, amount: Math.round((kind === 'in' ? v : -v) * 100) / 100, note: note.trim().slice(0, 200) || null })
+      await addCashFlow({ flow_date: date, amount: kind === 'in' ? v : -v, note: note.trim().slice(0, 200) || null })
       setAmount(''); setNote('')
     } catch { /* the store shows the error */ } finally { setBusy(false) }
   }

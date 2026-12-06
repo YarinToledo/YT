@@ -261,6 +261,9 @@ export interface RiskUsage {
   openCount: number
   dailyLocked: boolean
   weeklyLocked: boolean
+  /** Equity, or the equity a loss limit is measured from, is zero or negative: no short-term capital to risk, so
+   * opening positions is blocked (fail closed; the loss limits would otherwise be ≤ 0 and never trigger). */
+  noCapital: boolean
   positionsFull: boolean
 }
 
@@ -300,6 +303,7 @@ export function riskUsage(settings: AccountSettings, trades: Trade[], now = new 
     openCount: trading.length,
     dailyLocked: dailyLoss >= dailyLimit && dailyLimit > 0,
     weeklyLocked: weeklyLoss >= weeklyLimit && weeklyLimit > 0,
+    noCapital: !(tradingCapital > 0) || !(dailyLimit > 0) || !(weeklyLimit > 0),
     positionsFull: trading.length >= settings.max_open_positions,
   }
 }

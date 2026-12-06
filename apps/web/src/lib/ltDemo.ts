@@ -145,7 +145,7 @@ export function demoTrades(today: string): Trade[] {
     const open = at(openBack), close = closeBack == null ? null : at(closeBack)
     return {
       id: `lt-demo-${s.toLowerCase()}`, symbol: s, company: name, investment_horizon: 'LONG_TERM', direction: 'LONG',
-      status: close ? 'CLOSED' : 'OPEN', entry_price: closes[s][open], stop_loss: 0, take_profit: null, quantity: qty,
+      status: close ? 'CLOSED' : 'OPEN', entry_price: closes[s][open], stop_loss: null, take_profit: null, quantity: qty,
       exit_price: close ? closes[s][close] : null, fees: 0, opened_at: ts(open), closed_at: close ? ts(close) : null,
       setup: null, notes: null, created_at: ts(open),
     }

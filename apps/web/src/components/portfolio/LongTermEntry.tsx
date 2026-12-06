@@ -11,7 +11,8 @@ type SizeBy = 'shares' | 'amount'
 export function sharesFor(amount: number, price: number, fractional: boolean): number {
   if (!(amount > 0) || !(price > 0)) return 0
   const n = amount / price
-  return fractional ? Math.floor(n * 1e6) / 1e6 : Math.floor(n)
+  // A small epsilon: 3.3 / 1.1 is 2.9999999999999996 in floating point, which must still buy 3 shares.
+  return fractional ? Math.floor(n * 1e6 + 1e-6) / 1e6 : Math.floor(n + 1e-9)
 }
 
 /**

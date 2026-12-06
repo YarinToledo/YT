@@ -8,6 +8,7 @@ import { useTradeDialog } from './TradeDialog'
 import { useT } from '../lib/i18n'
 
 export function openBlockReason(u: ReturnType<typeof useStore>['usage']): string | null {
+  if (u.noCapital) return 'No short-term capital: the account equity is zero or negative'
   if (u.weeklyLocked) return 'Weekly loss limit reached'
   if (u.dailyLocked) return 'Daily loss limit reached'
   if (u.positionsFull) return 'Maximum open positions reached'

@@ -115,6 +115,15 @@ describe('riskUsage', () => {
     expect(riskUsage({ ...acct, starting_capital: 3830 }, [small], now).dailyLocked).toBe(false)
     expect(riskUsage(acct, [big], now).dailyLocked).toBe(true)
   })
+  it('blocks opening when equity is zero or negative instead of failing open (the limits would be ≤ 0)', () => {
+    // An old loss of $1,020 on $1,000: equity -$20, so every limit is negative and no loss could ever reach it.
+    const wipe = t({ exit_price: 49, quantity: 20, closed_at: new Date(2026, 10, 2, 10).toISOString() })
+    const u = riskUsage(DEFAULT_SETTINGS, [wipe], now)
+    expect(u.equity).toBeCloseTo(-20)
+    expect(u.dailyLocked).toBe(false)
+    expect(u.noCapital).toBe(true)
+    expect(riskUsage(DEFAULT_SETTINGS, [], now).noCapital).toBe(false)
+  })
   it('locks after daily loss limit', () => {
     const loss = t({ exit_price: 96, quantity: 8, closed_at: new Date(2026, 10, 12, 10).toISOString() }) // -32
     const u = riskUsage(DEFAULT_SETTINGS, [loss], now)

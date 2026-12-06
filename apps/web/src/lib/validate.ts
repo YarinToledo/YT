@@ -2,8 +2,39 @@ import type { TradeInput } from './types'
 
 const NO_STOP_KEY = 'Enter a stop loss. Only a long-term holding can be recorded without one.'
 
-/** Mirrors the CHECK constraints in the database so errors show up before saving. */
-export function validateTrade(t: TradeInput): string | null {
+/** Rounds half away from zero to `scale` decimals, the way PostgreSQL stores a numeric(p, scale) value. The exponent
+ * string avoids the float error of x * 10^scale (1.005 → 1.01, not 1.00). */
+export function roundToScale(x: number, scale: number): number {
+  if (!Number.isFinite(x)) return x
+  const a = Math.abs(x)
+  // Values already in exponent notation (very large or tiny) fall back to plain arithmetic.
+  const v = /e/i.test(String(a)) ? Math.round(a * 10 ** scale) / 10 ** scale : Number(`${Math.round(Number(`${a}e${scale}`))}e-${scale}`)
+  return x < 0 ? -v : v
+}
+
+const scaled = (x: number | null | undefined, scale: number) => (x == null ? x : roundToScale(x, scale))
+
+/** The trade as the database stores it: prices numeric(16,4), quantity numeric(18,6), fees numeric(12,2). The CHECK
+ * constraints run on these rounded values, so validation must too (a LONG stop of 99.99999 under entry 100 is stored
+ * as 100.0000 and fails stop_side). */
+export function toDbScale<T extends TradeInput>(t: T): T {
+  return {
+    ...t,
+    entry_price: roundToScale(t.entry_price, 4),
+    stop_loss: scaled(t.stop_loss, 4) as number | null,
+    take_profit: scaled(t.take_profit, 4) as number | null,
+    exit_price: scaled(t.exit_price, 4) as number | null,
+    best_price: scaled(t.best_price, 4),
+    eod_price: scaled(t.eod_price, 4),
+    quantity: roundToScale(t.quantity, 6),
+    fees: roundToScale(t.fees, 2),
+  }
+}
+
+/** Mirrors the CHECK constraints in the database so errors show up before saving. Runs on the values rounded to the
+ * columns' scale, as the database checks them. */
+export function validateTrade(raw: TradeInput): string | null {
+  const t = toDbScale(raw)
   if (!/^[A-Z0-9.\-]{1,12}$/.test(t.symbol)) return 'Symbol must be 1–12 letters, digits, dots or dashes.'
   if (!(t.entry_price > 0)) return 'Entry price must be positive.'
   if (t.stop_loss == null) {
@@ -11,6 +42,8 @@ export function validateTrade(t: TradeInput): string | null {
     if (!(t.investment_horizon === 'LONG_TERM' && t.direction === 'LONG')) return NO_STOP_KEY
   } else if (!(t.stop_loss > 0)) return 'Stop loss must be positive.'
   if (!(t.quantity > 0)) return 'Quantity must be positive.'
+  // A fee that is not a number (NaN) would pass `fees < 0`.
+  if (!Number.isFinite(t.fees)) return 'Enter the fees as a number.'
   if (t.fees < 0) return 'Fees cannot be negative.'
   if (t.stop_loss != null && t.direction === 'LONG' && t.stop_loss >= t.entry_price) return 'For a LONG, the stop must be below entry.'
   if (t.stop_loss != null && t.direction === 'SHORT' && t.stop_loss <= t.entry_price) return 'For a SHORT, the stop must be above entry.'

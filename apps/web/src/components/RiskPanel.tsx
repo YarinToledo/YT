@@ -24,7 +24,7 @@ export default function RiskPanel() {
   const rrs = active.map(plannedRR).filter((r): r is number => r != null)
   const avgRR = rrs.length ? rrs.reduce((a, b) => a + b, 0) / rrs.length : null
 
-  const locked = u.dailyLocked || u.weeklyLocked
+  const locked = u.noCapital || u.dailyLocked || u.weeklyLocked
   // Closed trades without an exit price are left out of the daily and weekly loss (their result is unknown): never let
   // those rows read as a confident $0 without saying so. The lock rule itself is unchanged.
   const now = new Date()
@@ -57,7 +57,9 @@ export default function RiskPanel() {
       <MissingExitNote trades={missingExitTrades(trades)} assumes="equity" />
       {locked ? (
         <div className="risk-note danger">
-          {u.weeklyLocked
+          {u.noCapital
+            ? t('No short-term capital: the account equity is zero or negative. Opening new positions is blocked until equity is positive again.')
+            : u.weeklyLocked
             ? t('Weekly loss limit reached. Opening new positions is blocked until the week resets.')
             : t('Daily loss limit reached. Opening new positions is blocked until the day resets.')}
         </div>

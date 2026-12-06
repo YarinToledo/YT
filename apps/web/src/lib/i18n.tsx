@@ -231,6 +231,8 @@ const HE: Record<string, string> = {
   'Weekly loss limit reached': 'הגעת למגבלת ההפסד השבועית',
   'Daily loss limit reached': 'הגעת למגבלת ההפסד היומית',
   'Maximum open positions reached': 'הגעת למספר הפוזיציות הפתוחות המרבי',
+  'No short-term capital: the account equity is zero or negative': 'אין הון לטווח קצר: ההון בחשבון אפס או שלילי',
+  'No short-term capital: the account equity is zero or negative. Opening new positions is blocked until equity is positive again.': 'אין הון לטווח קצר: ההון בחשבון אפס או שלילי. פתיחת פוזיציות חדשות חסומה עד שההון יחזור להיות חיובי.',
 
   // Enums
   'LONG': 'לונג',
@@ -302,6 +304,7 @@ const HE: Record<string, string> = {
   'Enter a stop loss. Only a long-term holding can be recorded without one.': 'הזן סטופ לוס. רק החזקה לטווח ארוך אפשר לרשום בלי סטופ.',
   'Quantity must be positive.': 'הכמות חייבת להיות חיובית.',
   'Fees cannot be negative.': 'עמלות לא יכולות להיות שליליות.',
+  'Enter the fees as a number.': 'יש להזין את העמלות כמספר.',
   'For a LONG, the stop must be below entry.': 'בלונג, הסטופ חייב להיות מתחת למחיר הכניסה.',
   'For a SHORT, the stop must be above entry.': 'בשורט, הסטופ חייב להיות מעל מחיר הכניסה.',
   'Target must be positive.': 'היעד חייב להיות חיובי.',
