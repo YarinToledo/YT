@@ -52,6 +52,10 @@ export function parseTws(rows: Row[]): TwsScan {
 
 export interface DailyScan { day: string; at: string | null; scan: ScanRaw }
 
+/** Rows read per scan day: the database's page size (Supabase returns at most 1000 rows a request). A scan is about
+ * 100 symbols plus up to 30 movers; scan-alert pages through any size. */
+const SCAN_ROWS_MAX = 1000
+
 /** The worker's latest after-close scan ('daily_scan' rows: TWS scanner symbols with a year of daily bars),
  * shaped like the FMP scan so the same strategy screens run on it. Null when there is none. */
 export async function loadDailyScan(): Promise<DailyScan | null> {
@@ -61,7 +65,7 @@ export async function loadDailyScan(): Promise<DailyScan | null> {
   // A failed query is not "no scan": throw so the screen shows the failure instead of "not run yet".
   if (latest.error) throw new Error(latest.error.message)
   if (!day) return null
-  const { data, error } = await supabase.from('market_signals').select('symbol, payload, created_at').eq('kind', 'daily_scan').eq('trading_day', day).limit(200)
+  const { data, error } = await supabase.from('market_signals').select('symbol, payload, created_at').eq('kind', 'daily_scan').eq('trading_day', day).order('symbol').limit(SCAN_ROWS_MAX)
   if (error) throw new Error(error.message)
   if (!data) return null
   return toDailyScan(day, data as { symbol: string | null; payload: Record<string, unknown>; created_at: string }[])
@@ -90,7 +94,7 @@ export async function loadOpening(): Promise<OpeningData | null> {
   const latest = await supabase.from('market_signals').select('trading_day').eq('kind', 'opening_bars').order('trading_day', { ascending: false }).limit(1)
   const day = (latest.data?.[0] as { trading_day?: string } | undefined)?.trading_day
   if (latest.error || !day) return null
-  const { data, error } = await supabase.from('market_signals').select('symbol, payload').eq('kind', 'opening_bars').eq('trading_day', day).limit(200)
+  const { data, error } = await supabase.from('market_signals').select('symbol, payload').eq('kind', 'opening_bars').eq('trading_day', day).order('symbol').limit(SCAN_ROWS_MAX)
   if (error || !data) return null
   return toOpening(day, data as { symbol: string | null; payload: Record<string, unknown> }[])
 }

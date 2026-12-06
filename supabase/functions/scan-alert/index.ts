@@ -27,6 +27,18 @@ async function db(path: string): Promise<Row[]> {
   return await r.json()
 }
 
+/** Every row of a query, page by page in a fixed order (no silent cap: a scan of any size is read whole). */
+const PAGE = 500, MAX_PAGES = 20
+async function dbAll(path: string): Promise<Row[]> {
+  const out: Row[] = []
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const rows = await db(`${path}&order=symbol.asc&limit=${PAGE}&offset=${page * PAGE}`)
+    out.push(...rows)
+    if (rows.length < PAGE) return out
+  }
+  throw new Error(`more than ${PAGE * MAX_PAGES} rows for ${path}`)
+}
+
 const latestDay = async (kind: string, before?: string) =>
   (await db(`select=trading_day&kind=eq.${kind}${before ? `&trading_day=lt.${before}` : ''}&order=trading_day.desc&limit=1`))[0]?.trading_day ?? null
 
@@ -46,13 +58,13 @@ Deno.serve(async (req: Request) => {
 
   try {
     if (mode === 'test') {
-      await send('✅ <b>TradePilot</b>: חיבור הטלגרם עובד. התראות הסורק יגיעו לכאן.')
+      await send('✅ <b>TOLEDO TRADING TEAM</b>: חיבור הטלגרם עובד. התראות הסורק יגיעו לכאן.')
       return json({ ok: true, sent: true })
     }
     if (mode === 'close') {
       const day = await latestDay('daily_scan')
       if (!day) return json({ ok: true, sent: false, reason: 'no daily scan' })
-      const rows = symbolBars(await db(`select=symbol,trading_day,payload&kind=eq.daily_scan&trading_day=eq.${day}&limit=200`))
+      const rows = symbolBars(await dbAll(`select=symbol,trading_day,payload&kind=eq.daily_scan&trading_day=eq.${day}`))
       // Nothing meets every rule: no message (an empty "0 results" text every evening was noise).
       const text = closeAlert(day, rows, appUrl)
       if (text) await send(text)
@@ -63,8 +75,8 @@ Deno.serve(async (req: Request) => {
       if (!openDay) return json({ ok: true, sent: false, reason: 'no opening bars' })
       const scanDay = await latestDay('daily_scan', openDay)
       if (!scanDay) return json({ ok: true, sent: false, reason: 'no earlier daily scan' })
-      const rows = symbolBars(await db(`select=symbol,trading_day,payload&kind=eq.daily_scan&trading_day=eq.${scanDay}&limit=200`))
-      const opening = new Map(symbolBars(await db(`select=symbol,trading_day,payload&kind=eq.opening_bars&trading_day=eq.${openDay}&limit=200`)).map(r => [r.symbol, r.bars]))
+      const rows = symbolBars(await dbAll(`select=symbol,trading_day,payload&kind=eq.daily_scan&trading_day=eq.${scanDay}`))
+      const opening = new Map(symbolBars(await dbAll(`select=symbol,trading_day,payload&kind=eq.opening_bars&trading_day=eq.${openDay}`)).map(r => [r.symbol, r.bars]))
       const text = openAlert(scanDay, rows, opening, openDay, appUrl)
       if (text) await send(text)
       return json({ ok: true, sent: !!text, scanDay, openDay })

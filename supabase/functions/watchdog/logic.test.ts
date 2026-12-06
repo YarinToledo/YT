@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  dueScanDay, scanDecision,
   authorize, classify, decide, DISCONNECT_CONFIRM_MIN, durationHe, INITIAL_STATE, israelStamp, parseBeat, parseState, silenceWindow,
   SILENT_CLOSED_MIN, SILENT_SESSION_MIN, SILENT_WEEKDAY_MIN, type Beat, type WatchState,
 } from './logic.ts'
@@ -188,5 +189,32 @@ describe('formatting', () => {
   it('Israel time with the date when it is another day', () => {
     expect(israelStamp('2026-12-02T05:14:00Z', at('2026-12-02T10:00:00Z'))).toBe('07:14')
     expect(israelStamp('2026-11-21T05:14:00Z', at('2026-12-02T10:00:00Z'))).toBe('21.11 07:14')
+  })
+})
+
+describe('late after-close scan', () => {
+  // December: New York is UTC-5. 2026-12-03 is a Thursday (full day, close 16:00 ET).
+  const et = (day: string, time: string) => Date.parse(`${day}T${time}:00-05:00`)
+  it('is not due before 17:15 ET', () => {
+    expect(dueScanDay(et('2026-12-03', '17:10'))).toBeNull()
+    expect(scanDecision(et('2026-12-03', '17:10'), '2026-12-02', null).day).toBeNull()
+  })
+  it('alerts once when the day’s scan is missing after 17:15 ET', () => {
+    const now = et('2026-12-03', '17:20')
+    const d = scanDecision(now, '2026-12-02', null)
+    expect(d.day).toBe('2026-12-03')
+    expect(d.text).toContain('03.12')
+    expect(d.text).toContain('TOLEDO TRADING TEAM')
+    expect(scanDecision(now, '2026-12-02', '2026-12-03').day).toBeNull()
+  })
+  it('says nothing when the scan is in', () => {
+    expect(scanDecision(et('2026-12-03', '17:20'), '2026-12-03', null).day).toBeNull()
+  })
+  it('says nothing on a weekend', () => {
+    expect(dueScanDay(et('2026-12-05', '20:00'))).toBeNull()
+  })
+  it('uses the early close on a half day (2026-11-27 closes 13:00 ET)', () => {
+    expect(dueScanDay(et('2026-11-27', '14:10'))).toBeNull()
+    expect(dueScanDay(et('2026-11-27', '14:20'))).toBe('2026-11-27')
   })
 })

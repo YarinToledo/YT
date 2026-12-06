@@ -2,7 +2,7 @@
 // vitest runs this file. It decides whether the IBKR worker on the Mac is alive from its newest heartbeat row
 // (market_signals kind 'heartbeat', written through ingest by worker.py heartbeat_row) and whether a Telegram message is
 // due. One message when the worker goes bad (silent or TWS disconnected), one when it is back; nothing in between.
-import { ISRAEL_ZONE, phaseAt, zoneParts } from '../_shared/scan/marketClock.ts'
+import { calendarKnown, etDay, etInstant, isSessionDay, ISRAEL_ZONE, phaseAt, sessionInfo, zoneParts } from '../_shared/scan/marketClock.ts'
 
 /** Minimum length of LT_CRON_SECRET (as in long-term). */
 export const MIN_SECRET = 24
@@ -205,13 +205,13 @@ const WINDOW_HE: Record<Window['kind'], string> = {
 export function downMessage(check: Check, since: string | null, now: number): string {
   if (check.status === 'disconnected') {
     return [
-      `⚠️ <b>TradePilot</b>: ה-worker רץ, אבל TWS לא מחובר ל-IBKR מאז ${since ? israelStamp(since, now) : 'עכשיו'} (שעון ישראל).`,
+      `⚠️ <b>TOLEDO TRADING TEAM</b>: ה-worker רץ, אבל TWS לא מחובר ל-IBKR מאז ${since ? israelStamp(since, now) : 'עכשיו'} (שעון ישראל).`,
       'אין נתונים חדשים ולא יגיעו התראות תוכנית עד שהחיבור יחזור. כדאי לבדוק את TWS או IB Gateway.',
     ].join('\n')
   }
   const first = since == null
-    ? '⚠️ <b>TradePilot</b>: אין אף סימן חיים מה-worker ב-Supabase.'
-    : `⚠️ <b>TradePilot</b>: ה-worker שותק מאז ${israelStamp(since, now)} (שעון ישראל), כבר ${durationHe(check.ageMin ?? 0)}.`
+    ? '⚠️ <b>TOLEDO TRADING TEAM</b>: אין אף סימן חיים מה-worker ב-Supabase.'
+    : `⚠️ <b>TOLEDO TRADING TEAM</b>: ה-worker שותק מאז ${israelStamp(since, now)} (שעון ישראל), כבר ${durationHe(check.ageMin ?? 0)}.`
   return [
     first,
     `המגבלה ${WINDOW_HE[check.window.kind]} היא ${durationHe(check.window.limitMin)} בלי סימן חיים. אין נתונים חדשים ולא יגיעו התראות תוכנית.`,
@@ -223,5 +223,44 @@ export function backMessage(prev: WatchState, check: Check, now: number): string
   const what = prev.status === 'disconnected' ? 'TWS מחובר שוב ל-IBKR' : 'ה-worker חזר לשלוח סימני חיים'
   const at = israelStamp(check.beatAt ?? new Date(now).toISOString(), now)
   const lasted = prev.since ? ` אחרי ${durationHe((now - Date.parse(prev.since)) / 60_000)}` : ''
-  return `✅ <b>TradePilot</b>: ${what}${lasted}. סימן חיים אחרון: ${at} (שעון ישראל).`
+  return `✅ <b>TOLEDO TRADING TEAM</b>: ${what}${lasted}. סימן חיים אחרון: ${at} (שעון ישראל).`
+}
+
+// ------------------------------------------------------------------------------------------------ after-close scan
+
+/** The worker runs the after-close scan 30 minutes after the close (16:30 ET on a full day). Past this many minutes
+ * after the close with no daily_scan row for the day, the scan is late (audit DI-7: it arrived at 20:13 ET, 07:05 the
+ * next morning, and the Monday after a half day, with no message). */
+export const SCAN_DUE_AFTER_CLOSE_MIN = 75
+
+/** The ET session day whose after-close scan should be in at `now`, or null (no session today, before the deadline,
+ * or outside the calendar). After midnight ET the day has passed: one alert per day, sent on that day. */
+export function dueScanDay(now: number): string | null {
+  const day = etDay(now)
+  if (!calendarKnown(day) || !isSessionDay(day)) return null
+  const closeEt = sessionInfo(day).closeEt
+  if (!closeEt) return null
+  return now >= etInstant(day, closeEt) + SCAN_DUE_AFTER_CLOSE_MIN * 60_000 ? day : null
+}
+
+export interface ScanDecision {
+  /** The day to alert about, or null when nothing is due. */
+  day: string | null
+  text: string | null
+}
+
+/** One Telegram message per session day whose after-close scan is missing past the deadline. `latestScanDay` is the
+ * newest daily_scan trading_day; `alertedDay` the day already alerted (worker_watchdog.scan_alerted_day). */
+export function scanDecision(now: number, latestScanDay: string | null, alertedDay: string | null): ScanDecision {
+  const due = dueScanDay(now)
+  if (!due || (latestScanDay != null && latestScanDay >= due) || alertedDay === due) return { day: null, text: null }
+  return { day: due, text: scanLateMessage(due, now) }
+}
+
+export function scanLateMessage(day: string, now: number): string {
+  const [, mo, d] = day.split('-')
+  return [
+    `⚠️ <b>TOLEDO TRADING TEAM</b>: סריקת אחרי הסגירה של ${d}.${mo} לא הגיעה (בדיקה ב-${israelStamp(new Date(now).toISOString(), now)} שעון ישראל).`,
+    'בלי הסריקה לא תגיע הודעת הסגירה ותוכנית המחר תיבנה על נתונים חסרים. כדאי לבדוק שה-Mac ער, ש-TWS מחובר ושה-worker רץ.',
+  ].join('\n')
 }

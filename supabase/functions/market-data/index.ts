@@ -7,7 +7,7 @@
 
 import Anthropic from 'npm:@anthropic-ai/sdk@1.11.0'
 import { loadSnapshot } from './snapshot.ts'
-import { errorText, quoteWithFallback } from './quotes.ts'
+import { errorText, fmpSymbol, quotesWithFallback } from './quotes.ts'
 import { COMPANY_RESEARCH_SYSTEM, COMPANY_RESEARCH_TOOL, safeSourceUrl, verifyCompanyReport } from './research.ts'
 import {
   LT_AI_DAILY_MAX, LT_INPUTS_SYSTEM, LT_INPUTS_TOOL, ltInputsPrompt, parseLtInputsRequest, reservedCount, usageKeepFrom, usageKey, verifyLtInputs,
@@ -292,7 +292,7 @@ async function runScan(key: string, extra: string[]) {
   const from = new Date(Date.now() - 420 * 86_400_000).toISOString().slice(0, 10)
   const results = await Promise.all(picked.map(async c => {
     try {
-      const r = await fetch(`${FMP}/historical-price-eod/full?symbol=${encodeURIComponent(c.symbol)}&from=${from}&apikey=${key}`)
+      const r = await fetch(`${FMP}/historical-price-eod/full?symbol=${encodeURIComponent(fmpSymbol(c.symbol))}&from=${from}&apikey=${key}`)
       const d = await r.json().catch(() => null)
       // deno-lint-ignore no-explicit-any
       const rows: any[] = Array.isArray(d) ? d : (d?.historical ?? [])
@@ -431,7 +431,7 @@ Deno.serve(async (req: Request) => {
     const symbols = [...new Set((body.symbols as unknown[]).map(x => String(x).trim().toUpperCase()))]
       .filter(x => /^[A-Z0-9.\-]{1,12}$/.test(x))
       .slice(0, 30)
-    const quotes = await Promise.all(symbols.map(sym => quoteWithFallback(sym, { fmp: key, finnhub: finnhubKey })))
+    const quotes = await quotesWithFallback(symbols, { fmp: key, finnhub: finnhubKey })
     return json({ quotes, fetchedAt: new Date().toISOString() })
   }
 

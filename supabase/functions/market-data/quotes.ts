@@ -16,6 +16,9 @@ export interface QuoteOut {
   error?: string
 }
 
+/** FMP spells share classes with a dash (BRK-B); the app stores the dot form (BRK.B). Finnhub takes the dot form. */
+export const fmpSymbol = (sym: string) => sym.replace(/\./g, '-')
+
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
 /** An error's text without credentials. Deno's fetch errors quote the full request URL, so a failed FMP call would
@@ -31,7 +34,7 @@ export const errorText = (e: unknown, secrets: (string | undefined)[] = []) => r
 
 export async function fmpQuote(sym: string, key: string, fetcher: typeof fetch = fetch): Promise<QuoteOut> {
   try {
-    const r = await fetcher(`${FMP}/quote?symbol=${encodeURIComponent(sym)}&apikey=${key}`)
+    const r = await fetcher(`${FMP}/quote?symbol=${encodeURIComponent(fmpSymbol(sym))}&apikey=${key}`)
     const d = await r.json().catch(() => null)
     const q = Array.isArray(d) ? d[0] : null
     if (!r.ok || !q) return { symbol: sym, error: String(r.status) }
@@ -62,12 +65,48 @@ export async function finnhubQuote(sym: string, key: string, fetcher: typeof fet
 
 const priced = (q: QuoteOut) => !q.error && typeof q.price === 'number' && q.price > 0
 
+/** Finnhub's free plan allows 60 calls a minute and 30 a second. A request prices up to 30 symbols and the app may send
+ * two at once, so the fallback calls go out a few at a time, and a 429 is retried once after a pause. */
+export const FINNHUB_CONCURRENCY = 4
+export const FINNHUB_RETRY_MS = 1500
+
+/** Runs at most `n` tasks at a time. */
+export function gate(n: number) {
+  let active = 0
+  const waiting: (() => void)[] = []
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active >= n) await new Promise<void>(resolve => waiting.push(resolve))
+    active++
+    try { return await task() } finally { active--; waiting.shift()?.() }
+  }
+}
+
+export interface FallbackOptions {
+  /** Limits concurrent Finnhub calls (shared by every symbol of one request). */
+  finnhubGate?: ReturnType<typeof gate>
+  /** Pause before the one retry after a Finnhub 429. */
+  sleep?: (ms: number) => Promise<void>
+}
+const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+
 /** One symbol: FMP, then Finnhub when FMP gave no price. With neither priced, FMP's error is kept (plus Finnhub's). */
-export async function quoteWithFallback(sym: string, keys: { fmp?: string; finnhub?: string }, fetcher: typeof fetch = fetch): Promise<QuoteOut> {
+export async function quoteWithFallback(sym: string, keys: { fmp?: string; finnhub?: string }, fetcher: typeof fetch = fetch, o: FallbackOptions = {}): Promise<QuoteOut> {
   const first = keys.fmp ? await fmpQuote(sym, keys.fmp, fetcher) : null
   if (first && priced(first)) return first
   if (!keys.finnhub) return first ?? { symbol: sym, error: 'no market-data key' }
-  const second = await finnhubQuote(sym, keys.finnhub, fetcher)
+  const fhKey = keys.finnhub
+  const run = o.finnhubGate ?? (<T>(task: () => Promise<T>) => task())
+  let second = await run(() => finnhubQuote(sym, fhKey, fetcher))
+  if (second.error === 'Finnhub 429') {
+    await (o.sleep ?? pause)(FINNHUB_RETRY_MS)
+    second = await run(() => finnhubQuote(sym, fhKey, fetcher))
+  }
   if (priced(second)) return second
   return first ? { symbol: sym, error: `${first.error ?? 'no price'}; ${second.error}` } : second
+}
+
+/** Every symbol of one request: FMP calls in parallel, Finnhub fallbacks at most FINNHUB_CONCURRENCY at a time. */
+export function quotesWithFallback(symbols: string[], keys: { fmp?: string; finnhub?: string }, fetcher: typeof fetch = fetch, o: Omit<FallbackOptions, 'finnhubGate'> = {}): Promise<QuoteOut[]> {
+  const finnhubGate = gate(FINNHUB_CONCURRENCY)
+  return Promise.all(symbols.map(sym => quoteWithFallback(sym, keys, fetcher, { ...o, finnhubGate })))
 }

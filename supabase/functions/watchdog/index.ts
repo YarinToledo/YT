@@ -7,7 +7,7 @@
 // Telegram sendMessage URL. It never trades.
 // Secrets: LT_CRON_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID. SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided.
 import { sendTelegram } from '../_shared/telegram.ts'
-import { authorize, decide, parseBeat, parseState } from './logic.ts'
+import { authorize, decide, parseBeat, parseState, scanDecision } from './logic.ts'
 
 /** Telegram must finish within this (A: the Edge Function wall-clock limit is about 150 s). */
 const SEND_BUDGET_MS = 60_000
@@ -38,14 +38,27 @@ Deno.serve(async (req: Request) => {
 
   const now = Date.now()
   try {
-    const [beats, states] = await Promise.all([
+    const [beats, states, scans] = await Promise.all([
       db('market_signals?kind=eq.heartbeat&select=payload,created_at&order=created_at.desc&limit=1').then(r => r.json()),
-      db('worker_watchdog?id=eq.worker&select=status,since,last_sent,last_beat_at&limit=1').then(r => r.json()),
+      db('worker_watchdog?id=eq.worker&select=status,since,last_sent,last_beat_at,scan_alerted_day&limit=1').then(r => r.json()),
+      db('market_signals?kind=eq.daily_scan&select=trading_day&order=trading_day.desc&limit=1').then(r => r.json()),
     ])
     const row = Array.isArray(beats) && beats.length ? beats[0] : null
     const beat = row ? parseBeat(row.payload, row.created_at) : null
     const prev = parseState(Array.isArray(states) ? states[0] : null)
     const d = decide(beat, prev, now)
+    const stateRow = Array.isArray(states) ? states[0] : null
+    const alertedDay: string | null = typeof stateRow?.scan_alerted_day === 'string' ? stateRow.scan_alerted_day : null
+    const latestScan: string | null = Array.isArray(scans) && typeof scans[0]?.trading_day === 'string' ? scans[0].trading_day : null
+    const scan = scanDecision(now, latestScan, alertedDay)
+    let scanAlerted = alertedDay
+    if (scan.day && scan.text) {
+      // A failed send leaves scan_alerted_day as it was, so the next run (5 minutes) tries again.
+      try {
+        await sendTelegram(scan.text, { token: env('TELEGRAM_BOT_TOKEN'), chatId: env('TELEGRAM_CHAT_ID') }, { deadline: now + SEND_BUDGET_MS })
+        scanAlerted = scan.day
+      } catch { /* retried next run */ }
+    }
 
     if (d.send && d.text) {
       try {
@@ -58,9 +71,10 @@ Deno.serve(async (req: Request) => {
     await db('worker_watchdog?on_conflict=id', {
       method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal',
       body: [{ id: 'worker', status: d.next.status, since: d.next.since, last_sent: d.next.lastSent, last_beat_at: d.next.lastBeatAt,
-        checked_at: new Date(now).toISOString() }],
+        scan_alerted_day: scanAlerted, checked_at: new Date(now).toISOString() }],
     })
-    return json({ ok: true, status: d.check.status, window: d.check.window.kind, ageMin: d.check.ageMin, sent: d.send })
+    return json({ ok: true, status: d.check.status, window: d.check.window.kind, ageMin: d.check.ageMin, sent: d.send,
+      scan: { latest: latestScan, due: scan.day, alerted: scanAlerted } })
   } catch (e) {
     return json({ error: String((e as Error)?.message ?? e).slice(0, 300) }, 502)
   }

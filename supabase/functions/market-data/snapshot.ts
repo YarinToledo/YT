@@ -1,4 +1,5 @@
 import { fetchSecData, type SecData } from './sec.ts'
+import { fmpSymbol } from './quotes.ts'
 export type Part = { data?: unknown; error?: string; source?: string }
 export type Snapshot = {
   symbol: string; fetchedAt: string; profile: Part; history: Part; ratios: Part; metrics: Part; income: Part; peers: Part
@@ -18,7 +19,7 @@ export async function loadSnapshot(symbol: string, key: string | undefined, opti
     const fetcher = options.fetcher ?? fetch
     const now = options.now ?? new Date()
     const from = new Date(now.getTime() - 420 * 86400000).toISOString().slice(0, 10)
-    const s = encodeURIComponent(symbol)
+    const s = encodeURIComponent(fmpSymbol(symbol))
     const paths = { profile: `profile?symbol=${s}`, history: `historical-price-eod/full?symbol=${s}&from=${from}`, ratios: `ratios-ttm?symbol=${s}`, metrics: `key-metrics-ttm?symbol=${s}`, income: `income-statement?symbol=${s}&limit=5`, peers: `stock-peers?symbol=${s}` }
     const entries = await Promise.all(Object.entries(paths).map(async ([name, path]): Promise<[string, Part]> => {
       if (!key) return [name, { error: 'Market provider is not configured', source: 'FMP' }]

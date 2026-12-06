@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { finnhubQuote, quoteWithFallback, redact } from './quotes'
+import { FINNHUB_CONCURRENCY, FINNHUB_RETRY_MS, finnhubQuote, fmpSymbol, quotesWithFallback, quoteWithFallback, redact } from './quotes'
 
 const res = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 /** A fetcher that answers FMP and Finnhub URLs with the given responses and records the calls. */
@@ -44,7 +44,8 @@ describe('quotes with the Finnhub fallback', () => {
   })
   it('a Finnhub rate limit is an error, not a price', async () => {
     const f = fake(() => res(402, {}), () => res(429, { error: 'limit' }))
-    expect((await quoteWithFallback('DRUG', { fmp: 'k1', finnhub: 'k2' }, f)).error).toBe('402; Finnhub 429')
+    // Still limited after the one retry: an error, not a price.
+    expect((await quoteWithFallback('DRUG', { fmp: 'k1', finnhub: 'k2' }, f, { sleep: async () => {} })).error).toBe('402; Finnhub 429')
   })
 })
 
@@ -61,4 +62,41 @@ describe('error text sent to the browser', () => {
   it('leaves ordinary errors readable', () => {
     expect(redact('402')).toBe('402')
   })
+})
+
+describe('Finnhub pacing', () => {
+  it('sends at most FINNHUB_CONCURRENCY fallback calls at a time', async () => {
+    let live = 0, peak = 0
+    const f = vi.fn(async (url: string | URL | Request) => {
+      if (!String(url).includes('finnhub.io')) return res(402, {})
+      live++; peak = Math.max(peak, live)
+      await new Promise(r => setTimeout(r, 5))
+      live--
+      return res(200, fh)
+    }) as unknown as typeof fetch
+    const symbols = Array.from({ length: 30 }, (_, i) => `S${i}`)
+    const out = await quotesWithFallback(symbols, { fmp: 'k1', finnhub: 'k2' }, f)
+    expect(out.every(q => q.source === 'Finnhub')).toBe(true)
+    expect(peak).toBeLessThanOrEqual(FINNHUB_CONCURRENCY)
+  })
+  it('retries a Finnhub 429 once after a pause', async () => {
+    let calls = 0
+    const f = fake(() => res(402, {}), () => (++calls === 1 ? res(429, {}) : res(200, fh)))
+    const sleep = vi.fn(async () => {})
+    const q = await quoteWithFallback('DRUG', { fmp: 'k1', finnhub: 'k2' }, f, { sleep })
+    expect(q.source).toBe('Finnhub')
+    expect(sleep).toHaveBeenCalledWith(FINNHUB_RETRY_MS)
+  })
+})
+
+describe('share-class symbols', () => {
+  it('asks FMP for BRK-B and Finnhub for BRK.B, and answers as BRK.B', async () => {
+    const f = fake(() => res(402, {}), () => res(200, fh))
+    const q = await quoteWithFallback('BRK.B', { fmp: 'k1', finnhub: 'k2' }, f)
+    const urls = (f as unknown as ReturnType<typeof vi.fn>).mock.calls.map(c => String(c[0]))
+    expect(urls[0]).toContain('symbol=BRK-B')
+    expect(urls[1]).toContain('symbol=BRK.B')
+    expect(q.symbol).toBe('BRK.B')
+  })
+  it('leaves plain symbols alone', () => expect(fmpSymbol('AAPL')).toBe('AAPL'))
 })
