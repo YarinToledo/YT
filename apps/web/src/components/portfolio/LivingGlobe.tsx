@@ -143,17 +143,30 @@ export default function LivingGlobe({ showWordmark = true }: { showWordmark?: bo
 
   useEffect(() => {
     if (!ready || paused || !visible) return
-    let frame = 0, last = 0
+    let frame = 0
+    let last = 0
     const animate = (time: number) => {
-      if (last && !document.hidden && !drag.current) {
-        view.current.lon = (view.current.lon + Math.min(48, time - last) * .00008) % TAU
+      // This illustration rotates slowly. Paint at up to 30 FPS even on high-refresh displays.
+      if (!last) last = time
+      const elapsed = time - last
+      if (elapsed >= 32 && !drag.current) {
+        view.current.lon = (view.current.lon + Math.min(50, elapsed) * .00008) % TAU
         draw.current()
+        last = time
       }
-      last = time
       frame = requestAnimationFrame(animate)
     }
-    frame = requestAnimationFrame(animate)
-    return () => cancelAnimationFrame(frame)
+    const syncVisibility = () => {
+      cancelAnimationFrame(frame)
+      last = 0
+      if (!document.hidden) frame = requestAnimationFrame(animate)
+    }
+    syncVisibility()
+    document.addEventListener('visibilitychange', syncVisibility)
+    return () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('visibilitychange', syncVisibility)
+    }
   }, [paused, ready, visible])
 
   const reset = () => {
