@@ -98,6 +98,16 @@ describe('riskUsage', () => {
     expect(u.dailyLimit).toBeCloseTo(28.575)
     expect(u.weeklyLimit).toBeCloseTo(57.15)
   })
+  it('does not count a long-term holding sold at a loss toward the daily or weekly lock', () => {
+    const ltLoss = t({ exit_price: 90, quantity: 8, investment_horizon: 'LONG_TERM', closed_at: new Date(2026, 10, 12, 10).toISOString() }) // -80
+    const u = riskUsage(DEFAULT_SETTINGS, [ltLoss], now)
+    expect(u.dailyLoss).toBe(0)
+    expect(u.weeklyLoss).toBe(0)
+    expect(u.dailyLocked).toBe(false)
+    expect(u.weeklyLocked).toBe(false)
+    const tradeLoss = t({ exit_price: 96, quantity: 8, closed_at: new Date(2026, 10, 12, 11).toISOString() }) // -32
+    expect(riskUsage(DEFAULT_SETTINGS, [ltLoss, tradeLoss], now).dailyLoss).toBeCloseTo(32)
+  })
   it('locks the day at 3% of short-term capital, not of the whole account', () => {
     const acct = { ...DEFAULT_SETTINGS, starting_capital: 3810 + 29, daily_loss_limit_pct: 3, weekly_loss_limit_pct: 6 }
     const small = t({ exit_price: 97.5, quantity: 8, closed_at: new Date(2026, 10, 12, 10).toISOString() }) // -20
