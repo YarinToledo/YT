@@ -256,3 +256,12 @@
   .ttt-shell .sidebar .ttt-brand { padding-inline: 0; }
   .ttt-login .login-art .ttt-wordmark { width: min(100%, 280px); margin-inline: auto; }
 }
+
+/* Original V03.2 planet art. Dark overlay keeps the portfolio's actual values and warnings legible. */
+.ttt-shell .pf-header.ttt-portfolio-hero {
+  background:
+    radial-gradient(ellipse at 75% 35%, #421e6570, transparent 62%),
+    linear-gradient(180deg, #170f25 12%, #110d1da6 70%, #140e20c2),
+    url('/ttt-v032-horizon.webp') center bottom / max(100%, 830px) auto no-repeat,
+    #0d0a17;
+}
