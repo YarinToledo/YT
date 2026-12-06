@@ -1,6 +1,16 @@
 /** Hebrew for the app shell: the system status (lib/systemStatus.ts, components/SystemStatus.tsx) and the account-data
  * load states (lib/loadState.ts, AccountDataUnavailable). English is the key; merged into `he` in i18n.tsx. */
 export const SHELL_HE: Record<string, string> = {
+  "Portfolio": "תיק השקעות",
+  "AI research": "מחקר AI",
+  "Opportunity scanner": "סורק הזדמנויות",
+  "Events and reports": "אירועים ודוחות",
+  "Learning": "למידה והכשרה",
+  "Performance, allocation and management": "ביצועים, חלוקה וניהול",
+  "Research and model review": "מרכז מחקר ובדיקת מודלים",
+  "Screen and monitor stocks": "סינון ומעקב אחר מניות",
+  "Financial reports and events": "דוחות ואירועים פיננסיים",
+  "Knowledge and research tools": "ידע וכלי מחקר",
   "Home": "בית",
   "Start researching a stock": "התחל לחקור מניה",
   "Holdings and performance": "אחזקות וביצועים",

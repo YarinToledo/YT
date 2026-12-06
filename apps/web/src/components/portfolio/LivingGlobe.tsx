@@ -16,7 +16,7 @@ const grid = [
 const limitLat = (v: number) => Math.max(-1.2, Math.min(1.2, v))
 
 function paint(ctx: CanvasRenderingContext2D, w: number, h: number, dpr: number, lon: number, lat: number) {
-  const cx = w / 2, cy = h / 2, r = Math.min(h * .41, w * .32)
+  const cx = w / 2, cy = h / 2, r = Math.min(h * .43, w * .35)
   const cl = Math.cos(lon), sl = Math.sin(lon), cp = Math.cos(lat), sp = Math.sin(lat)
   const project = ([x, y, z]: number[]) => {
     const a = x * cl + z * sl
@@ -75,8 +75,10 @@ function paint(ctx: CanvasRenderingContext2D, w: number, h: number, dpr: number,
       ctx.strokeStyle = '#e2a1ff'
       ctx.lineWidth = 1
       ctx.beginPath()
-      ctx.arc(x, y, 7, 0, TAU)
+      ctx.arc(x, y, 8, 0, TAU)
       ctx.stroke()
+      ctx.font = "bold 10px Arial"
+      ctx.fillText("ISRAEL", x + 12, y - 8)
     }
   })
   ctx.restore()
@@ -163,7 +165,7 @@ export default function LivingGlobe({ showWordmark = true }: { showWordmark?: bo
     <aside className="ttt-globe" aria-label={he ? 'גלובוס TTT' : 'TTT globe'}>
       {showWordmark && <TradingWordmark alt="" />}
       <div className="ttt-globe-stage">
-        <div className="ttt-globe-tag" dir="ltr">TTT <span aria-hidden="true">/</span> GLOBAL NETWORK</div>
+        <div className="ttt-globe-tag" dir="ltr">GLOBAL NETWORK <b>TTT / 03</b></div>
         <canvas
           ref={canvasRef}
           tabIndex={ready ? 0 : undefined}

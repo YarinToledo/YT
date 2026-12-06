@@ -2,15 +2,8 @@ import { Link } from 'react-router-dom'
 import { LangToggle, useLang } from '../../lib/i18n'
 import Icon from '../Icon'
 import SystemStatus from '../SystemStatus'
-
-const NAV = [
-  ['/', 'Home', 'overview'],
-  ['/#portfolio-detail', 'My portfolio', 'positions'],
-  ['/analyze', 'Stock Analysis', 'analyze'],
-  ['/research', 'Research', 'research'],
-  ['/scanner', 'Strategy Scanner', 'hot'],
-  ['/plan', 'Today', 'plan'],
-] as const
+import DashboardIcon from './DashboardIcon'
+import { HOME_ROOMS } from './LivingHome'
 
 /** The prototype's horizontal home navigation; other screens keep their established shell. */
 export default function HomeMasthead({ email, atPortfolio }: { email: string | null; atPortfolio: boolean }) {
@@ -23,9 +16,9 @@ export default function HomeMasthead({ email, atPortfolio }: { email: string | n
         </Link>
         <h1 className="ttt-home-sr">{t('Home')}</h1>
         <nav dir={lang === 'he' ? 'rtl' : 'ltr'} className="ttt-home-mainnav" aria-label={t('Main navigation')}>
-          {NAV.map(([to, label, icon]) => {
+          {[['/', 'Home', '', 'home'] as const, ...HOME_ROOMS].map(([to, label, , icon]) => {
             const active = atPortfolio ? to === '/#portfolio-detail' : to === '/'
-            return <Link to={to} key={to} aria-current={active ? 'page' : undefined}><Icon name={icon} size={17} />{t(label)}</Link>
+            return <Link to={to} key={to} aria-current={active ? 'page' : undefined}><DashboardIcon name={icon} size={17} />{t(label)}</Link>
           })}
         </nav>
         <div className="ttt-home-tools">
@@ -36,7 +29,7 @@ export default function HomeMasthead({ email, atPortfolio }: { email: string | n
       </header>
       <div className="ttt-home-service">
         <SystemStatus compact />
-        <span className="avatar" title={email ?? t('Demo user')}>{email?.slice(0, 2) ?? 'DM'}</span>
+        <span dir="ltr" title={email ?? t('Demo user')}>TTT · LIVING INTERFACE / 03.2</span>
       </div>
     </>
   )

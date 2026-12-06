@@ -8,19 +8,25 @@ import { clockLabel, watchRows } from '../../lib/watchView'
 import { ibkrLabelText } from '../../lib/ibkrPrices'
 import { useWatchQuotes } from '../../pages/MarketWatch'
 import EquityChart from '../EquityChart'
-import Icon from '../Icon'
+import DashboardIcon from './DashboardIcon'
 import GlassSurface from './GlassSurface'
 import TradingWordmark from './TradingWordmark'
 
 const Globe = lazy(() => import('../portfolio/LivingGlobe'))
 
-const ROOMS = [
-  ['#portfolio-detail', 'My portfolio', 'Holdings and performance', 'positions'],
-  ['/analyze', 'Stock Analysis', 'Company data and valuation', 'analyze'],
-  ['/research', 'Research', 'Decisions and investment policy', 'research'],
-  ['/scanner', 'Strategy Scanner', 'Strategy checks and results', 'hot'],
-  ['/plan', 'Today', 'Trading plan and risk', 'plan'],
-  ['/research?tab=principles', 'Principles', 'Research and investing principles', 'longterm'],
+export const HOME_ROOMS = [
+  ['/#portfolio-detail', 'Portfolio', 'Performance, allocation and management', 'wallet'],
+  ['/analyze', 'Stock Analysis', 'Company data and valuation', 'chart'],
+  ['/research', 'AI research', 'Research and model review', 'ai'],
+  ['/scanner', 'Opportunity scanner', 'Screen and monitor stocks', 'target'],
+  ['/analyze?lens=news', 'Events and reports', 'Financial reports and events', 'calendar'],
+  ['/research?tab=principles', 'Learning', 'Knowledge and research tools', 'learn'],
+] as const
+
+const WORKSPACE_LINKS = [
+  ['/plan', "Today's trading plan"], ['/long-term', 'Long-term plan'], ['/journal', 'Trade Journal'],
+  ['/risk', 'Risk Management'], ['/analytics', 'Analytics'], ['/watch', 'Watchlist'],
+  ['/agents', 'Research Desk'], ['/settings', 'Settings'],
 ] as const
 
 /** The source prototype's three-column composition. All cards use the app's existing data and links. */
@@ -39,10 +45,10 @@ export default function LivingHome({ view, onPortfolio }: { view: PortfolioView;
         <div className="ttt-home-center" dir={dir}>
           <TradingWordmark eager />
           <Suspense fallback={<div className="ttt-home-globe-placeholder" aria-hidden="true" />}><Globe showWordmark={false} /></Suspense>
-          <Link className="btn ttt-home-cta" to="/analyze">{t('Start researching a stock')}<Icon name="analyze" size={19} /></Link>
+          <Link className="btn ttt-home-cta" to="/analyze">{t('Start researching a stock')}<span aria-hidden="true">{lang === 'he' ? '←' : '→'}</span></Link>
         </div>
         <GlassSurface className="ttt-home-watch" dir={dir} aria-labelledby="ttt-home-watch-heading">
-          <h2 id="ttt-home-watch-heading"><Icon name="watch" size={20} />{t('Watchlist')}</h2>
+          <h2 id="ttt-home-watch-heading"><DashboardIcon name="chart" size={20} />{t('Watchlist')}</h2>
           {watch.demo && <p className="ttt-home-source">{t('Prices are not available in demo mode')}</p>}
           {rows.length === 0 ? <p className="ttt-home-source">{t('Your watchlist is empty. Add a symbol below, or from Stock Analysis and the scan results.')}</p> : (
             <ul className="ttt-home-watchlist">
@@ -64,25 +70,28 @@ export default function LivingHome({ view, onPortfolio }: { view: PortfolioView;
               })}
             </ul>
           )}
-          <Link className="ttt-home-panel-link" to="/watch">{t('Open watchlist')}<Icon name="watch" size={15} /></Link>
+          <Link className="ttt-home-panel-link" to="/watch">{t('Open watchlist')}</Link>
         </GlassSurface>
         <GlassSurface className="ttt-home-portfolio" dir={dir} aria-labelledby="ttt-home-portfolio-heading">
-          <h2 id="ttt-home-portfolio-heading"><Icon name="positions" size={20} />{t('My portfolio')}</h2>
+          <h2 id="ttt-home-portfolio-heading"><DashboardIcon name="wallet" size={20} />{t('My portfolio')}</h2>
           <div className="ttt-home-value-label">{t('Estimated portfolio value')}</div>
           <div className="ttt-home-value">{view.value.value == null ? t('Not available') : <bdi>{money(view.value.value)}</bdi>}</div>
           {missing ? <p className="ttt-home-source">{t(REASON_KEYS[missing.code], { symbols: missing.symbols?.join(', ') ?? '' })}</p>
             : <p className="ttt-home-source">{t('See price sources below')}{quoteAge != null && <> · {t('Retrieved')} <bdi>{clockLabel(quoteAge, view.quotes.now)}</bdi></>}</p>}
           <EquityChart compact days={90} />
-          <Link className="ttt-home-panel-link" to="/#portfolio-detail" onClick={onPortfolio}>{t('Open my portfolio')}<Icon name="positions" size={16} /></Link>
+          <Link className="ttt-home-panel-link" to="/#portfolio-detail" onClick={onPortfolio}>{t('Open my portfolio')}</Link>
         </GlassSurface>
       </div>
       <nav className="ttt-home-tiles" aria-label={t('Trading shortcuts')}>
-        {ROOMS.map(([to, label, description, icon]) => (
-          <Link to={to} key={to} onClick={to.startsWith('#') ? onPortfolio : undefined}>
-            <span className="ttt-home-tile-icon"><Icon name={icon} size={29} /></span>
+        {HOME_ROOMS.map(([to, label, description, icon]) => (
+          <Link to={to} key={to} onClick={to === '/#portfolio-detail' ? onPortfolio : undefined}>
+            <span className="ttt-home-tile-icon"><DashboardIcon name={icon} size={29} /></span>
             <b>{t(label)}</b><small>{t(description)}</small>
           </Link>
         ))}
+      </nav>
+      <nav className="ttt-home-extras" aria-label={t('More')}>
+        {WORKSPACE_LINKS.map(([to, label]) => <Link key={to} to={to}>{t(label)}</Link>)}
       </nav>
     </section>
   )
