@@ -592,3 +592,11 @@
   .ttt-home-scene { grid-template-areas: "center" "portfolio" "watch"; grid-template-columns: 1fr; }
   .ttt-home-tiles { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
+
+/* Keep home actions reachable above the fixed mobile navigation, including a 320px phone. */
+.ttt-home-chart .chart-labels { pointer-events: none; }
+.ttt-home-panel-link { position: relative; }
+@media (max-width: 760px) {
+  html:has(.ttt-home-shell) { scroll-padding-block-end: calc(84px + env(safe-area-inset-bottom)); }
+  .ttt-home :is(a, button) { scroll-margin-block-end: calc(82px + env(safe-area-inset-bottom)); }
+}
