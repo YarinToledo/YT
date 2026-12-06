@@ -272,12 +272,17 @@ export function riskUsage(settings: AccountSettings, trades: Trade[], now = new 
   // Limits are measured against the starting capital of the period, i.e. current equity minus the period's P&L.
   const dayPnl = realizedPnl(trades, startOfDay(now))
   const weekPnl = realizedPnl(trades, startOfWeek(now))
+  // Only trading losses count toward the locks: selling a long-term holding at a loss is an investment decision and
+  // does not block short-term trading (the user's policy, 2026-12-06).
+  const tradingClosed = trades.filter(t => t.investment_horizon !== 'LONG_TERM')
+  const dayTradingPnl = realizedPnl(tradingClosed, startOfDay(now))
+  const weekTradingPnl = realizedPnl(tradingClosed, startOfWeek(now))
   // On short-term capital (SHORT_TERM_SHARE of the account at the period's start).
   const tradingCapital = equity * SHORT_TERM_SHARE
   const dailyLimit = ((equity - dayPnl) * SHORT_TERM_SHARE * settings.daily_loss_limit_pct) / 100
   const weeklyLimit = ((equity - weekPnl) * SHORT_TERM_SHARE * settings.weekly_loss_limit_pct) / 100
-  const dailyLoss = Math.max(0, -dayPnl)
-  const weeklyLoss = Math.max(0, -weekPnl)
+  const dailyLoss = Math.max(0, -dayTradingPnl)
+  const weeklyLoss = Math.max(0, -weekTradingPnl)
   return {
     equity,
     tradingCapital,
