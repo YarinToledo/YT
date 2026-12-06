@@ -26,8 +26,8 @@ describe('deposits and withdrawals', () => {
     expect(at('2026-11-20')).toBe(1350)
   })
 
-  it('size risk from equity including deposits', () => {
-    expect(riskUsage(settings, [won], new Date('2026-11-25T12:00:00'), flows).riskPerTrade).toBeCloseTo(1350 * settings.risk_per_trade_pct / 100)
+  it('size risk from short-term capital (25% of equity) including deposits', () => {
+    expect(riskUsage(settings, [won], new Date('2026-11-25T12:00:00'), flows).riskPerTrade).toBeCloseTo(1350 * 0.25 * settings.risk_per_trade_pct / 100)
   })
 
   it('count in the portfolio cash', () => {

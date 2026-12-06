@@ -24,7 +24,7 @@ export default function TechnicalSection({ data }: { data: MarketData }) {
   const weekly = useMemo(() => { try { return weeklyBars(data.bars) } catch { return [] } }, [data])
   const weekTech = useMemo(() => technicals(weekly), [weekly])
   const scenario = tech ? longScenario(tech, settings.min_reward_risk > 0 ? settings.min_reward_risk : 2) : null
-  const sized = scenario && showAmounts ? planPosition({ direction: 'LONG', entry: scenario.entry, stop: scenario.stop, target: scenario.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
+  const sized = scenario && showAmounts ? planPosition({ direction: 'LONG', entry: scenario.entry, stop: scenario.stop, target: scenario.target, equity: usage.tradingCapital, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
 
   if (!tech) return <p className="az-empty-line">{t('Not enough price history for technical analysis.')}</p>
   const short = 'Not enough history'
@@ -69,7 +69,7 @@ export default function TechnicalSection({ data }: { data: MarketData }) {
       {scenario && (
         <div className="az-scenario">
           <div className="az-sub-head"><h3 className="az-sub-title">{t('Calculated long scenario')}</h3></div>
-          <p className="subtle">{t('Stop under nearest support (or 2×ATR) · target at your {rr} ratio · risk {p}% of equity', { rr: ratio(scenario.rr), p: settings.risk_per_trade_pct })}</p>
+          <p className="subtle">{t('Stop under nearest support (or 2×ATR) · target at your {rr} ratio · risk {p}% of short-term capital', { rr: ratio(scenario.rr), p: settings.risk_per_trade_pct })}</p>
           <div className="perf-row">
             <div><span>{t('Entry')}</span><b className="az-num"><bdi>{money(scenario.entry)}</bdi></b></div>
             <div><span>{t('Stop loss')}</span><b className="az-num"><bdi>{money(scenario.stop)}</bdi></b></div>

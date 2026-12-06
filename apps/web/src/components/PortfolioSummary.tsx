@@ -7,6 +7,7 @@ import { portfolioSnapshot, type Horizon } from '../lib/portfolio'
 import { money, pct, px, qty, signedMoney, signedPct, tone, dateTime } from '../lib/format'
 import { isDemo } from '../lib/data'
 import { canShowAccountData, loadErrorReason } from '../lib/loadState'
+import { horizonLocked, NO_STOP_HORIZON } from '../lib/validate'
 
 /**
  * Shown instead of account numbers while the account data is not loaded (first load or failure).
@@ -75,6 +76,8 @@ function PortfolioSummaryLoaded() {
     finally { setBusy(false) }
   }
   async function classify(id: string, value: string) {
+    const trade = trades.find(x => x.id === id)
+    if (trade && horizonLocked(trade) && value !== 'LONG_TERM') return
     setSaving(id)
     try { await updateTrade(id, { investment_horizon: (value || null) as Horizon }) } catch { /* store surfaces the error */ }
     finally { setSaving(null) }
@@ -99,7 +102,7 @@ function PortfolioSummaryLoaded() {
     <section className="card table-card"><div className="card-head"><h2 className="card-title">{t('My holdings')}</h2><span className="subtle">{t('Manual records · no broker synchronization')}</span></div>
       {s.rows.length === 0 ? <div className="empty">{t('No open long holdings. Planned trades do not count as investments.')}</div> : <div className="table-scroll"><table><thead><tr><th>{t('Instrument')}</th><th>{t('Investment horizon')}</th><th>{t('Qty')}</th><th>{t('Entry')}</th><th>{t('Latest available price')}</th><th>{t('Holding value')}</th><th>{t('P&L since entry')}</th><th>{t('Weight in invested holdings')}</th></tr></thead><tbody>{s.rows.map(r => <tr key={r.trade.id}>
         <td><Link className="ticker" to={`/analyze?s=${encodeURIComponent(r.trade.symbol)}`}>{r.trade.symbol}</Link><span className="company">{r.trade.company}</span></td>
-        <td><select aria-label={t('Horizon for {s}', { s: r.trade.symbol })} value={r.trade.investment_horizon ?? ''} disabled={saving != null} onChange={e => classify(r.trade.id, e.target.value)}><option value="">{t('Unclassified')}</option><option value="LONG_TERM">{t('Long term')}</option><option value="SHORT_TERM">{t('Short term')}</option></select></td>
+        <td><select aria-label={t('Horizon for {s}', { s: r.trade.symbol })} value={r.trade.investment_horizon ?? ''} disabled={saving != null} onChange={e => classify(r.trade.id, e.target.value)} title={horizonLocked(r.trade) ? t(NO_STOP_HORIZON) : undefined}><option value="" disabled={horizonLocked(r.trade)}>{t('Unclassified')}</option><option value="LONG_TERM">{t('Long term')}</option><option value="SHORT_TERM" disabled={horizonLocked(r.trade)}>{t('Short term')}</option></select></td>
         <td className="num">{qty(r.trade.quantity)}</td><td className="num">{px(r.trade.entry_price)}</td><td className="num">{px(r.price)}<span className="company">{r.at ? t('Retrieved') + ' ' + dateTime(new Date(r.at).toISOString()) : t('Data unavailable')}</span></td>
         <td className="num">{money(r.value)}</td><td className={`num ${tone(r.gain ?? 0)}`}>{r.gain == null ? '—' : signedMoney(r.gain)}<span className="company">{signedPct(r.gainPct)}</span></td><td className="num">{pct(s.invested > 0 ? (s.complete ? r.value! : r.cost) / s.invested : null, 1)}</td>
       </tr>)}</tbody></table></div>}

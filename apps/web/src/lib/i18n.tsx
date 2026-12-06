@@ -256,7 +256,7 @@ const HE: Record<string, string> = {
   'Avg planned R:R · minimum {v}': 'יחס סיכוי:סיכון ממוצע · מינימום {v}',
   'Weekly loss limit reached. Opening new positions is blocked until the week resets.': 'הגעת למגבלת ההפסד השבועית. פתיחת פוזיציות חדשות חסומה עד תחילת השבוע הבא.',
   'Daily loss limit reached. Opening new positions is blocked until the day resets.': 'הגעת למגבלת ההפסד היומית. פתיחת פוזיציות חדשות חסומה עד מחר.',
-  'Risk per trade: {p}% of equity = {v}. Limits are enforced when you open positions in TOLEDO TRADING TEAM.': 'סיכון לעסקה: {p}% מההון = {v}. המגבלות נאכפות כשפותחים פוזיציות ב-TOLEDO TRADING TEAM.',
+  'Risk per trade: {p}% of short-term capital {c} (25% of the account) = {v}. Limits are enforced when you open positions in TOLEDO TRADING TEAM.': 'סיכון לעסקה: {p}% מהון הטווח הקצר {c} (25% מהחשבון) = {v}. המגבלות נאכפות כשפותחים פוזיציות ב-TOLEDO TRADING TEAM.',
 
   // Activity
   'Recent Activity': 'פעילות אחרונה',
@@ -271,7 +271,7 @@ const HE: Record<string, string> = {
 
   // Planner
   'Trade Planner': 'מתכנן עסקאות',
-  'Position sizing · {p}% of {v}': 'גודל פוזיציה · {p}% מתוך {v}',
+  'Position sizing · {p}% of short-term capital {v}': 'גודל פוזיציה · {p}% מהון הטווח הקצר {v}',
   'RISK-BASED': 'לפי סיכון',
   'Symbol': 'סימול',
   'Setup': 'סטאפ',
@@ -367,7 +367,7 @@ const HE: Record<string, string> = {
 
   // Risk / settings
   'Risk framework': 'מסגרת סיכון',
-  'Percentages of current equity ({v})': 'אחוזים מההון הנוכחי ({v})',
+  'Percentages of short-term capital: {c} = 25% of the account ({v})': 'אחוזים מהון הטווח הקצר: {c} = 25% מהחשבון ({v})',
   'Risk per trade (%)': 'סיכון לעסקה (%)',
   'Risk per trade ($)': 'סיכון לעסקה ($)',
   'Highest price reached ($)': 'המחיר הגבוה ביותר ($)',
@@ -420,8 +420,8 @@ const HE: Record<string, string> = {
   "The lesson's example, 50% success at 2R: {r} a month ({usd}).": 'הדוגמה מהשיעור, 50% הצלחה ביעד 2R: {r} בחודש ({usd}).',
   'A projection from averages, not a forecast. Below 1.5R it is hard to stay profitable after costs.': 'הערכה לפי ממוצעים, לא תחזית. מתחת ל־1.5R קשה להישאר רווחי אחרי עמלות.',
   'Risk unit': 'יחידת סיכון',
-  'Percent of account equity': 'אחוז מההון בחשבון',
-  '{p}% of your account': '{p}% מהחשבון שלך',
+  'Percent of short-term capital (25% of the account)': 'אחוז מהון הטווח הקצר (25% מהחשבון)',
+  '{p}% of short-term capital': '{p}% מהון הטווח הקצר',
   'Position sizing · fixed risk of {r} per trade': 'גודל פוזיציה · סיכון קבוע של {r} לעסקה',
   'Risk amount must be more than $0.': 'סכום הסיכון חייב להיות גדול מ-0$.',
   'Risk {r} is above your default {d}% ({v}) for this trade.': 'סיכון של {r} בעסקה הזו גבוה מברירת המחדל שלך ({d}%, {v}).',
@@ -703,7 +703,7 @@ const HE: Record<string, string> = {
   'Debt/equity {v}: heavily leveraged': 'חוב/הון {v}: מינוף גבוה',
   'Current ratio {v}: short-term liabilities exceed current assets': 'יחס שוטף {v}: ההתחייבויות לטווח קצר גבוהות מהנכסים השוטפים',
   'Trade scenario (long)': 'תרחיש עסקה (לונג)',
-  'Stop under nearest support (or 2×ATR) · target at your {rr} ratio · risk {p}% of equity': 'סטופ מתחת לתמיכה הקרובה (או 2×ATR) · יעד לפי היחס שלך {rr} · סיכון {p}% מההון',
+  'Stop under nearest support (or 2×ATR) · target at your {rr} ratio · risk {p}% of short-term capital': 'סטופ מתחת לתמיכה הקרובה (או 2×ATR) · יעד לפי היחס שלך {rr} · סיכון {p}% מהון הטווח הקצר',
   'Resistance at {v} sits before the target; price has to break it.': 'יש התנגדות ב-{v} לפני היעד. המחיר יצטרך לפרוץ אותה.',
   'The technical picture is bearish. A long trade here goes against the trend.': 'התמונה הטכנית שלילית. עסקת לונג כאן היא נגד המגמה.',
   'Send to trade planner': 'העבר למתכנן העסקאות',

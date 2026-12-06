@@ -59,7 +59,7 @@ function RiskPage() {
   return (
     <section className="grid two-col">
       <article className="card">
-        <div className="card-head"><div><div className="card-title">{t('Risk framework')}</div><div className="subtle">{t('Percentages of current equity ({v})', { v: money(usage.equity) })}</div></div></div>
+        <div className="card-head"><div><div className="card-title">{t('Risk framework')}</div><div className="subtle">{t('Percentages of short-term capital: {c} = 25% of the account ({v})', { c: money(usage.tradingCapital), v: money(usage.equity) })}</div></div></div>
         <SettingsFields fields={[
           { key: 'risk_per_trade_pct', label: 'Risk per trade (%)', min: 0, max: 100, hint: 'Sizes every position in the planner.' },
           { key: 'min_reward_risk', label: 'Minimum reward : risk', min: 0, hint: 'Planner warns below this.' },

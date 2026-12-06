@@ -153,4 +153,8 @@ export const PORTFOLIO_HE: Record<string, string> = {
   'Enter a symbol.': 'הזן סימול.',
   'The amount is less than the price of one share.': 'הסכום נמוך ממחיר של מניה אחת.',
   'The purchase time cannot be in the future.': 'מועד הקנייה לא יכול להיות בעתיד.',
+  'No stop recorded, so this holding can only be long term. Add a stop (Edit) to change it.': 'אין סטופ רשום, לכן ההחזקה יכולה להיות רק לטווח ארוך. כדי לשנות, הוסף סטופ (עריכה).',
+  'No price: the last trade is from an earlier session': 'אין מחיר: העסקה האחרונה היא מסשן קודם',
+  'Last trade on {date} · not a current price': 'עסקה אחרונה ב־{date} · לא מחיר עדכני',
+  'Last trade is from an earlier session · not a current price': 'העסקה האחרונה מסשן קודם · לא מחיר עדכני',
 }

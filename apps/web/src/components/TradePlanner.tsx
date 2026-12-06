@@ -17,11 +17,12 @@ const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
   const { settings, usage, watchlist, createTrade } = useStore()
   const t = useT()
   const [params, setParams] = useSearchParams()
-  const [symbol, setSymbol] = useState(params.get('symbol') ?? 'NVDA')
+  // Starts empty: sample prices next to a real symbol read as levels for that stock and could be saved or opened.
+  const [symbol, setSymbol] = useState(params.get('symbol') ?? '')
   const [direction, setDirection] = useState<Direction>('LONG')
-  const [entry, setEntry] = useState('100')
-  const [stop, setStop] = useState('98')
-  const [target, setTarget] = useState('106')
+  const [entry, setEntry] = useState('')
+  const [stop, setStop] = useState('')
+  const [target, setTarget] = useState('')
   // Per-trade overrides; defaults come from Risk Management settings.
   const [riskPct, setRiskPct] = useState(String(settings.risk_per_trade_pct))
   const [rr, setRr] = useState(String(settings.min_reward_risk))
@@ -33,7 +34,7 @@ const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
   const setRiskUnit = (u: 'pct' | 'usd') => {
     setRiskUnitPref(u)
     // First switch to dollars: start from what the current percent means in dollars.
-    if (u === 'usd' && !riskUsd) { const pct = parseNum(riskPct); if (pct != null && usage.equity > 0) setRiskUsd(String(Math.round((usage.equity * pct) / 100))) }
+    if (u === 'usd' && !riskUsd) { const pct = parseNum(riskPct); if (pct != null && usage.tradingCapital > 0) setRiskUsd(String(Math.round((usage.tradingCapital * pct) / 100))) }
   }
   const [setup, setSetup] = useState('')
   const [busy, setBusy] = useState(false)
@@ -46,19 +47,20 @@ const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
       const e = params.get('entry'), st = params.get('stop'), tg = params.get('target')
       // `direction=short` from the day plan (short setups); anything else, or none, is a long.
       const dir: Direction = /^short$/i.test(params.get('direction') ?? '') ? 'SHORT' : 'LONG'
-      if (e) { setEntry(e); setDirection(dir) }
-      if (st) setStop(st)
-      if (tg) { setTarget(tg); setRr('') }
+      // Levels come only from the link. Whatever is missing is cleared, so numbers typed for another stock never
+      // stay next to this symbol (the watchlist's "Plan trade" sends a symbol alone).
+      setDirection(dir)
+      setEntry(e ?? '')
+      setStop(st ?? '')
+      setTarget(tg ?? '')
+      setRr(tg ? '' : String(settings.min_reward_risk))
       const su = params.get('setup')
-      if (su) setSetup(t(su))
-      // From the scanner with a tag but no levels yet (they come from a candle on the day): clear the sample prices
-      // instead of leaving numbers that belong to another stock.
-      if (su && !e) { setEntry(''); setStop(''); setTarget(''); setDirection(dir) }
+      setSetup(su ? t(su) : '')
       for (const k of ['symbol', 'entry', 'stop', 'target', 'setup', 'direction']) params.delete(k)
       setParams(params, { replace: true })
-      if (e || su) (ref as React.RefObject<HTMLElement> | null)?.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      ;(ref as React.RefObject<HTMLElement> | null)?.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }
-  }, [params, setParams, ref, t])
+  }, [params, setParams, ref, t, settings.min_reward_risk])
 
   // With an R:R set, the target is derived from entry and stop; typing a target switches to manual.
   const rrNum = parseNum(rr)
@@ -71,23 +73,24 @@ const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
   const riskNum = parseNum(riskPct)
   const usdNum = parseNum(riskUsd)
   const riskOk = usd ? usdNum != null && usdNum > 0 : riskNum != null && riskNum > 0 && riskNum <= 100
-  const defaultUsd = (usage.equity * settings.risk_per_trade_pct) / 100
+  const defaultUsd = (usage.tradingCapital * settings.risk_per_trade_pct) / 100
 
   const result = planPosition({
     direction,
     entry: entryNum ?? 0,
     stop: stopNum ?? 0,
     target: parseNum(targetValue) ?? 0,
-    equity: usage.equity,
+    equity: usage.tradingCapital,
     riskPct: !usd && riskOk ? riskNum! : 0,
     riskDollars: usd ? (riskOk ? usdNum! : 0) : undefined,
     fractional: settings.fractional_shares,
   })
   const sym = normalizeSymbol(symbol)
   const symOk = /^[A-Z0-9.\-]{1,12}$/.test(sym)
+  const blank = entry.trim() === '' && stop.trim() === ''
   const reason = openBlockReason(usage)
   const block = reason && t(reason)
-  const overDefault = riskOk && (usd ? usage.equity > 0 && usdNum! > defaultUsd + 0.005 : riskNum! > settings.risk_per_trade_pct + 1e-9)
+  const overDefault = riskOk && (usd ? usage.tradingCapital > 0 && usdNum! > defaultUsd + 0.005 : riskNum! > settings.risk_per_trade_pct + 1e-9)
   const lowRR = result.ok && result.rr + 1e-9 < settings.min_reward_risk
 
   async function save(status: 'PLANNED' | 'OPEN') {
@@ -110,7 +113,7 @@ const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
   return (
     <article className="card" ref={ref}>
       <div className="card-head">
-        <div><div className="card-title">{t('Trade Planner')}</div><div className="subtle">{usd ? t('Position sizing · fixed risk of {r} per trade', { r: riskOk ? money(usdNum!) : '—' }) : t('Position sizing · {p}% of {v}', { p: riskOk ? riskNum! : '—', v: money(usage.equity) })}</div></div>
+        <div><div className="card-title">{t('Trade Planner')}</div><div className="subtle">{usd ? t('Position sizing · fixed risk of {r} per trade', { r: riskOk ? money(usdNum!) : '—' }) : t('Position sizing · {p}% of short-term capital {v}', { p: riskOk ? riskNum! : '—', v: money(usage.tradingCapital) })}</div></div>
         <span className="subtle">{t('RISK-BASED')}</span>
       </div>
       <form className="trade-form" onSubmit={e => { e.preventDefault(); save('PLANNED') }}>
@@ -132,7 +135,7 @@ const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
               <button type="button" aria-pressed={usd} className={usd ? 'active' : ''} onClick={() => setRiskUnit('usd')}>$</button>
             </div>
           </div>
-          <div className="hint">{usd ? (usage.equity > 0 ? t('{p}% of your account', { p: riskOk ? ((usdNum! / usage.equity) * 100).toFixed(2) : '—' }) : '') : t('Percent of account equity')}</div>
+          <div className="hint">{usd ? (usage.tradingCapital > 0 ? t('{p}% of short-term capital', { p: riskOk ? ((usdNum! / usage.tradingCapital) * 100).toFixed(2) : '—' }) : '') : t('Percent of short-term capital (25% of the account)')}</div>
         </div>
         <div className="field"><label>{t('Reward : risk (1:X)')}</label><input type="number" inputMode="decimal" min="0" step="any" value={rr} onChange={e => setRr(e.target.value)} placeholder={t('Manual target')} /><div className="hint">{rrNum != null ? t('Target is calculated from this ratio') : t('Empty = enter target manually')}</div></div>
 
@@ -147,12 +150,12 @@ const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
             <span>{t('R:R')} <b className={lowRR ? 'warn' : ''}>{ratio(result.rr)}</b></span>
           </div>
         ) : (
-          <div className="form-result error" aria-live="polite">{t(result.error)}</div>
+          <div className={`form-result${blank ? '' : ' error'}`} aria-live="polite">{t(result.error)}</div>
         )}
 
-        {(lowRR || block || overDefault || (result.ok && result.positionValue > usage.equity) || !symOk) && (
+        {(lowRR || block || overDefault || (result.ok && result.positionValue > usage.equity) || (!symOk && sym !== '')) && (
           <div className="warnings">
-            {!symOk && <div className="warning">{t('Enter a valid symbol (letters, digits, dots, dashes).')}</div>}
+            {!symOk && sym !== '' && <div className="warning">{t('Enter a valid symbol (letters, digits, dots, dashes).')}</div>}
             {overDefault && <div className="warning">{usd
               ? t('Risk {r} is above your default {d}% ({v}) for this trade.', { r: money(usdNum!), d: settings.risk_per_trade_pct, v: money(defaultUsd) })
               : t('Risk {p}% is above your default {d}% for this trade.', { p: riskNum!, d: settings.risk_per_trade_pct })}</div>}

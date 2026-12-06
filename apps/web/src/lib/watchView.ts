@@ -10,6 +10,7 @@ import type { Quote } from './market'
 import type { IbkrPrice } from './ibkrPrices'
 import type { Trade, WatchItem } from './types'
 import { QUOTE_VALID_MIN } from './portfolioView'
+import { quoteTimeOf } from './quoteTime'
 
 /** A retrieved price older than this is labelled old (same validity the portfolio screen uses). */
 export const WATCH_RECENT_MIN = QUOTE_VALID_MIN
@@ -72,20 +73,7 @@ export interface WatchRequest {
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
-/**
- * The exchange time of a quote. The market-data function forwards FMP's `timestamp` (Unix seconds) and fetchQuotes
- * keeps it in the cached object even though the Quote type does not declare it. A missing, implausible or
- * future time (later than the retrieval) returns null, and the screen falls back to the retrieval time.
- */
-export function quoteTimeOf(q: Quote | undefined): number | null {
-  const raw = (q as { timestamp?: unknown } | undefined)?.timestamp
-  if (!finite(raw) || raw <= 0) return null
-  const ms = raw < 1e11 ? raw * 1000 : raw
-  if (ms < Date.UTC(2000, 0, 1)) return null
-  const at = q?.at
-  if (finite(at) && ms > at + 5 * 60_000) return null
-  return ms
-}
+export { quoteTimeOf } from './quoteTime'
 
 /**
  * fetchQuotes splits long lists into requests of up to 30 symbols, so the list length is no reason for a missing

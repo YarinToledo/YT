@@ -3,6 +3,7 @@ import { useT } from './i18n'
 import { api, type Prefs } from './data'
 import { contributedCapital, riskUsage, type RiskUsage } from './calc'
 import { DEFAULT_SETTINGS, type AccountSettings, type CashFlow, type Trade, type TradeInput, type WatchItem } from './types'
+import { dbErrorKey } from './validate'
 import { cachedPrefs, cachePrefs, legacyPrefs } from './prefs'
 import { INITIAL_LOAD_STATE, isFirstLoad, loadReducer, reloadGate, type LoadStatus } from './loadState'
 
@@ -118,7 +119,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await reload()
       if (ok) notify(ok)
     } catch (e) {
-      notify(t('Error: {msg}', { msg: (e as Error).message }))
+      const msg = (e as Error).message
+      const key = dbErrorKey(msg)
+      notify(key ? t(key) : t('Error: {msg}', { msg }))
       throw e
     }
   }, [reload, notify, t])

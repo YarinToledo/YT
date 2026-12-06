@@ -72,7 +72,7 @@ export default function PlanSettings({ onClose }: { onClose(): void }) {
   const [d, setD] = useState<Draft>(() => toDraft(parsePlanSettings(raw), riskUnit, riskUsd))
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD(x => ({ ...x, [k]: v }))
   const setTarget = (k: keyof PlanTargets, v: string) => setD(x => ({ ...x, targets: { ...x.targets, [k]: v } }))
-  const fromPct = usage.equity > 0 ? (usage.equity * settings.risk_per_trade_pct) / 100 : null
+  const fromPct = usage.tradingCapital > 0 ? (usage.tradingCapital * settings.risk_per_trade_pct) / 100 : null
   const preview = fromDraft(d)
   const usdOk = d.unit === 'pct' || ((num(d.usd) ?? 0) > 0)
 

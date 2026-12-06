@@ -89,6 +89,22 @@ describe('equityCurve', () => {
 
 describe('riskUsage', () => {
   const now = new Date(2026, 10, 12, 15) // Thursday
+  it('measures risk and loss limits on short-term capital: 25% of the account', () => {
+    const acct = { ...DEFAULT_SETTINGS, starting_capital: 3810, risk_per_trade_pct: 1.5, daily_loss_limit_pct: 3, weekly_loss_limit_pct: 6 }
+    const u = riskUsage(acct, [], now)
+    expect(u.equity).toBeCloseTo(3810)
+    expect(u.tradingCapital).toBeCloseTo(952.5)
+    expect(u.riskPerTrade).toBeCloseTo(14.2875)
+    expect(u.dailyLimit).toBeCloseTo(28.575)
+    expect(u.weeklyLimit).toBeCloseTo(57.15)
+  })
+  it('locks the day at 3% of short-term capital, not of the whole account', () => {
+    const acct = { ...DEFAULT_SETTINGS, starting_capital: 3810 + 29, daily_loss_limit_pct: 3, weekly_loss_limit_pct: 6 }
+    const small = t({ exit_price: 97.5, quantity: 8, closed_at: new Date(2026, 10, 12, 10).toISOString() }) // -20
+    const big = t({ exit_price: 96.375, quantity: 8, closed_at: new Date(2026, 10, 12, 10).toISOString() }) // -29
+    expect(riskUsage({ ...acct, starting_capital: 3830 }, [small], now).dailyLocked).toBe(false)
+    expect(riskUsage(acct, [big], now).dailyLocked).toBe(true)
+  })
   it('locks after daily loss limit', () => {
     const loss = t({ exit_price: 96, quantity: 8, closed_at: new Date(2026, 10, 12, 10).toISOString() }) // -32
     const u = riskUsage(DEFAULT_SETTINGS, [loss], now)
