@@ -74,7 +74,7 @@ export default function Layout({ email }: { email: string | null }) {
   useEffect(() => { if (!hash) window.scrollTo(0, 0) }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="app">
+    <div className="app ttt-shell">
       <a className="skip-link" href="#workspace">{t('Skip to content')}</a>
       <aside className="sidebar">
         <Brand />

@@ -1,0 +1,131 @@
+/* V03.2: retain the app's native routes and stock data; port only the visual language. */
+.ttt-shell {
+  --ttt-rail-bg: #0d0a17;
+  --ttt-shell-line: #503565;
+  --ttt-active-line: #a76ce1;
+  --ttt-lilac: #dcbcff;
+  --ttt-nav-active: linear-gradient(145deg, #502381, #2b1546 74%);
+  --ttt-panel-fill: linear-gradient(145deg, #241637, #151020 78%);
+}
+.ttt-shell .sidebar {
+  background: radial-gradient(ellipse at 25% 2%, #241039, transparent 55%), var(--ttt-rail-bg);
+  border-inline-end-color: var(--ttt-shell-line);
+}
+.ttt-shell .sidebar .brand {
+  position: relative;
+  padding-block-end: 18px;
+  border-bottom-color: var(--ttt-shell-line);
+}
+.ttt-shell .brand-mark { box-shadow: 0 0 16px #a75af83c; }
+.ttt-shell .sidebar .brand::after {
+  content: "";
+  position: absolute;
+  inset-block-end: -1px;
+  inset-inline-start: 0;
+  width: 62%;
+  height: 1px;
+  background: linear-gradient(90deg, #ae64f9, transparent);
+  pointer-events: none;
+}
+.ttt-shell .sidebar .brand:dir(rtl)::after { transform: scaleX(-1); }
+.ttt-shell .sidebar .nav a {
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: #d0c4df;
+}
+.ttt-shell .sidebar .nav a .ico { color: #c6a7e5; }
+.ttt-shell .sidebar .nav a:hover:not(.active) {
+  background: #251638;
+  border-color: #694587;
+  color: #f5ebff;
+}
+.ttt-shell .sidebar .nav a.active,
+.ttt-shell .header-more.active,
+.ttt-shell .bottom-nav a.active {
+  background: var(--ttt-nav-active);
+  color: #fff;
+  border-color: var(--ttt-active-line);
+  box-shadow: inset 0 0 15px #aa64f222, 0 5px 15px #130a25a0;
+}
+.ttt-shell .sidebar .nav a.active .ico { color: #f1dbff; }
+.ttt-shell .sidebar .nav a.active::before { background: #e1b8ff; }
+.ttt-shell .sidebar .side-more { border-top-color: var(--ttt-shell-line); }
+.ttt-shell .topbar { border-bottom-color: var(--ttt-shell-line); }
+
+.ttt-analysis .az-search-card {
+  background: radial-gradient(ellipse at 80% 0%, #67329744, transparent 67%), var(--ttt-panel-fill);
+  border-color: #77509b;
+  box-shadow: inset 0 1px 0 #dda4ff28, 0 10px 28px #0005;
+}
+.ttt-analysis:dir(rtl) .az-search-card {
+  background: radial-gradient(ellipse at 20% 0%, #67329744, transparent 67%), var(--ttt-panel-fill);
+}
+.ttt-analysis-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block-end: 16px;
+  color: var(--ttt-lilac);
+  font: 650 .72rem/1.3 ui-monospace, monospace;
+  letter-spacing: .11em;
+}
+.ttt-analysis-emblem {
+  display: grid;
+  place-items: center;
+  width: 39px;
+  height: 39px;
+  color: #f0d9ff;
+  background: #2d1746;
+  border: 1px solid #8756b2;
+  border-radius: 11px;
+  box-shadow: 0 0 18px #9e53e732;
+}
+.ttt-analysis .az-search input[type=search] {
+  background: #100b1c;
+  border-color: #765292;
+}
+.ttt-analysis .az-quick .chip { min-height: 44px; }
+.ttt-analysis .az-nav {
+  padding: 10px;
+  background: #15101f;
+  border: 1px solid #503565;
+  border-radius: 14px;
+}
+.ttt-analysis .az-nav a {
+  min-height: 44px;
+  background: #211531;
+  border-color: #5b4175;
+}
+.ttt-analysis .az-nav a[aria-current=true] {
+  background: var(--ttt-nav-active);
+  border-color: var(--ttt-active-line);
+  color: #fff;
+}
+.ttt-analysis .az-nav a:hover { border-color: var(--ttt-active-line); }
+.ttt-analysis .az-sec {
+  background: var(--ttt-panel-fill);
+  border-color: #5f4281;
+  box-shadow: inset 0 1px 0 #e0b6ff14;
+}
+.ttt-analysis .az-sec-n { background: #261739; color: #e7c9ff; border-color: #9362b9; }
+.ttt-analysis .analysis-empty {
+  text-align: start;
+  padding: clamp(16px, 3.1vw, 30px);
+  border: 1px dashed #694889;
+  border-radius: 16px;
+  background: #130e1d;
+}
+.ttt-analysis .analysis-empty h2 { color: #efdfff; }
+
+@media (max-width: 760px) {
+  .ttt-shell .bottom-nav {
+    background: linear-gradient(180deg, #191023, var(--ttt-rail-bg));
+    border-top-color: var(--ttt-shell-line);
+  }
+  .ttt-shell .bottom-nav a.active .icon { color: #f0dcff; }
+  .ttt-analysis .az-nav { padding: 7px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ttt-shell .sidebar .nav a,
+  .ttt-analysis .az-nav a { transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
+}

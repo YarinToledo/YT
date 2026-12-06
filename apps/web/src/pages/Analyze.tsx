@@ -14,6 +14,7 @@ import {
   type Lens, type SavedLoad, type SearchChoice, type SectionId,
 } from '../lib/analyzeView'
 import AnalysisMap from '../components/AnalysisMap'
+import Icon from '../components/Icon'
 import CompanySearch from '../components/analyze/CompanySearch'
 import { Section } from '../components/analyze/Section'
 import SummarySection from '../components/analyze/SummarySection'
@@ -141,8 +142,14 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
   const searchLabel = current ? (name ? `${name} · ${current}` : current) : null
 
   return (
-    <div className="stack stock-analysis az-page">
+    <div className={`stack stock-analysis az-page${focus === 'all' ? ' ttt-analysis' : ''}`}>
       <article className="card az-search-card">
+        {focus === 'all' && (
+          <div className="ttt-analysis-identity">
+            <span className="ttt-analysis-emblem"><Icon name="analyze" size={22} /></span>
+            <span dir="ltr" lang="en">TTT <span aria-hidden="true">/</span> STOCK ANALYSIS</span>
+          </div>
+        )}
         <CompanySearch id="az-company-search" label="Company name or symbol" placeholder="NVIDIA, MSFT or פלנטיר"
           idleStatus="Search by company name (English or Hebrew) or type a symbol and press Enter."
           loadingStatus="Opening the analysis…" selectedLabel={searchLabel} allowSymbol onChoose={choose} />

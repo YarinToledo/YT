@@ -4,5 +4,6 @@ import App from './App'
 import { LangProvider } from './lib/i18n'
 import './styles.css'
 import './workspace.css'
+import './living-interface.css'
 
 createRoot(document.getElementById('root')!).render(<StrictMode><LangProvider><App /></LangProvider></StrictMode>)
