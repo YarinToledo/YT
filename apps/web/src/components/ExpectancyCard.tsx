@@ -4,6 +4,7 @@ import { expectancyR, inRecommendedZone, journalR, nearestCell, LESSON_COSTS_R, 
 import { money, pct, rMult } from '../lib/format'
 import { useT } from '../lib/i18n'
 import { useStore } from '../lib/store'
+import { tradingTrades } from '../lib/calc'
 import { parseNum } from '../lib/validate'
 
 const KEY = 'tradepilot-expectancy'
@@ -12,7 +13,8 @@ const load = () => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') 
 /** Expected R per trade by win rate × target (from the risk-management lesson), with your journal's cell marked. */
 export default function ExpectancyCard() {
   const t = useT()
-  const { trades, usage, settings, prefs } = useStore()
+  const { trades: all, usage, settings, prefs } = useStore()
+  const trades = useMemo(() => tradingTrades(all), [all])
   const j = useMemo(() => journalR(trades), [trades])
   const saved = useMemo(load, [])
 

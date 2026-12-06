@@ -3,13 +3,15 @@ import { monthlySummary, reachShare, type MonthRow } from '../lib/monthly'
 import { pct, rMult, signedMoney, tone } from '../lib/format'
 import { useLang, useT } from '../lib/i18n'
 import { useStore } from '../lib/store'
+import { tradingTrades } from '../lib/calc'
 import { useTargetR } from '../lib/targetR'
 
 /** Per-month results: theoretical (fixed target) vs actual, and how far trades ran — from the trade-journal lesson. */
 export default function MonthlySummary() {
   const t = useT()
   const { lang } = useLang()
-  const { trades } = useStore()
+  const all = useStore().trades
+  const trades = useMemo(() => tradingTrades(all), [all])
   const [target, setTarget] = useTargetR()
   const { months, total } = useMemo(() => monthlySummary(trades, target), [trades, target])
   const reach = useMemo(() => reachShare(trades), [trades])

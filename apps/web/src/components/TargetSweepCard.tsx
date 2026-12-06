@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useStore } from '../lib/store'
+import { tradingTrades } from '../lib/calc'
 import { useT } from '../lib/i18n'
 import { pct, rMult, tone } from '../lib/format'
 import { filterTrades, NO_FILTER, setupsInUse, targetSweep, type SweepFilter } from '../lib/sweep'
@@ -9,7 +10,8 @@ const MIN_SAMPLE = 20
 /** Target sweep from the strategy lessons: win rate and R per trade at fixed targets of 1R–5R, per strategy. */
 export default function TargetSweepCard() {
   const t = useT()
-  const { trades } = useStore()
+  const all = useStore().trades
+  const trades = useMemo(() => tradingTrades(all), [all])
   const [f, setF] = useState<SweepFilter>(NO_FILTER)
   const setups = useMemo(() => setupsInUse(trades), [trades])
   const s = useMemo(() => targetSweep(filterTrades(trades, f)), [trades, f])
