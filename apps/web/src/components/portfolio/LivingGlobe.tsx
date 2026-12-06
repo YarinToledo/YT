@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLang } from '../../lib/i18n'
 import rawPoints from './livingGlobeDots.json'
+import TradingWordmark from '../living/TradingWordmark'
 
 const RAD = Math.PI / 180
 const ISRAEL = { lon: 34.78 * RAD, lat: 32.08 * RAD }
@@ -160,6 +161,7 @@ export default function LivingGlobe() {
   }
   return (
     <aside className="ttt-globe" aria-label={he ? 'גלובוס TTT' : 'TTT globe'}>
+      <TradingWordmark alt="" />
       <div className="ttt-globe-stage">
         <div className="ttt-globe-tag" dir="ltr">TTT <span aria-hidden="true">/</span> GLOBAL NETWORK</div>
         <canvas

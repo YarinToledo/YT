@@ -4,6 +4,8 @@ import { useStore } from '../lib/store'
 import { LangToggle, useT } from '../lib/i18n'
 import Icon from './Icon'
 import SystemStatus from './SystemStatus'
+import TradingWordmark from './living/TradingWordmark'
+import WorkspaceHeading from './living/WorkspaceHeading'
 import { loadErrorReason } from '../lib/loadState'
 import { dateTime } from '../lib/format'
 import { navSection, PRIMARY } from '../lib/navSection'
@@ -40,18 +42,8 @@ const OWN_LOAD_CARD = new Set(['/settings', '/risk', '/plan'])
 
 function Brand() {
   return (
-    <div className="brand">
-      <img
-        className="brand-mark"
-        src="/logo-mark.png"
-        alt=""
-        width="40"
-        height="40"
-      />
-      <div className="brand-wordmark" dir="ltr">
-        <div className="brand-name">TOLEDO</div>
-        <div className="brand-sub">TRADING TEAM</div>
-      </div>
+    <div className="brand ttt-brand">
+      <TradingWordmark eager />
     </div>
   )
 }
@@ -89,12 +81,9 @@ export default function Layout({ email }: { email: string | null }) {
           <Link to="/more" {...navProps('/more')}><span className="ico"><Icon name="more" /></span>{t('More')}</Link>
         </nav>
       </aside>
-      <main id="workspace" tabIndex={-1}>
+      <main id="workspace" className="ttt-workspace" tabIndex={-1}>
         <header className="topbar">
-          <div className="topbar-left">
-            <img className="topbar-mark" src="/logo-mark.png" alt="" width="28" height="28" />
-            <h1 className="page-title">{t(page.title)}</h1>
-          </div>
+          <WorkspaceHeading title={t(page.title)} icon={page.ico} />
           <div className="top-actions">
             {/* System status slot: the shared status component (service / TWS / market data) renders here. */}
             <SystemStatus compact />
