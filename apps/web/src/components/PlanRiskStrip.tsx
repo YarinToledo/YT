@@ -34,7 +34,7 @@ export default function PlanRiskStrip({ budget, tradesToday, day = null, planSet
       <button type="button" className="plan-strip-item plan-strip-btn" onClick={onOpenSettings} aria-haspopup="dialog">
         <span>{t('Risk unit')}</span>
         <b dir="ltr">{budget.riskUsd != null ? usdTxt(budget.riskUsd) : '—'}</b>
-        <small>{budget.unit === 'usd' ? t('Fixed dollars per trade · tap to change') : t('{p}% of the account · tap to change', { p: settings.risk_per_trade_pct })}</small>
+        <small>{budget.unit === 'usd' ? t('Fixed dollars per trade · tap to change') : t('{p}% of short-term capital · tap to change', { p: settings.risk_per_trade_pct })}</small>
       </button>
       <div className={`plan-strip-item${atLimit ? ' warn' : ''}`}>
         <span>{day ? <Tx k="Trades opened on {day}" v={lv({ day })} /> : t('Trades opened today')}</span>

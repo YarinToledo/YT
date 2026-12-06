@@ -5,7 +5,8 @@ import { fetchQuotes, type Quote } from '../../lib/market'
 import { portfolioSnapshot } from '../../lib/portfolio'
 import { holdingsView, type HoldingGroup } from '../../lib/holdingsView'
 import { checkQuote } from '../../lib/portfolioView'
-import { money, pct, px, qty, signedMoney, signedPct, tone } from '../../lib/format'
+import { money, pct, px, qty, shortDate, signedMoney, signedPct, tone } from '../../lib/format'
+import { staleExchangeDay } from '../../lib/quoteTime'
 import { isDemo } from '../../lib/data'
 import { ibkrLabelText, withIbkrFallback } from '../../lib/ibkrPrices'
 import { canShowAccountData } from '../../lib/loadState'
@@ -101,6 +102,10 @@ function missingReason(g: HoldingGroup, prices: HoldingQuotes, t: T, lang: strin
       return at != null ? t('Price expired · retrieved {time}, valid 15 min', { time: hhmm(at, lang) }) : t('Price expired · valid 15 min')
     }
     case 'future': return t('Price time is later than this device clock')
+    case 'old-exchange': {
+      const day = staleExchangeDay(prices.quotes[g.symbol], prices.now)
+      return day ? t('Last trade on {date} · not a current price', { date: shortDate(`${day}T12:00:00`) }) : t('Last trade is from an earlier session · not a current price')
+    }
     case 'error': return t('The price request failed')
     case 'demo': return t('Demo mode: no market prices')
     case 'short': return t('Short sales are not valued on this screen')

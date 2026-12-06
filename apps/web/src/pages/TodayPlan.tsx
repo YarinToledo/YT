@@ -57,7 +57,7 @@ function TodayPlanPage() {
   const settingsKey = JSON.stringify(planSettings)
   const [riskUnit] = usePref<'pct' | 'usd'>('riskUnit', 'pct', isUnit)
   const [riskUsd] = usePref<string>('riskUsd', '', isStr)
-  const budget = riskBudget({ riskUnit, riskUsd }, usage.equity, settings.risk_per_trade_pct)
+  const budget = riskBudget({ riskUnit, riskUsd }, usage.tradingCapital, settings.risk_per_trade_pct)
 
   const [wall, setWall] = useState(() => Date.now())          // the clock ticks every 30 s
   const today = etDay(wall)

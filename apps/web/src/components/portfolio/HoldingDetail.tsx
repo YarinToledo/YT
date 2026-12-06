@@ -6,6 +6,7 @@ import { money, pct, px, qty, shortDate, signedMoney, signedPct, tone } from '..
 import { recordedStop, recordedTarget, type HoldingGroup, type SharedField } from '../../lib/holdingsView'
 import type { Horizon } from '../../lib/portfolio'
 import { useTradeDialog } from '../TradeDialog'
+import { horizonLocked, NO_STOP_HORIZON } from '../../lib/validate'
 
 const HORIZON_LABEL: Record<string, string> = { LONG_TERM: 'Long term', SHORT_TERM: 'Short term' }
 export const horizonLabel = (h: Horizon | undefined) => (h ? HORIZON_LABEL[h] : 'Unclassified')
@@ -35,6 +36,8 @@ export default function HoldingDetail({ group, id }: { group: HoldingGroup; id?:
 
   // Same call the holdings table used before (PortfolioSummary): one lot at a time.
   async function classify(tradeId: string, value: string) {
+    const lot = group.lots.find(l => l.trade.id === tradeId)?.trade
+    if (lot && horizonLocked(lot) && value !== 'LONG_TERM') return
     setSaving(tradeId)
     try { await updateTrade(tradeId, { investment_horizon: (value || null) as Horizon }) } catch { /* the store shows the error */ }
     finally { setSaving(null) }
@@ -84,11 +87,12 @@ export default function HoldingDetail({ group, id }: { group: HoldingGroup; id?:
                 {isLong && (
                   <label className="hl-horizon">
                     <span>{t('Investment horizon')}</span>
-                    <select aria-label={t('Horizon for {s}', { s: lot.symbol })} value={lot.investment_horizon ?? ''} disabled={saving != null} onChange={e => classify(lot.id, e.target.value)}>
-                      <option value="">{t('Unclassified')}</option>
+                    <select aria-label={t('Horizon for {s}', { s: lot.symbol })} value={lot.investment_horizon ?? ''} disabled={saving != null} onChange={e => classify(lot.id, e.target.value)} title={horizonLocked(lot) ? t(NO_STOP_HORIZON) : undefined}>
+                      <option value="" disabled={horizonLocked(lot)}>{t('Unclassified')}</option>
                       <option value="LONG_TERM">{t('Long term')}</option>
-                      <option value="SHORT_TERM">{t('Short term')}</option>
+                      <option value="SHORT_TERM" disabled={horizonLocked(lot)}>{t('Short term')}</option>
                     </select>
+                    {horizonLocked(lot) && <small className="subtle">{t(NO_STOP_HORIZON)}</small>}
                   </label>
                 )}
                 <div className="row-actions">

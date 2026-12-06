@@ -21,6 +21,8 @@ export type PriceState =
   | 'expired'
   /** The quote is dated later than this device's clock, so the snapshot does not use it. */
   | 'future'
+  /** Retrieved recently, but the price last traded before the latest session (portfolioView.checkQuote 'old-exchange'). */
+  | 'old-exchange'
   /** No quote came back for this symbol, or it came back without a price. */
   | 'missing'
   /** The quote request failed. */
@@ -107,7 +109,8 @@ function explain(symbol: string, direction: Direction, opts: HoldingsViewOptions
   const q = opts.quotes?.[symbol]
   if (q && q.price != null && Number.isFinite(q.price) && q.price > 0 && q.at != null) {
     // Same validity rule as the snapshot (portfolioView.checkQuote), so the list and the header give the same reason.
-    if (opts.now != null && checkQuote(q, opts.now).problem === 'future') return { state: 'future', error: null }
+    const problem = opts.now != null ? checkQuote(q, opts.now).problem : null
+    if (problem === 'future' || problem === 'old-exchange') return { state: problem, error: null }
     return { state: 'expired', error: null }
   }
   if (q?.error) return { state: 'missing', error: q.error }

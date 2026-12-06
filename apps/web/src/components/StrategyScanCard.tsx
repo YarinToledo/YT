@@ -72,7 +72,7 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
 
   const card = (h: StrategyHit) => {
     const levels = validLevels(h.levels)
-    const sized = levels && showAmounts ? planPosition({ direction: 'LONG', entry: levels.entry, stop: levels.stop, target: levels.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
+    const sized = levels && showAmounts ? planPosition({ direction: 'LONG', entry: levels.entry, stop: levels.stop, target: levels.target, equity: usage.tradingCapital, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
     const ago = h.daysSince == null ? null : h.daysSince === 0 ? t('Signal day: the last session') : h.daysSince === 1 ? t('Signal day: one session before the last') : t('Signal day: {n} sessions ago', { n: h.daysSince })
     const lead = h.checks[0]
     const noScenario = h.strategy === 'dayAfter'

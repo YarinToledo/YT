@@ -243,8 +243,14 @@ export function equityCurve(settings: AccountSettings, trades: Trade[], days = 3
   return points
 }
 
+/** Share of the account that is short-term trading capital (the 75 / 25 long / short policy). Risk per trade and the
+ * daily / weekly loss limits are percentages of this capital, not of the whole account (long-term holdings included). */
+export const SHORT_TERM_SHARE = 0.25
+
 export interface RiskUsage {
   equity: number
+  /** Short-term trading capital: SHORT_TERM_SHARE of equity. The base of riskPerTrade and the loss limits. */
+  tradingCapital: number
   riskPerTrade: number
   dailyLimit: number
   weeklyLimit: number
@@ -266,13 +272,16 @@ export function riskUsage(settings: AccountSettings, trades: Trade[], now = new 
   // Limits are measured against the starting capital of the period, i.e. current equity minus the period's P&L.
   const dayPnl = realizedPnl(trades, startOfDay(now))
   const weekPnl = realizedPnl(trades, startOfWeek(now))
-  const dailyLimit = ((equity - dayPnl) * settings.daily_loss_limit_pct) / 100
-  const weeklyLimit = ((equity - weekPnl) * settings.weekly_loss_limit_pct) / 100
+  // On short-term capital (SHORT_TERM_SHARE of the account at the period's start).
+  const tradingCapital = equity * SHORT_TERM_SHARE
+  const dailyLimit = ((equity - dayPnl) * SHORT_TERM_SHARE * settings.daily_loss_limit_pct) / 100
+  const weeklyLimit = ((equity - weekPnl) * SHORT_TERM_SHARE * settings.weekly_loss_limit_pct) / 100
   const dailyLoss = Math.max(0, -dayPnl)
   const weeklyLoss = Math.max(0, -weekPnl)
   return {
     equity,
-    riskPerTrade: (equity * settings.risk_per_trade_pct) / 100,
+    tradingCapital,
+    riskPerTrade: (tradingCapital * settings.risk_per_trade_pct) / 100,
     dailyLimit,
     weeklyLimit,
     dailyLoss,

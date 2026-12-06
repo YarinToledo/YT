@@ -53,7 +53,7 @@ function Guide({ hit, opening }: { hit: StrategyHit; opening?: { day: string; ca
   const [err, setErr] = useState<string | null>(null)
 
   const lv = g.calc ? triggerLevels(Number(hi), Number(lo), rr, 0.01, g.calc.minStop) : null
-  const sized = lv ? planPosition({ direction: 'LONG', entry: lv.entry, stop: lv.stop, target: lv.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
+  const sized = lv ? planPosition({ direction: 'LONG', entry: lv.entry, stop: lv.stop, target: lv.target, equity: usage.tradingCapital, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
 
   async function check() {
     setBusy(true); setErr(null)

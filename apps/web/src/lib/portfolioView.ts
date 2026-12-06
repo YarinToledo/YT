@@ -13,6 +13,7 @@ import type { Quote } from './market'
 import { portfolioSnapshot } from './portfolio'
 import type { Line, SystemStatusModel } from './systemStatus'
 import type { IbkrPrice } from './ibkrPrices'
+import { staleExchangeDay } from './quoteTime'
 
 export type PortfolioSnapshot = ReturnType<typeof portfolioSnapshot>
 
@@ -25,16 +26,18 @@ export const DEFAULT_TARGET = Object.freeze({ longPct: 75, shortPct: 25 })
 
 // ------------------------------------------------------------------------------------------------ per-symbol quote
 
-export type QuoteProblem = 'no-quote' | 'no-price' | 'expired' | 'future'
+export type QuoteProblem = 'no-quote' | 'no-price' | 'expired' | 'future' | 'old-exchange'
 export interface QuoteCheck { price: number | null; at: number | null; problem: QuoteProblem | null }
 
-/** The same validity rule as portfolioSnapshot, with the reason a price is not usable (for "אין מחיר" + why). */
+/** The same validity rule as portfolioSnapshot, with the reason a price is not usable (for "אין מחיר" + why). A price
+ * retrieved just now that last traded before the latest session (halted, delisted, a stuck feed) is 'old-exchange'. */
 export function checkQuote(q: (Quote & { at?: number }) | undefined, now: number): QuoteCheck {
   if (!q) return { price: null, at: null, problem: 'no-quote' }
   const at = typeof q.at === 'number' && Number.isFinite(q.at) ? q.at : null
   if (q.price == null || !Number.isFinite(q.price) || q.price <= 0 || at == null) return { price: null, at, problem: 'no-price' }
   if (at > now) return { price: null, at, problem: 'future' }
   if (now - at > QUOTE_VALID_MIN * 60_000) return { price: null, at, problem: 'expired' }
+  if (staleExchangeDay(q, now) != null) return { price: null, at, problem: 'old-exchange' }
   return { price: q.price, at, problem: null }
 }
 
@@ -43,6 +46,7 @@ export const QUOTE_PROBLEM_KEYS: Readonly<Record<QuoteProblem, string>> = Object
   'no-price': 'No price: the price service returned none for this symbol',
   expired: 'No price: the price expired (valid {min} min)',
   future: 'No price: the price time is later than this device clock',
+  'old-exchange': 'No price: the last trade is from an earlier session',
 })
 
 // ------------------------------------------------------------------------------------------------ model types

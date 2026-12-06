@@ -102,7 +102,7 @@ export default function HotStocks({ section = false, onBusy }: { section?: boole
         extensionAbove20d: c.extension && +(c.extension * 100).toFixed(1), perf3mPct: c.perf3m && +(c.perf3m * 100).toFixed(1),
         belowHigh52Pct: +(c.fromHigh52 * 100).toFixed(1), atr14: c.atr && +c.atr.toFixed(2), score: c.score, plan: c.plan,
       }))
-      const trader = { equityUsd: +usage.equity.toFixed(2), riskPerTradePct: settings.risk_per_trade_pct, rewardRiskRatio: rr, maxOpenPositions: settings.max_open_positions, openPositions: usage.openCount, longOnly: true }
+      const trader = { equityUsd: +usage.tradingCapital.toFixed(2), riskPerTradePct: settings.risk_per_trade_pct, rewardRiskRatio: rr, maxOpenPositions: settings.max_open_positions, openPositions: usage.openCount, longOnly: true }
       const r = await fetchRanking(candidates, trader)
       setRank(r); save(RANK_KEY, r)
     } catch (e) { setError((e as Error).message) } finally { setBusy(null) }
@@ -191,7 +191,7 @@ export default function HotStocks({ section = false, onBusy }: { section?: boole
                 const levBase = lev && evaluated.find(x => x.symbol === lev.underlying)
                 const levKids = evaluated.filter(x => x.symbol !== c.symbol && detectLeverage(x.symbol, names.get(x.symbol))?.underlying === c.symbol)
                 const levels = validLevels(c.plan)
-                const sized = levels && showAmounts ? planPosition({ direction: 'LONG', entry: levels.entry, stop: levels.stop, target: levels.target, equity: usage.equity, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
+                const sized = levels && showAmounts ? planPosition({ direction: 'LONG', entry: levels.entry, stop: levels.stop, target: levels.target, equity: usage.tradingCapital, riskPct: settings.risk_per_trade_pct, fractional: settings.fractional_shares }) : null
                 return (
                   <ResultCard
                     key={c.symbol}

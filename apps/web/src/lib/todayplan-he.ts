@@ -81,7 +81,7 @@ export const TODAYPLAN_HE: Record<string, string> = {
   'Risk for today’s plans': 'סיכון לתוכניות היום',
   'Risk unit': 'יחידת סיכון',
   'Fixed dollars per trade · tap to change': 'סכום קבוע בדולרים לעסקה · הקש לשינוי',
-  '{p}% of the account · tap to change': '{p}% מהחשבון · הקש לשינוי',
+  '{p}% of short-term capital · tap to change': '{p}% מהון הטווח הקצר · הקש לשינוי',
   'Trades opened today': 'עסקאות שנפתחו היום',
   'Trades opened on {day}': 'עסקאות שנפתחו ב-{day}',
   'Rule check from the course lessons, not a recommendation': 'בדיקת כללים משיעורי הקורס, לא המלצה',

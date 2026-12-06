@@ -15,10 +15,10 @@ export default function ExpectancyCard() {
   const j = useMemo(() => journalR(trades), [trades])
   const saved = useMemo(load, [])
 
-  // Size of 1R in dollars: what the trade planner uses (fixed $ if chosen there, else % of equity).
+  // Size of 1R in dollars: what the trade planner uses (fixed $ if chosen there, else % of short-term capital).
   const plannerR = (() => {
     if (prefs.riskUnit === 'usd' && typeof prefs.riskUsd === 'string') { const v = parseNum(prefs.riskUsd); if (v && v > 0) return v }
-    return Math.round((usage.equity * settings.risk_per_trade_pct) / 100)
+    return Math.round((usage.tradingCapital * settings.risk_per_trade_pct) / 100)
   })()
   const [afterCosts, setAfterCosts] = useState(saved.afterCosts !== '0')
   const [costs, setCosts] = useState(saved.costs ?? String(LESSON_COSTS_R))

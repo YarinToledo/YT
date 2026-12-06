@@ -1,5 +1,6 @@
 import type { Trade } from './types'
 import type { Quote } from './market'
+import { staleExchangeDay } from './quoteTime'
 import { missingExitTrades, realizedTrades, tradePnl } from './calc'
 
 export type Horizon = 'LONG_TERM' | 'SHORT_TERM' | null
@@ -12,6 +13,8 @@ export function portfolioSnapshot(trades: Trade[], startingCapital: number, quot
   const rows = held.map(trade => {
     const q = quotes[trade.symbol]
     const valid = q?.price != null && Number.isFinite(q.price) && q.price > 0 && q.at != null && q.at <= now && now - q.at <= 15 * 60000
+      // A price that last traded before the latest session (halted, delisted, a stuck feed) is not a current value.
+      && staleExchangeDay(q, now) == null
     const price = valid ? q.price! : null
     const cost = trade.entry_price * trade.quantity
     const value = price == null ? null : price * trade.quantity
