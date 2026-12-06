@@ -1,3 +1,4 @@
+import ScrollableTable from './living/ScrollableTable'
 import type { ReactNode } from 'react'
 import { useStore } from '../lib/store'
 import type { Trade } from '../lib/types'
@@ -34,7 +35,7 @@ export default function PositionsTable({ title, subtitle, action, trades }: { ti
       {trades.length === 0 ? (
         <div className="empty" style={{ marginTop: 18 }}>{t_('No open or planned positions. Use the trade planner to size your next trade.')}</div>
       ) : (
-        <div className="table-scroll" style={{ marginTop: 18 }}>
+        <ScrollableTable label={title} style={{ marginTop: 18 }}>
           <table>
             <thead><tr>
               <th>{t_('Instrument')}</th><th>{t_('Direction')}</th><th className="num">{t_('Entry')}</th><th className="num">{t_('Stop loss')}</th><th className="num">{t_('Take profit')}</th>
@@ -69,7 +70,7 @@ export default function PositionsTable({ title, subtitle, action, trades }: { ti
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableTable>
       )}
       {dialog}
     </section>

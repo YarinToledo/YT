@@ -1,3 +1,4 @@
+import ScrollableTable from '../components/living/ScrollableTable'
 import { useState } from 'react'
 import { useT } from '../lib/i18n'
 import { useStore } from '../lib/store'
@@ -33,15 +34,15 @@ export default function Journal() {
   return (
     <section className="card table-card">
       <div className="toolbar">
-        <div className="tabs" role="tablist">
+        <div className="tabs" role="group" aria-label={tr('Status')}>
           {FILTERS.map(f => (
-            <button key={f} role="tab" aria-selected={filter === f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
+            <button key={f} type="button" aria-pressed={filter === f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
               {f === 'ALL' ? tr('All') : tr(f)} · {count(f)}
             </button>
           ))}
         </div>
         <div className="btn-row">
-          <input className="search" placeholder={tr('Search symbol or setup')} value={q} onChange={e => setQ(e.target.value)} />
+          <input className="search" type="search" aria-label={tr('Search symbol or setup')} placeholder={tr('Search symbol or setup')} value={q} onChange={e => setQ(e.target.value)} />
           <label className="target-select" title={tr('Target R: the target if the best price reached it, otherwise the end-of-day result')}>{tr('Target')}
             <select value={target} onChange={e => setTarget(Number(e.target.value))}>{[1, 1.5, 2, 2.5, 3, 4].map(x => <option key={x} value={x}>{x}R</option>)}</select>
           </label>
@@ -51,7 +52,7 @@ export default function Journal() {
       {rows.length === 0 ? (
         <div className="empty">{tr('No trades match.')}</div>
       ) : (
-        <div className="table-scroll">
+        <ScrollableTable label={tr('Trade Journal')}>
           <table>
             <thead><tr>
               <th>{tr('Date')}</th><th>{tr('Instrument')}</th><th>{tr('Dir')}</th><th>{tr('Setup')}</th><th className="num">{tr('Entry')}</th><th className="num">{tr('Exit')}</th>
@@ -88,7 +89,7 @@ export default function Journal() {
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollableTable>
       )}
       {dialog}
     </section>

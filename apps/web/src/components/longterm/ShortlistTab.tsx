@@ -1,3 +1,4 @@
+import ScrollableTable from '../living/ScrollableTable'
 import { useMemo, useState, type FormEvent } from 'react'
 import { useT } from '../../lib/i18n'
 import { usePref } from '../../lib/prefs'
@@ -261,7 +262,7 @@ function Rows({ ctx, rows }: { ctx: LtCtx; rows: ScreenRow[] }) {
           </div>
         </div>
       </div>
-      <div className="table-scroll">
+      <ScrollableTable label={t('Shortlist')}>
         <table className="lt-table">
           <thead><tr>
             <th>{t('Symbol')}</th><th>{t('Status')}</th><th>{t('Grades P/G/V')}</th><th className="num">{t('P/E vs sector')}</th><th className="num">{t('Market cap')}</th><th className="num">{t('Margin')}</th><th>{t('Plan pins')}</th>
@@ -299,7 +300,7 @@ function Rows({ ctx, rows }: { ctx: LtCtx; rows: ScreenRow[] }) {
           })}</tbody>
         </table>
         {list.length === 0 && <div className="empty">{t('No companies match this filter.')}</div>}
-      </div>
+      </ScrollableTable>
       {list.length > shown && <div className="reach"><button type="button" className="btn secondary" onClick={() => setShown(shown + PAGE_ROWS)}>{t('Show {n} more', { n: Math.min(PAGE_ROWS, list.length - shown) })}</button></div>}
       <div className="reach"><p className="hint">{t('P/E vs sector: the company’s P/E next to the sector median, as the lesson compares them (opra-1@04:56–05:03). Margin shows when calculator inputs are saved. Most companies need data until their estimates and checklist are entered: missing data never passes.')}</p></div>
     </section>

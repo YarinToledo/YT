@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import ScrollableTable from '../components/living/ScrollableTable'
 import EquityChart from '../components/EquityChart'
 import ExpectancyCard from '../components/ExpectancyCard'
 import MonthlySummary from '../components/MonthlySummary'
@@ -16,7 +17,7 @@ function Breakdown({ title, col, groups }: { title: string; col: string; groups:
     <section className="card table-card">
       <div className="card-head"><div className="card-title">{title}</div></div>
       {groups.length === 0 ? <div className="empty" style={{ marginTop: 18 }}>{t('No closed trades yet.')}</div> : (
-        <div className="table-scroll" style={{ marginTop: 18 }}>
+        <ScrollableTable label={title} style={{ marginTop: 18 }}>
           <table>
             <thead><tr><th>{col}</th><th className="num">{t('Trades')}</th><th className="num">{t('Win rate')}</th><th className="num">{t('Avg R')}</th><th className="num">{t('Net P&L')}</th></tr></thead>
             <tbody>
@@ -31,7 +32,7 @@ function Breakdown({ title, col, groups }: { title: string; col: string; groups:
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableTable>
       )}
     </section>
   )

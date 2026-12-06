@@ -1,3 +1,4 @@
+import ScrollableTable from './living/ScrollableTable'
 import { useEffect, useMemo, useState } from 'react'
 import { expectancyR, inRecommendedZone, journalR, nearestCell, LESSON_COSTS_R, TARGETS, WIN_RATES } from '../lib/expectancy'
 import { money, pct, rMult } from '../lib/format'
@@ -51,7 +52,7 @@ export default function ExpectancyCard() {
         </div>
       </div>
 
-      <div className="table-scroll expectancy-scroll">
+      <ScrollableTable label={t('Expectancy')} className="expectancy-scroll">
         <table className="expectancy">
           <thead>
             <tr><th>{t('Win rate ↓ · Target →')}</th>{TARGETS.map(x => <th key={x} className="num">{x}R</th>)}</tr>
@@ -71,7 +72,7 @@ export default function ExpectancyCard() {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollableTable>
       <div className="expectancy-legend subtle">
         <span><i className="sw zone" /> {t('Recommended zone: 50–60% success, 1.5R–2.5R target')}</span>
         {mine && <span><i className="sw mine" /> {t('Closest to your journal')}</span>}
