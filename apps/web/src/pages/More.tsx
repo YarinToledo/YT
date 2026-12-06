@@ -14,12 +14,21 @@ const GROUPS: { title: string; items: Item[] }[] = [
     ],
   },
   {
-    title: 'Records and rules',
+    title: 'Trading tools',
     items: [
-      { to: '/journal', label: 'Detailed journal', desc: 'Every trade you recorded, open and closed.', ico: 'journal' },
-      { to: '/#open-positions', label: 'Open Positions', desc: 'Open and planned trades, with close and edit.', ico: 'positions' },
-      { to: '/analytics', label: 'Statistics', desc: 'How your closed trades performed.', ico: 'analytics' },
-      { to: '/risk', label: 'Strategy rules', desc: 'Risk limits and position-size rules.', ico: 'risk' },
+      { to: '/watch', label: 'Watchlist', desc: 'Screen and monitor stocks', ico: 'watch' },
+      { to: '/scanner', label: 'Strategy Scanner', desc: 'Strategy scans by source.', ico: 'hot' },
+      { to: '/hot', label: 'Hot Stocks', desc: 'Unusual activity and saved scans.', ico: 'analytics' },
+      { to: '/journal', label: 'Trade Journal', desc: 'Every trade you recorded, open and closed.', ico: 'journal' },
+      { to: '/risk', label: 'Risk Management', desc: 'Risk limits and position-size rules.', ico: 'risk' },
+    ],
+  },
+  {
+    title: 'Portfolio tools',
+    items: [
+      { to: '/positions', label: 'Open Positions', desc: 'Open and planned trades, with close and edit.', ico: 'positions' },
+      { to: '/analytics', label: 'Analytics', desc: 'How your closed trades performed.', ico: 'analytics' },
+      { to: '/long-term', label: 'Long-term plan', desc: 'Holdings and performance', ico: 'longterm' },
     ],
   },
   {
@@ -27,6 +36,8 @@ const GROUPS: { title: string; items: Item[] }[] = [
     items: [
       { to: '/agents', label: 'Research Desk', desc: 'Strategy tester, portfolio risk and journal review.', ico: 'research' },
       { to: '/research', label: 'Company Research', desc: 'Company search, reported figures and your decision rules.', ico: 'research' },
+      { to: '/analyze?lens=news', label: 'Events and reports', desc: 'Financial reports and events', ico: 'journal' },
+      { to: '/research?tab=principles', label: 'Learning', desc: 'Knowledge and research tools', ico: 'research' },
     ],
   },
 ]

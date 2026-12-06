@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useState } from 'react'
 import { useT } from '../lib/i18n'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { planPosition } from '../lib/calc'
 import { money, qty, ratio } from '../lib/format'
 import { useStore } from '../lib/store'
@@ -16,7 +16,9 @@ import SetupInput from './SetupInput'
 const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
   const { settings, usage, watchlist, createTrade } = useStore()
   const t = useT()
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
+  const { pathname, hash } = useLocation()
+  const navigate = useNavigate()
   // Starts empty: sample prices next to a real symbol read as levels for that stock and could be saved or opened.
   const [symbol, setSymbol] = useState(params.get('symbol') ?? '')
   const [direction, setDirection] = useState<Direction>('LONG')
@@ -56,11 +58,12 @@ const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
       setRr(tg ? '' : String(settings.min_reward_risk))
       const su = params.get('setup')
       setSetup(su ? t(su) : '')
-      for (const k of ['symbol', 'entry', 'stop', 'target', 'setup', 'direction']) params.delete(k)
-      setParams(params, { replace: true })
+      const next = new URLSearchParams(params)
+      for (const k of ['symbol', 'entry', 'stop', 'target', 'setup', 'direction']) next.delete(k)
+      navigate({ pathname, hash: pathname === '/' ? '#portfolio-detail' : hash, search: next.toString() }, { replace: true })
       ;(ref as React.RefObject<HTMLElement> | null)?.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }
-  }, [params, setParams, ref, t, settings.min_reward_risk])
+  }, [params, pathname, hash, navigate, ref, t, settings.min_reward_risk])
 
   // With an R:R set, the target is derived from entry and stop; typing a target switches to manual.
   const rrNum = parseNum(rr)
