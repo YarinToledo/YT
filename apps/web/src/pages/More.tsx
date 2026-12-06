@@ -17,7 +17,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     title: 'Trading tools',
     items: [
       { to: '/watch', label: 'Watchlist', desc: 'Screen and monitor stocks', ico: 'watch' },
-      { to: '/scanner', label: 'Strategy Scanner', desc: 'Strategy scans by source.', ico: 'hot' },
+      { to: '/opportunities?src=scan', label: 'Strategy Scanner', desc: 'Strategy scans by source.', ico: 'hot' },
       { to: '/hot', label: 'Hot Stocks', desc: 'Unusual activity and saved scans.', ico: 'analytics' },
       { to: '/journal', label: 'Trade Journal', desc: 'Every trade you recorded, open and closed.', ico: 'journal' },
       { to: '/risk', label: 'Risk Management', desc: 'Risk limits and position-size rules.', ico: 'risk' },

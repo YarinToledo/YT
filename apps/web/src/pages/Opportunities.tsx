@@ -14,7 +14,7 @@ import { HotStocksResults } from './HotStocks'
  *     - יומי וסווינג: a link to Today's plan (/plan keeps its own results) and the two stock sources, Strategy Scanner
  *       and Hot Stocks, one at a time. They are different strategies, not duplicates, and keep their own order.
  *     - טווח ארוך: links to the Shortlist and Top 10 tabs of /long-term (they stay there).
- * /watch, /scanner and /hot keep working on their own.
+ * /watch and /hot keep working on their own; /scanner redirects to ?src=scan.
  *
  * URL: ?h=short|long and ?src=scan|hot. Old links keep working: ?tab=watch|scan|hot (the tabs of the previous version)
  * and ?tab=shortlist|top10 map onto the same state.

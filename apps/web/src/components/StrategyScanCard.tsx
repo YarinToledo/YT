@@ -13,6 +13,7 @@ import MiniChart from './MiniChart'
 import EntryGuide from './EntryGuide'
 import ResultCard, { ResultDataTime } from './opportunities/ResultCard'
 import EmptyStateScan from './opportunities/EmptyStateScan'
+import { groupBySymbol, type ScanRow } from '../lib/scanRows'
 import type { OpeningData } from '../lib/tws'
 
 const ORDER: StrategyId[] = ['scSwing', 'dayAfter', 'bollinger', 'gap', 'scm', 'scr']
@@ -60,7 +61,8 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
   const shown = hits.filter(h => (only === 'ALL' || h.strategy === only) && (showNear || h.pass))
   const near = hits.filter(h => !h.pass && (only === 'ALL' || h.strategy === only)).length
   const count = (s: StrategyId) => hits.filter(h => h.strategy === s && h.pass).length
-  const groups = ORDER.map(s => ({ s, items: shown.filter(h => h.strategy === s) })).filter(g => g.items.length)
+  const rows = groupBySymbol(shown, ORDER)
+  const ruleIds = only === 'ALL' ? ORDER : [only]
   const now = Date.now()
   const fresh = freshness ?? freshnessOf(null, now)
   const st = scanState({
@@ -114,6 +116,40 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
     )
   }
 
+  const row = (r: ScanRow) => {
+    const lv = r.lead ? validLevels(r.lead.levels) : null
+    const sameDayOnly = r.hits.every(h => STRATEGY_TIMING[h.strategy] === 'today')
+    return (
+      <li key={r.symbol}>
+        <details className={`scan-row${r.passing.length ? '' : ' dim'}`}>
+          <summary>
+            <span className="scan-row-caret" aria-hidden="true">▾</span>
+            <span className="scan-row-id">
+              <b className="ticker" dir="ltr">{r.symbol}</b>
+              {r.name && <span className="res-name">{r.name}</span>}
+            </span>
+            <span className="scan-row-tags">
+              {r.hits.map(h => (
+                <span key={h.strategy} className={`res-chip ${h.pass ? 'ok' : 'muted'}`} title={t(STRATEGY_TIMING[h.strategy] === 'next' ? 'For the next session' : 'Today’s movers · same-day strategy')}>
+                  <span aria-hidden="true">{h.pass ? '✓' : '○'}</span> <span className="res-sr">{t(h.pass ? 'Met:' : 'Near miss')}</span> {t(STRATEGY_TAG[h.strategy])}
+                </span>
+              ))}
+              {tws?.has(r.symbol) && <span className="res-tag" title={t('Listed by the TWS scanners')}>TWS</span>}
+            </span>
+            {lv
+              ? <span className="scan-row-levels">
+                  <span>{t('Entry')} <bdi>{money(lv.entry)}</bdi></span>
+                  <span className="stop">{t('Stop')} <bdi>{money(lv.stop)}</bdi></span>
+                  <span className="target">{t('Target')} <bdi>{money(lv.target)}</bdi></span>
+                </span>
+              : <span className="scan-row-levels subtle">{t(sameDayOnly ? 'Same-day: no levels for the next session' : 'Levels are set on the day')}</span>}
+          </summary>
+          <div className="res-list">{r.hits.map(card)}</div>
+        </details>
+      </li>
+    )
+  }
+
   const targetSelect = (
     <label className="target-select">{t('SC Swing target')}
       <select value={targetR} onChange={e => setTargetR(Number(e.target.value))}>{[2, 3, 4, 5].map(x => <option key={x} value={x}>{x}R</option>)}</select>
@@ -149,24 +185,31 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
           {st.kind === 'ready' && st.issue && st.matches > 0 && <EmptyStateScan kind={st.issue} freshness={fresh} missing={missing} />}
           <div className="sweep-filters res-filters" style={{ padding: 0 }}>
             <div className="tabs" role="tablist">
-              <button role="tab" aria-selected={only === 'ALL'} className={only === 'ALL' ? 'active' : ''} onClick={() => setOnly('ALL')}>{t('All')} · {hits.filter(h => h.pass).length}</button>
+              <button role="tab" aria-selected={only === 'ALL'} className={only === 'ALL' ? 'active' : ''} onClick={() => setOnly('ALL')}>{t('All')} · {new Set(hits.filter(h => h.pass).map(h => h.symbol)).size}</button>
               {ORDER.map(s => <button key={s} role="tab" aria-selected={only === s} className={only === s ? 'active' : ''} onClick={() => setOnly(s)}>{t(STRATEGY_TAG[s])} · {count(s)}</button>)}
             </div>
             <label className="check"><input type="checkbox" checked={showNear} onChange={e => setShowNear(e.target.checked)} /> {t('Show near misses ({n})', { n: near })}</label>
           </div>
           {empty && <EmptyStateScan kind={empty} freshness={fresh} missing={missing} action={empty === 'stale' ? run : undefined} />}
-          {!empty && groups.length === 0 && <div className="empty" style={{ marginTop: 14 }}>{t('No stock meets this strategy’s conditions in this scan. Zero matches is a normal result.')}</div>}
-          {groups.map(g => (
-              <section key={g.s} className="strat-group">
-                <h3>{t(STRATEGY_TAG[g.s])} <small className="subtle">{t(STRATEGY_TIMING[g.s] === 'next' ? 'For the next session' : 'Today’s movers · same-day strategy')}</small></h3>
-                <details className="res-rules">
-                  <summary>{t('Strategy rules and lesson figures')}</summary>
-                  <p className="hint">{t(RULES[g.s])}</p>
-                </details>
-                <div className="res-list">{g.items.map(card)}</div>
-              </section>
-            ))}
-          <p className="hint">{t('Which stocks are checked depends on the data source: the TWS scanners only list stocks that moved or traded heavily, so a quiet stock is not covered.')}</p>
+          {!empty && rows.length === 0 && <div className="empty" style={{ marginTop: 14 }}>{t('No stock meets this strategy’s conditions in this scan. Zero matches is a normal result.')}</div>}
+          <details className="res-rules">
+            <summary>{t('Strategy rules and lesson figures')}</summary>
+            <dl className="scan-rules">
+              {ruleIds.map(s => (
+                <div key={s}>
+                  <dt>{t(STRATEGY_TAG[s])} <small className="subtle">{t(STRATEGY_TIMING[s] === 'next' ? 'For the next session' : 'Today’s movers · same-day strategy')}</small></dt>
+                  <dd className="hint">{t(RULES[s])}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="hint">{t('Which stocks are checked depends on the data source: the TWS scanners only list stocks that moved or traded heavily, so a quiet stock is not covered.')}</p>
+          </details>
+          {rows.length > 0 && (
+            <>
+              <p className="scan-rows-note"><b>{t('Scenario computed by the strategy rules')}</b> · {t('Not an order and not a recommendation')}</p>
+              <ul className="scan-rows">{rows.map(row)}</ul>
+            </>
+          )}
           <p className="subtle top10-note">{t('A stock that meets a lesson’s conditions is not a recommendation or a probability of profit. Check the news, the chart and the intraday trigger yourself; the app sends no orders.')}</p>
         </>}
     </article>

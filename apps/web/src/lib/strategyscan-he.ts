@@ -144,4 +144,6 @@ export const STRATEGYSCAN_HE: Record<string, string> = {
   'the trigger was touched': 'הטריגר נגע',
   'the trigger was not touched yet': 'הטריגר עוד לא נגע',
   'filled from IBKR': 'מולא מ-IBKR',
+  'Same-day: no levels for the next session': 'תוך-יומית: אין רמות ליום הבא',
+  'Levels are set on the day': 'הרמות נקבעות ביום המסחר',
 }

@@ -18,7 +18,6 @@ const Analytics = lazy(() => import('./pages/Analytics'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Analyze = lazy(() => import('./pages/Analyze'))
 const HotStocks = lazy(() => import('./pages/HotStocks'))
-const Scanner = lazy(() => import('./pages/Scanner'))
 const Research = lazy(() => import('./pages/Research'))
 const Agents = lazy(() => import('./pages/Agents'))
 const Opportunities = lazy(() => import('./pages/Opportunities'))
@@ -45,7 +44,8 @@ function Shell({ email }: { email: string | null }) {
           <Route path="analyze" element={<Lazy><Analyze /></Lazy>} />
           <Route path="more" element={<Lazy><More /></Lazy>} />
           <Route path="hot" element={<Lazy><HotStocks /></Lazy>} />
-          <Route path="scanner" element={<Lazy><Scanner /></Lazy>} />
+          {/* The strategy scanner is the "scan" source of /opportunities. */}
+          <Route path="scanner" element={<Navigate to="/opportunities?src=scan" replace />} />
           <Route path="research" element={<Lazy><Research /></Lazy>} />
           <Route path="agents" element={<Lazy><Agents /></Lazy>} />
           <Route path="plan" element={<Lazy><TodayPlan /></Lazy>} />

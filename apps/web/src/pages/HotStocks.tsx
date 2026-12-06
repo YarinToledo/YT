@@ -166,7 +166,7 @@ export default function HotStocks({ section = false, onBusy }: { section?: boole
       {/* With no scan the failed state above already carries the message. */}
       {error && state.kind !== 'failed' && <div className="risk-note danger" role="alert">{t(error)}</div>}
 
-      {!section && <div className="risk-note"><Link to="/scanner">{t('The course strategy screens (SC Swing, day after, Bollinger, gap, SCM, SCR) are on the Strategy Scanner page →')}</Link></div>}
+      {!section && <div className="risk-note"><Link to="/opportunities?src=scan">{t('The course strategy screens (SC Swing, day after, Bollinger, gap, SCM, SCR) are on the Strategy Scanner page →')}</Link></div>}
 
       {scan && (
         <section className="card res-hot">
