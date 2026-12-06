@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { finnhubQuote, quoteWithFallback } from './quotes'
+import { finnhubQuote, quoteWithFallback, redact } from './quotes'
 
 const res = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 /** A fetcher that answers FMP and Finnhub URLs with the given responses and records the calls. */
@@ -45,5 +45,20 @@ describe('quotes with the Finnhub fallback', () => {
   it('a Finnhub rate limit is an error, not a price', async () => {
     const f = fake(() => res(402, {}), () => res(429, { error: 'limit' }))
     expect((await quoteWithFallback('DRUG', { fmp: 'k1', finnhub: 'k2' }, f)).error).toBe('402; Finnhub 429')
+  })
+})
+
+describe('error text sent to the browser', () => {
+  it('masks the FMP key that Deno quotes in a failed request URL', async () => {
+    const f = vi.fn(async () => { throw new TypeError('error sending request for url (https://financialmodelingprep.com/stable/quote?symbol=DRUG&apikey=SECRET123456): dns error') }) as unknown as typeof fetch
+    const q = await quoteWithFallback('DRUG', { fmp: 'SECRET123456' }, f)
+    expect(q.error).not.toContain('SECRET123456')
+    expect(q.error).toContain('apikey=[redacted]')
+  })
+  it('masks a known secret wherever it appears', () => {
+    expect(redact('bad key SECRET123456 in body', ['SECRET123456'])).toBe('bad key [redacted] in body')
+  })
+  it('leaves ordinary errors readable', () => {
+    expect(redact('402')).toBe('402')
   })
 })

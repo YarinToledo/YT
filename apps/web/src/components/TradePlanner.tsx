@@ -101,6 +101,9 @@ const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
       await createTrade({
         symbol: sym,
         company: watchlist.find(w => w.symbol === sym)?.company ?? null,
+        // The planner is the short-term tool (risk-based size, stop required); long-term buys go through LongTermEntry.
+        // A trade saved here can still be reclassified in the holdings list.
+        investment_horizon: 'SHORT_TERM',
         direction, status,
         entry_price: parseNum(entry)!, stop_loss: parseNum(stop)!, take_profit: parseNum(targetValue),
         quantity: result.quantity, exit_price: null, fees: 0,

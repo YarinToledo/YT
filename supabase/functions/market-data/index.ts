@@ -7,7 +7,7 @@
 
 import Anthropic from 'npm:@anthropic-ai/sdk@1.11.0'
 import { loadSnapshot } from './snapshot.ts'
-import { quoteWithFallback } from './quotes.ts'
+import { errorText, quoteWithFallback } from './quotes.ts'
 import { COMPANY_RESEARCH_SYSTEM, COMPANY_RESEARCH_TOOL, safeSourceUrl, verifyCompanyReport } from './research.ts'
 import {
   LT_AI_DAILY_MAX, LT_INPUTS_SYSTEM, LT_INPUTS_TOOL, ltInputsPrompt, parseLtInputsRequest, reservedCount, usageKeepFrom, usageKey, verifyLtInputs,
@@ -276,7 +276,7 @@ async function runScan(key: string, extra: string[]) {
         cur.source.push(name)
         pool.set(sym, cur)
       }
-    } catch (e) { errors[name] = String((e as Error).message ?? e) }
+    } catch (e) { errors[name] = errorText(e, [key]) }
   }))
   for (const s of extra) {
     const sym = String(s).toUpperCase()
@@ -299,7 +299,7 @@ async function runScan(key: string, extra: string[]) {
       if (!r.ok || rows.length === 0) return { ...c, error: `${r.status}` }
       const bars = rows.map(x => [String(x.date), +x.open, +x.high, +x.low, +x.close, +x.volume]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
       return { ...c, bars }
-    } catch (e) { return { ...c, error: String((e as Error).message ?? e) } }
+    } catch (e) { return { ...c, error: errorText(e, [key]) } }
   }))
   return json({ fetchedAt: new Date().toISOString(), candidates: results, errors, requests: 2 + picked.length })
 }
@@ -391,7 +391,7 @@ Deno.serve(async (req: Request) => {
       return await runAnalyst(sym, body.ai.context)
     } catch (e) {
       const status = (e as { status?: number }).status
-      return json({ error: `AI request failed${status ? ` (${status})` : ''}: ${String((e as Error).message ?? e).slice(0, 300)}` }, 502)
+      return json({ error: `AI request failed${status ? ` (${status})` : ''}: ${errorText(e, [Deno.env.get('ANTHROPIC_API_KEY'), Deno.env.get('FMP_API_KEY')]).slice(0, 300)}` }, 502)
     }
   }
 
@@ -415,7 +415,7 @@ Deno.serve(async (req: Request) => {
       return await runRanker(body.rank.candidates, body.rank.trader)
     } catch (e) {
       const status = (e as { status?: number }).status
-      return json({ error: `AI request failed${status ? ` (${status})` : ''}: ${String((e as Error).message ?? e).slice(0, 300)}` }, 502)
+      return json({ error: `AI request failed${status ? ` (${status})` : ''}: ${errorText(e, [Deno.env.get('ANTHROPIC_API_KEY'), Deno.env.get('FMP_API_KEY')]).slice(0, 300)}` }, 502)
     }
   }
 

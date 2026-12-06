@@ -18,6 +18,17 @@ export interface QuoteOut {
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
+/** An error's text without credentials. Deno's fetch errors quote the full request URL, so a failed FMP call would
+ * carry `apikey=…` back to the browser: query keys are masked, and so is any secret passed in. */
+export function redact(text: string, secrets: (string | undefined)[] = []): string {
+  let out = text.replace(/([?&](?:apikey|api_key|token|key)=)[^&\s)"'\]]+/gi, '$1[redacted]')
+  for (const s of secrets) if (s && s.length >= 6) out = out.split(s).join('[redacted]')
+  return out
+}
+
+/** The message of a caught error, redacted. */
+export const errorText = (e: unknown, secrets: (string | undefined)[] = []) => redact(String((e as Error)?.message ?? e), secrets)
+
 export async function fmpQuote(sym: string, key: string, fetcher: typeof fetch = fetch): Promise<QuoteOut> {
   try {
     const r = await fetcher(`${FMP}/quote?symbol=${encodeURIComponent(sym)}&apikey=${key}`)
@@ -32,7 +43,7 @@ export async function fmpQuote(sym: string, key: string, fetcher: typeof fetch =
       timestamp: q.timestamp ?? null,
     }
   } catch (e) {
-    return { symbol: sym, error: String((e as Error).message ?? e) }
+    return { symbol: sym, error: errorText(e, [key]) }
   }
 }
 
@@ -45,7 +56,7 @@ export async function finnhubQuote(sym: string, key: string, fetcher: typeof fet
     if (!r.ok || price == null || price <= 0 || !num(d?.t)) return { symbol: sym, error: `Finnhub ${r.ok ? 'no price' : r.status}` }
     return { symbol: sym, price, change: num(d.d), changePct: num(d.dp), timestamp: num(d.t), source: 'Finnhub' }
   } catch (e) {
-    return { symbol: sym, error: `Finnhub ${String((e as Error).message ?? e)}` }
+    return { symbol: sym, error: `Finnhub ${errorText(e, [key])}` }
   }
 }
 

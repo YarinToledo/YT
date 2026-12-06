@@ -483,6 +483,8 @@ const HE: Record<string, string> = {
   'By direction': 'לפי כיוון',
   'Untagged': 'ללא תיוג',
   'No closed trades yet.': 'עדיין אין עסקאות סגורות.',
+  '1 closed long-term holding is not counted: these figures cover trading only.': 'החזקה אחת לטווח ארוך שנסגרה לא נספרת: הנתונים כאן הם של המסחר בלבד.',
+  '{n} closed long-term holdings are not counted: these figures cover trading only.': '{n} החזקות לטווח ארוך שנסגרו לא נספרות: הנתונים כאן הם של המסחר בלבד.',
   'Avg R': 'R ממוצע',
   'Net P&L': 'רווח/הפסד נקי',
 

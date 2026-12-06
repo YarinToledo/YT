@@ -264,17 +264,21 @@ export interface RiskUsage {
   positionsFull: boolean
 }
 
+/** Trades of the trading journal: everything except long-term holdings (investments, measured on their own). Used by
+ * the loss locks, open risk and the trading statistics. Unclassified trades count as trading. */
+export const tradingTrades = <T extends Pick<Trade, 'investment_horizon'>>(trades: T[]): T[] => trades.filter(t => t.investment_horizon !== 'LONG_TERM')
+
 export function riskUsage(settings: AccountSettings, trades: Trade[], now = new Date(), flows: CashFlow[] = []): RiskUsage {
   const equity = currentEquity(settings, trades, flows)
   const open = trades.filter(t => t.status === 'OPEN')
   // Long-term holdings are investments, not trading positions: they do not take a slot of max_open_positions.
-  const trading = open.filter(t => t.investment_horizon !== 'LONG_TERM')
+  const trading = tradingTrades(open)
   // Limits are measured against the starting capital of the period, i.e. current equity minus the period's P&L.
   const dayPnl = realizedPnl(trades, startOfDay(now))
   const weekPnl = realizedPnl(trades, startOfWeek(now))
   // Only trading losses count toward the locks: selling a long-term holding at a loss is an investment decision and
   // does not block short-term trading (the user's policy, 2026-12-06).
-  const tradingClosed = trades.filter(t => t.investment_horizon !== 'LONG_TERM')
+  const tradingClosed = tradingTrades(trades)
   const dayTradingPnl = realizedPnl(tradingClosed, startOfDay(now))
   const weekTradingPnl = realizedPnl(tradingClosed, startOfWeek(now))
   // On short-term capital (SHORT_TERM_SHARE of the account at the period's start).
@@ -291,7 +295,8 @@ export function riskUsage(settings: AccountSettings, trades: Trade[], now = new 
     weeklyLimit,
     dailyLoss,
     weeklyLoss,
-    openRisk: open.reduce((s, t) => s + tradeRisk(t), 0),
+    // Trading positions only, like openCount: a long-term holding is not trading risk (and may have no stop at all).
+    openRisk: trading.reduce((s, t) => s + tradeRisk(t), 0),
     openCount: trading.length,
     dailyLocked: dailyLoss >= dailyLimit && dailyLimit > 0,
     weeklyLocked: weeklyLoss >= weeklyLimit && weeklyLimit > 0,

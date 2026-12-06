@@ -121,6 +121,12 @@ describe('riskUsage', () => {
     expect(u.dailyLoss).toBeCloseTo(32)
     expect(u.dailyLocked).toBe(true)
   })
+  it('leaves long-term holdings out of open risk, as out of the position count', () => {
+    const lt = t({ status: 'OPEN', exit_price: null, investment_horizon: 'LONG_TERM' })
+    const u = riskUsage(DEFAULT_SETTINGS, [t({ status: 'OPEN', exit_price: null }), lt], now)
+    expect(u.openCount).toBe(1)
+    expect(u.openRisk).toBeCloseTo(15)
+  })
   it('counts open positions', () => {
     const u = riskUsage(DEFAULT_SETTINGS, [t({ status: 'OPEN', exit_price: null }), t({ status: 'OPEN', exit_price: null })], now)
     expect(u.positionsFull).toBe(true)

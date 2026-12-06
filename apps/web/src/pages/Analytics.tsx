@@ -1,9 +1,10 @@
+import { useMemo } from 'react'
 import EquityChart from '../components/EquityChart'
 import ExpectancyCard from '../components/ExpectancyCard'
 import MonthlySummary from '../components/MonthlySummary'
 import TargetSweepCard from '../components/TargetSweepCard'
 import { useT } from '../lib/i18n'
-import { missingExitTrades, realizedTrades, tradeStats, type TradeStats } from '../lib/calc'
+import { missingExitTrades, realizedTrades, tradeStats, tradingTrades, type TradeStats } from '../lib/calc'
 import MissingExitNote from '../components/MissingExitNote'
 import { money, pct, rMult, signedMoney, tone } from '../lib/format'
 import { useStore } from '../lib/store'
@@ -47,8 +48,11 @@ function groupBy(trades: Trade[], key: (t: Trade) => string): [string, TradeStat
 }
 
 export default function Analytics() {
-  const { trades } = useStore()
+  const { trades: all } = useStore()
   const t = useT()
+  // Trading results only: long-term holdings sold are investments and would skew win rate and expectancy.
+  const trades = useMemo(() => tradingTrades(all), [all])
+  const longTermClosed = realizedTrades(all).length - realizedTrades(trades).length
   const s = tradeStats(trades)
   const pf = s.profitFactor == null ? '—' : s.profitFactor === Infinity ? '∞' : s.profitFactor.toFixed(2)
   const cards: [string, string, string, string?][] = [
@@ -64,6 +68,7 @@ export default function Analytics() {
   return (
     <div className="stack">
       <MissingExitNote trades={missingExitTrades(trades)} />
+      {longTermClosed > 0 && <p className="subtle">{longTermClosed === 1 ? t('1 closed long-term holding is not counted: these figures cover trading only.') : t('{n} closed long-term holdings are not counted: these figures cover trading only.', { n: longTermClosed })}</p>}
       <section className="grid metrics" style={{ marginBottom: 0 }}>
         {cards.map(([label, value, foot, cls]) => (
           <article className="card" key={label}><div className="metric-label">{label}</div><div className={`metric-value ${cls ?? ''}`}>{value}</div><div className="metric-foot">{foot}</div></article>
