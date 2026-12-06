@@ -1,13 +1,58 @@
-/** The five primary destinations, in the order the user chose. Everything else sits under "More" (/more). */
-export const PRIMARY: readonly string[] = Object.freeze(['/', '/plan', '/long-term', '/opportunities', '/analyze'])
+export const PORTFOLIO = '/#portfolio-detail'
 
-/** Pages that live inside a primary section under their own URL. */
-const SECTION_OF: Readonly<Record<string, string>> = Object.freeze({ '/watch': '/opportunities', '/scanner': '/opportunities', '/hot': '/opportunities' })
+export const PRIMARY = [
+  { to: '/', label: 'Home', icon: 'overview' },
+  { to: '/plan', label: 'Trading', icon: 'plan' },
+  { to: '/analyze', label: 'Research', icon: 'research' },
+  { to: PORTFOLIO, label: 'My portfolio', icon: 'positions' },
+  { to: '/more', label: 'Tools', icon: 'more' },
+] as const
 
-/** The navigation item that owns `pathname`: a primary page itself, /opportunities for its old standalone pages, and
- * "More" (/more) for every other page. */
-export function navSection(pathname: string): string {
-  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-  if (PRIMARY.includes(path)) return path
-  return SECTION_OF[path] ?? '/more'
+export type Section = typeof PRIMARY[number]['to']
+
+export const WORKSPACE_LINKS = {
+  '/plan': [
+    { to: '/plan', label: "Today's plan" },
+    { to: '/opportunities', label: 'Opportunities & watch' },
+    { to: '/journal', label: 'Trade Journal' },
+    { to: '/risk', label: 'Risk Management' },
+  ],
+  '/analyze': [
+    { to: '/analyze', label: 'Stock Analysis' },
+    { to: '/research', label: 'Company Research' },
+    { to: '/agents', label: 'Research Desk' },
+  ],
+  [PORTFOLIO]: [
+    { to: PORTFOLIO, label: 'Holdings' },
+    { to: '/long-term', label: 'Long-term plan' },
+    { to: '/analytics', label: 'Analytics' },
+  ],
+} as const
+
+export function isPortfolioView(hash: string, search: string) {
+  const params = new URLSearchParams(search)
+  return hash === '#portfolio-detail' || hash === '#holdings' || hash === '#open-positions' || params.has('symbol') || params.has('buy')
+}
+
+/** Direct links for standalone tools inherit the workspace of their main screen. */
+const PARENT_PAGE: Readonly<Record<string, string>> = {
+  '/watch': '/opportunities',
+  '/scanner': '/opportunities',
+  '/hot': '/opportunities',
+  '/positions': PORTFOLIO,
+}
+
+export function workspacePage(pathname: string, hash = '', search = '') {
+  const path = pathname.replace(/\/+$/, '') || '/'
+  if (path === '/' && isPortfolioView(hash, search)) return PORTFOLIO
+  return PARENT_PAGE[path] ?? path
+}
+
+export function navSection(pathname: string, hash = '', search = ''): Section {
+  const page = workspacePage(pathname, hash, search)
+  if (page === '/') return '/'
+  if (WORKSPACE_LINKS['/plan'].some(link => link.to === page)) return '/plan'
+  if (WORKSPACE_LINKS['/analyze'].some(link => link.to === page)) return '/analyze'
+  if (WORKSPACE_LINKS[PORTFOLIO].some(link => link.to === page)) return PORTFOLIO
+  return '/more'
 }

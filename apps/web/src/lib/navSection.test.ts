@@ -1,16 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { navSection, PRIMARY } from './navSection'
+import { isPortfolioView, navSection, PORTFOLIO, PRIMARY, workspacePage } from './navSection'
 
-describe('navSection (NAV-2)', () => {
-  it('primary pages mark themselves, in the order the user chose', () => {
-    expect(PRIMARY).toEqual(['/', '/plan', '/long-term', '/opportunities', '/analyze'])
-    for (const p of PRIMARY) expect(navSection(p)).toBe(p)
-    expect(navSection('/plan/')).toBe('/plan')
+describe('focused workspace navigation', () => {
+  it('keeps the same five destinations in every main navigation', () => {
+    expect(PRIMARY.map(link => link.to)).toEqual(['/', '/plan', '/analyze', PORTFOLIO, '/more'])
   })
-  it('the old watch, scanner and hot URLs mark "Opportunities & watch"', () => {
-    for (const p of ['/watch', '/scanner', '/hot']) expect(navSection(p)).toBe('/opportunities')
+
+  it('keeps direct tool links under their workflow', () => {
+    for (const path of ['/plan/', '/opportunities', '/watch', '/scanner', '/hot', '/journal', '/risk']) {
+      expect(navSection(path)).toBe('/plan')
+    }
+    for (const path of ['/analyze', '/research', '/agents']) expect(navSection(path)).toBe('/analyze')
+    for (const path of ['/positions', '/long-term', '/analytics']) expect(navSection(path)).toBe(PORTFOLIO)
+    for (const path of ['/settings', '/more']) expect(navSection(path)).toBe('/more')
+    expect(workspacePage('/scanner/')).toBe('/opportunities')
   })
-  it('every secondary page marks "More"', () => {
-    for (const p of ['/more', '/settings', '/journal', '/positions', '/analytics', '/risk', '/agents', '/research']) expect(navSection(p)).toBe('/more')
+
+  it('distinguishes the dashboard from portfolio and trade handoffs', () => {
+    expect(navSection('/')).toBe('/')
+    expect(navSection('/', '#workspace')).toBe('/')
+    expect(navSection('/', '#portfolio-detail')).toBe(PORTFOLIO)
+    expect(navSection('/', '#holdings')).toBe(PORTFOLIO)
+    expect(navSection('/', '#open-positions')).toBe(PORTFOLIO)
+    expect(navSection('/', '', '?symbol=PLTR')).toBe(PORTFOLIO)
+    expect(navSection('/', '', '?buy=PLTR&price=184')).toBe(PORTFOLIO)
+    expect(isPortfolioView('', '?other=PLTR')).toBe(false)
   })
 })

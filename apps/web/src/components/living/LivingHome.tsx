@@ -9,20 +9,21 @@ import { ibkrLabelText } from '../../lib/ibkrPrices'
 import { useWatchQuotes } from '../../pages/MarketWatch'
 import EquityChart from '../EquityChart'
 import DashboardIcon from './DashboardIcon'
-import { HOME_ROOMS } from './homeRooms'
+import Icon from '../Icon'
+import { PORTFOLIO } from '../../lib/navSection'
 import GlassSurface from './GlassSurface'
 import TradingWordmark from './TradingWordmark'
 
 const Globe = lazy(() => import('../portfolio/LivingGlobe'))
 
-const WORKSPACE_LINKS = [
-  ['/plan', "Today's trading plan"], ['/long-term', 'Long-term plan'], ['/journal', 'Trade Journal'],
-  ['/risk', 'Risk Management'], ['/analytics', 'Analytics'], ['/watch', 'Watchlist'],
-  ['/agents', 'Research Desk'], ['/settings', 'Settings'],
+const SHORTCUTS = [
+  ['/plan', "Today's trading plan", 'plan'],
+  ['/opportunities', 'Opportunities & watch', 'watch'],
+  ['/journal', 'Trade Journal', 'journal'],
 ] as const
 
 /** The source prototype's three-column composition. All cards use the app's existing data and links. */
-export default function LivingHome({ view, onPortfolio }: { view: PortfolioView; onPortfolio: () => void }) {
+export default function LivingHome({ view }: { view: PortfolioView }) {
   const { t, lang } = useLang()
   const dir = lang === 'he' ? 'rtl' : 'ltr'
   const { watchlist, trades } = useStore()
@@ -71,19 +72,18 @@ export default function LivingHome({ view, onPortfolio }: { view: PortfolioView;
           {missing ? <p className="ttt-home-source">{t(REASON_KEYS[missing.code], { symbols: missing.symbols?.join(', ') ?? '' })}</p>
             : <p className="ttt-home-source">{t('See price sources below')}{quoteAge != null && <> · {t('Retrieved')} <bdi>{clockLabel(quoteAge, view.quotes.now)}</bdi></>}</p>}
           <EquityChart compact adjustable days={90} />
-          <Link className="ttt-home-panel-link" to="/#portfolio-detail" onClick={onPortfolio}>{t('Open my portfolio')}</Link>
+          <Link className="ttt-home-panel-link" to={PORTFOLIO}>{t('Open my portfolio')}</Link>
         </GlassSurface>
       </div>
       <nav className="ttt-home-tiles" aria-label={t('Trading shortcuts')}>
-        {HOME_ROOMS.map(([to, label, description, icon]) => (
-          <Link to={to} key={to} onClick={to === '/#portfolio-detail' ? onPortfolio : undefined}>
-            <span className="ttt-home-tile-icon"><DashboardIcon name={icon} size={29} /></span>
-            <b>{t(label)}</b><small>{t(description)}</small>
+        {SHORTCUTS.map(([to, label, icon]) => (
+          <Link to={to} key={to}>
+            <span className="ttt-home-tile-icon">
+              <Icon name={icon} size={24} />
+            </span>
+            <b>{t(label)}</b>
           </Link>
         ))}
-      </nav>
-      <nav className="ttt-home-extras" aria-label={t('More')}>
-        {WORKSPACE_LINKS.map(([to, label]) => <Link key={to} to={to}>{t(label)}</Link>)}
       </nav>
     </section>
   )

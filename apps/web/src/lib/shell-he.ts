@@ -1,6 +1,16 @@
 /** Hebrew for the app shell: the system status (lib/systemStatus.ts, components/SystemStatus.tsx) and the account-data
  * load states (lib/loadState.ts, AccountDataUnavailable). English is the key; merged into `he` in i18n.tsx. */
 export const SHELL_HE: Record<string, string> = {
+  "Trading": "מסחר",
+  "Tools": "כלים",
+  "Holdings": "החזקות",
+  "Performance and allocation": "ביצועים וחלוקת התיק",
+  "Workspace pages": "מסכים בסביבת העבודה",
+  "Trading tools": "כלי מסחר",
+  "Portfolio tools": "כלי תיק ההשקעות",
+  "Strategy scans by source.": "סריקות אסטרטגיה לפי מקור נתונים.",
+  "Unusual activity and saved scans.": "פעילות חריגה ותוצאות סריקה שמורות.",
+
   "Scroll horizontally for more columns": "גללו לרוחב כדי לראות עמודות נוספות",
   "Portfolio": "תיק השקעות",
   "AI research": "מחקר AI",

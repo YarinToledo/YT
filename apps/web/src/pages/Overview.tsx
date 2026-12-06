@@ -1,7 +1,7 @@
+import { isPortfolioView } from '../lib/navSection'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AccountDataUnavailable } from '../components/PortfolioSummary'
-import Icon from '../components/Icon'
 import LivingHome from '../components/living/LivingHome'
 import '../components/portfolio/livingGlobe.css'
 import PortfolioResearch, { type ResearchSymbol } from '../components/portfolio/PortfolioResearch'
@@ -28,12 +28,6 @@ import { isAllocModel, type AllocModel } from '../lib/allocation'
 import { systemStatus } from '../lib/systemStatus'
 import { buildPortfolioView } from '../lib/portfolioView'
 import { canShowAccountData, loadErrorReason } from '../lib/loadState'
-
-const TRADING_SHORTCUTS = [
-  { path: '/plan', icon: 'plan', label: "Today's trading plan" },
-  { path: '/long-term', icon: 'longterm', label: 'Long-term portfolio plan' },
-  { path: '/scanner', icon: 'hot', label: 'Strategy Scanner' },
-] as const
 
 /** Unused on screen (dead code per the UX review §4.14); kept exported so nothing that imports it breaks. */
 export function MetricCards() {
@@ -85,14 +79,17 @@ const isModelOrNull = (v: unknown): v is AllocModel | null => v === null || isAl
 function OverviewLoaded() {
   const { trades, capital, settings, flowsAvailable, cashFlows } = useStore()
   const t = useT()
-  const { hash } = useLocation()
-  const [params, setParams] = useSearchParams()
+  const { hash, search } = useLocation()
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const portfolio = isPortfolioView(hash, search)
 
   // ---- data for the view model (composed from existing functions; no formula lives in this page)
   // One quote source for the whole screen (header, split, attention strip and the holdings list), so a single
   // "Refresh prices" updates every number. The hook is request-order guarded and fetches every open symbol.
   const q = useHoldingQuotes()
   const [research, setResearch] = useState<ResearchSymbol | null>(null)
+  const researchPanel = useRef<HTMLDetailsElement>(null)
   const [model] = usePref<AllocModel | null>('allocModel', null, isModelOrNull)
   const beat = useSystemBeat()
   const system = useMemo(() => systemStatus({ beat: beat.beat, loaded: beat.loaded, now: beat.now, demo: isDemo, checkFailed: beat.checkFailed, lastCheck: beat.lastCheck }), [beat])
@@ -116,7 +113,6 @@ function OverviewLoaded() {
   // A trade sent from the scanner / day plan (?symbol=…) must land on an open planner.
   const planner = useRef<HTMLElement>(null)
   const [planning, setPlanning] = useState(() => params.has('symbol'))
-  const [handoffOpen, setHandoffOpen] = useState(() => params.has('symbol'))
   const [longTerm, setLongTerm] = useState(() => params.has('buy'))
   const handoff = params.get('symbol')
   // ?buy=SYM[&price=…&shares=…] (research decision, stock analysis): the long-term purchase form, prefilled. Read once;
@@ -129,14 +125,13 @@ function OverviewLoaded() {
     if (!buy) return
     const num = (v: string | null) => (v && Number(v) > 0 ? v : undefined)
     setPrefill({ symbol: /^[A-Z0-9.\-]{1,12}$/i.test(buy) ? buy.toUpperCase() : undefined, price: num(buyPrice), shares: num(buyShares) })
-    setHandoffOpen(false)
     setPlanning(false)
     setLongTerm(true)
     // A copy: mutating the router's params in place would hide the values from a second effect run.
     const next = new URLSearchParams(params)
     for (const k of ['buy', 'price', 'shares']) next.delete(k)
-    setParams(next, { replace: true })
-  }, [buy, buyPrice, buyShares, params, setParams])
+    navigate({ pathname: '/', hash: '#portfolio-detail', search: next.toString() }, { replace: true })
+  }, [buy, buyPrice, buyShares, params, navigate])
   // Scroll once the prefilled form has rendered (it remounts on a new symbol).
   useEffect(() => {
     if (!prefill) return
@@ -145,7 +140,6 @@ function OverviewLoaded() {
   }, [prefill])
   useEffect(() => {
     if (!handoff) return
-    setHandoffOpen(true)
     setLongTerm(false)
     setPlanning(true)
     const frame = requestAnimationFrame(() => document.getElementById('new-trade')?.scrollIntoView({ block: 'start' }))
@@ -158,7 +152,6 @@ function OverviewLoaded() {
   }
   // ---- second action: a long-term purchase (LongTermEntry: shares or amount, no risk sizing, stop optional).
   const openLongTerm = () => {
-    setHandoffOpen(false)
     setPlanning(false)
     setLongTerm(true)
     requestAnimationFrame(() => document.getElementById('new-long-term')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' }))
@@ -171,7 +164,7 @@ function OverviewLoaded() {
 
   // ---- /#holdings scrolls to the list once the page has rendered.
   useEffect(() => {
-    if (hash !== '#holdings' && hash !== '#portfolio-detail' && hash !== '#open-positions') return
+    if (hash !== '#holdings' && hash !== '#open-positions') return
     const frame = requestAnimationFrame(() => document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }))
     return () => cancelAnimationFrame(frame)
   }, [hash])
@@ -182,14 +175,11 @@ function OverviewLoaded() {
     .filter(x => x.status === 'OPEN' || x.status === 'PLANNED')
     .sort((a, b) => (a.status === b.status ? 0 : a.status === 'OPEN' ? -1 : 1))
 
+  if (!portfolio) return <div className="overview"><StaleDataNote /><LivingHome view={vm} /></div>
+
   return (
     <div className="overview">
       <StaleDataNote />
-      {!handoffOpen && <LivingHome view={vm} onPortfolio={() => requestAnimationFrame(() => {
-        const detail = document.getElementById('portfolio-detail')
-        detail?.focus({ preventScroll: true })
-        detail?.scrollIntoView({ block: 'start' })
-      })} />}
       <div id="portfolio-detail" tabIndex={-1} className="ttt-home-portfolio-detail">
         <PortfolioHeader
           view={vm}
@@ -205,7 +195,14 @@ function OverviewLoaded() {
       {planning && (
         <section id="new-trade" className="overview-planner" aria-label={t('Record trade')}>
           <div className="overview-planner-bar">
-            <button type="button" className="btn secondary sm" onClick={() => { setHandoffOpen(false); setPlanning(false) }}>{t('Close')}</button>
+            <button type="button" className="btn secondary sm" onClick={() => {
+              setPlanning(false)
+              if (handoff) {
+                const next = new URLSearchParams(params)
+                for (const key of ['symbol', 'entry', 'stop', 'target', 'setup', 'direction']) next.delete(key)
+                navigate({ pathname: '/', hash: '#portfolio-detail', search: next.toString() }, { replace: true })
+              }
+            }}>{t('Close')}</button>
           </div>
           <TradePlanner ref={planner} />
         </section>
@@ -219,21 +216,27 @@ function OverviewLoaded() {
         </section>
       )}
 
-      <nav className="trade-shortcuts" aria-label={t('Trading shortcuts')}>
-        {TRADING_SHORTCUTS.map(({ path, icon, label }) => (
-          <Link key={path} to={path}><Icon name={icon} size={20} />{t(label)}</Link>
-        ))}
-      </nav>
-      <div className="portfolio-dashboard">
-        <div className="portfolio-core">
-          <div className="portfolio-insights">
-            <EquityChart adjustable />
-            <AllocationSplit view={vm} />
-          </div>
-          <HoldingsList prices={q} onResearch={setResearch} />
-        </div>
-        <PortfolioResearch selected={research} onSelect={setResearch} holdings={q} />
+      <div className="portfolio-dashboard portfolio-focused">
+        <HoldingsList prices={q} onResearch={item => {
+          setResearch(item)
+          if (researchPanel.current) {
+            researchPanel.current.open = true
+            researchPanel.current.querySelector('summary')?.focus({ preventScroll: true })
+            researchPanel.current.scrollIntoView({ block: 'nearest' })
+          }
+        }} />
+        <details className="deep-analysis portfolio-research-tools" ref={researchPanel}>
+          <summary>{t('Company Research')}</summary>
+          <PortfolioResearch selected={research} onSelect={setResearch} holdings={q} />
+        </details>
       </div>
+      <details className="deep-analysis portfolio-performance">
+        <summary>{t('Performance and allocation')}</summary>
+        <div className="portfolio-insights">
+          <EquityChart adjustable />
+          <AllocationSplit view={vm} />
+        </div>
+      </details>
       {/* CashFlowsCard is its own <details>, collapsed by default. */}
       <CashFlowsCard />
 

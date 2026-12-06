@@ -9,33 +9,26 @@ import WorkspaceHeading from './living/WorkspaceHeading'
 import HomeMasthead from './living/HomeMasthead'
 import { loadErrorReason } from '../lib/loadState'
 import { dateTime } from '../lib/format'
-import { navSection, PRIMARY } from '../lib/navSection'
+import { navSection, PORTFOLIO, PRIMARY, WORKSPACE_LINKS, workspacePage } from '../lib/navSection'
 
-/**
- * Every page the shell knows. `label` is the full navigation name, `short` the bottom-bar name on phones,
- * `title` the one heading shown in the header. Pages that are not in PRIMARY are reached from "More" (/more);
- * /watch, /scanner and /hot also live inside /opportunities but keep their own URLs.
- */
-export const PAGES = [
-  { path: '/', label: 'My portfolio', short: 'My portfolio', title: 'My portfolio', ico: 'overview' },
-  { path: '/plan', label: "Today's plan", short: 'Today', title: "Today's trading plan", ico: 'plan' },
-  { path: '/long-term', label: 'Long-term plan', short: 'Long term', title: 'Long-term portfolio plan', ico: 'longterm' },
-  { path: '/opportunities', label: 'Opportunities & watch', short: 'Opportunities', title: 'Opportunities & watch', ico: 'watch' },
-  { path: '/analyze', label: 'Stock Analysis', short: 'Analysis', title: 'Stock Analysis', ico: 'analyze' },
-  { path: '/more', label: 'More', short: 'More', title: 'More', ico: 'more' },
-  { path: '/positions', label: 'Open Positions', short: 'Open Positions', title: 'Open Positions', ico: 'positions' },
-  { path: '/journal', label: 'Trade Journal', short: 'Trade Journal', title: 'Trade Journal', ico: 'journal' },
-  { path: '/watch', label: 'Market Watch', short: 'Market Watch', title: 'Market Watch', ico: 'watch' },
-  { path: '/agents', label: 'Research Desk', short: 'Research Desk', title: 'Seven-specialist Research Desk', ico: 'research' },
-  { path: '/scanner', label: 'Strategy Scanner', short: 'Strategy Scanner', title: 'Strategy Scanner', ico: 'hot' },
-  { path: '/hot', label: 'Hot Stocks', short: 'Hot Stocks', title: 'Hot Stocks', ico: 'hot' },
-  { path: '/research', label: 'Research', short: 'Research', title: 'Company Research', ico: 'research' },
-  { path: '/risk', label: 'Risk Management', short: 'Risk Management', title: 'Risk Management', ico: 'risk' },
-  { path: '/analytics', label: 'Analytics', short: 'Analytics', title: 'Analytics', ico: 'analytics' },
-  { path: '/settings', label: 'Settings', short: 'Settings', title: 'Settings', ico: 'settings' },
+const PAGES = [
+  { path: '/', title: 'My portfolio', ico: 'overview' },
+  { path: '/plan', title: "Today's trading plan", ico: 'plan' },
+  { path: '/long-term', title: 'Long-term portfolio plan', ico: 'longterm' },
+  { path: '/opportunities', title: 'Opportunities & watch', ico: 'watch' },
+  { path: '/analyze', title: 'Stock Analysis', ico: 'analyze' },
+  { path: '/more', title: 'Tools', ico: 'more' },
+  { path: '/positions', title: 'Open Positions', ico: 'positions' },
+  { path: '/journal', title: 'Trade Journal', ico: 'journal' },
+  { path: '/watch', title: 'Market Watch', ico: 'watch' },
+  { path: '/agents', title: 'Seven-specialist Research Desk', ico: 'research' },
+  { path: '/scanner', title: 'Strategy Scanner', ico: 'hot' },
+  { path: '/hot', title: 'Hot Stocks', ico: 'hot' },
+  { path: '/research', title: 'Company Research', ico: 'research' },
+  { path: '/risk', title: 'Risk Management', ico: 'risk' },
+  { path: '/analytics', title: 'Analytics', ico: 'analytics' },
+  { path: '/settings', title: 'Settings', ico: 'settings' },
 ] as const
-
-const PRIMARY_PAGES = PRIMARY.map(path => PAGES.find(p => p.path === path)!)
 
 /** My portfolio shows its own load card and stale-data note. Settings, Risk and Today's plan replace the whole page with the
  * "data did not load" card until the first load succeeds. The shell banner would repeat those. */
@@ -50,29 +43,30 @@ function Brand() {
 }
 
 export default function Layout({ email }: { email: string | null }) {
-  const { pathname, hash } = useLocation()
+  const { pathname, hash, search } = useLocation()
   const { toast, loading, error, hasData, loadedAt, retry, status } = useStore()
   const t = useT()
-  const isHome = pathname === '/'
+  const section = navSection(pathname, hash, search)
+  const current = workspacePage(pathname, hash, search)
+  const isHome = section === '/'
   const page = PAGES.find(p => p.path === pathname) ?? PAGES[0]
-  const initials = email ? email.slice(0, 2) : 'DM'
-  const section = navSection(pathname)
-  // The active item comes from the section, not from exact URL matching: secondary pages mark "More", /watch, /scanner
-  // and /hot mark "Opportunities & watch". (Plain Links: NavLink only sets aria-current when its own URL matches.)
-  const navProps = (path: string, extra = '') => ({
-    className: [extra, section === path ? 'active' : ''].filter(Boolean).join(' ') || undefined,
-    'aria-current': section === path ? ('page' as const) : undefined,
+  const contextLinks = section === '/' || section === '/more' ? [] : WORKSPACE_LINKS[section]
+  const navProps = (to: string) => ({
+    className: section === to ? 'active' : undefined,
+    'aria-current': section === to ? (to === current ? 'page' as const : 'location' as const) : undefined,
   })
 
-  const previousPath = useRef(pathname)
+  const screen = pathname === '/' && section === PORTFOLIO ? PORTFOLIO : pathname
+  const previousScreen = useRef({ screen, hash })
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
-    const changed = previousPath.current !== pathname
-    previousPath.current = pathname
-    if (hash || !changed) return
+    const previous = previousScreen.current
+    previousScreen.current = { screen, hash }
+    const returningToPortfolio = hash === '#portfolio-detail' && ['#holdings', '#open-positions'].includes(previous.hash)
+    if (!returningToPortfolio && (previous.screen === screen || (hash && hash !== '#portfolio-detail'))) return
     window.scrollTo(0, 0)
     heading.current?.focus({ preventScroll: true })
-  }, [pathname, hash])
+  }, [screen, hash])
 
   return (
     <div className={`app ttt-shell${isHome ? ' ttt-home-shell' : ''}`}>
@@ -80,27 +74,30 @@ export default function Layout({ email }: { email: string | null }) {
       {!isHome && <aside className="sidebar">
         <Link className="workspace-brand-link" to="/" aria-label={t('Home')}><Brand /></Link>
         <nav className="nav primary-nav" aria-label={t('Main navigation')}>
-          {PRIMARY_PAGES.map(p => (
-            <Link key={p.path} to={p.path} {...navProps(p.path)}>
-              <span className="ico"><Icon name={p.ico} /></span>{t(p.label)}
+          {PRIMARY.map(({ to, label, icon }) => (
+            <Link key={to} to={to} {...navProps(to)}>
+              <span className="ico"><Icon name={icon} /></span>{t(label)}
             </Link>
           ))}
         </nav>
-        <nav className="nav side-more" aria-label={t('More')}>
-          <Link to="/more" {...navProps('/more')}><span className="ico"><Icon name="more" /></span>{t('More')}</Link>
-        </nav>
       </aside>}
       <main id="workspace" className="ttt-workspace" tabIndex={-1}>
-        {isHome ? <HomeMasthead email={email} atPortfolio={hash === '#portfolio-detail' || hash === '#holdings'} /> : <header className="topbar">
+        {isHome ? <HomeMasthead headingRef={heading} /> : <header className="topbar">
           <WorkspaceHeading title={t(page.title)} icon={page.ico} headingRef={heading} />
           <div className="top-actions">
             {/* System status slot: the shared status component (service / TWS / market data) renders here. */}
             <SystemStatus compact />
             <LangToggle />
-            <Link to="/more" {...navProps('/more', 'header-more')} aria-label={t('More')}><Icon name="more" size={20} /><span>{t('More')}</span></Link>
-            <div className="avatar" title={email ?? t('Demo user')}>{initials}</div>
+            <div className="avatar" title={email ?? t('Demo user')}>{email ? email.slice(0, 2) : 'DM'}</div>
           </div>
         </header>}
+        {contextLinks.length > 0 && (
+          <nav className="workspace-context-nav" aria-label={t('Workspace pages')}>
+            {contextLinks.map(({ to, label }) => (
+              <Link to={to} key={to} aria-current={current === to ? 'page' : undefined}>{t(label)}</Link>
+            ))}
+          </nav>
+        )}
         {error && pathname !== '/' && !(OWN_LOAD_CARD.has(pathname) && !hasData) && (
           <div className="risk-note load-banner" role="alert">
             {hasData && loadedAt != null ? t('The last refresh failed. Showing data loaded at {time}.', { time: dateTime(new Date(loadedAt).toISOString()) }) : t('Data did not load')}{' '}
@@ -112,9 +109,9 @@ export default function Layout({ email }: { email: string | null }) {
         {loading ? <div className="subtle">{t('Loading…')}</div> : <Outlet />}
       </main>
       <nav className="bottom-nav" aria-label={t('Main navigation')}>
-        {PRIMARY_PAGES.map(p => (
-          <Link key={p.path} to={p.path} {...navProps(p.path)}>
-            <Icon name={p.ico} size={22} /><span>{t(p.short)}</span>
+        {PRIMARY.map(({ to, label, icon }) => (
+          <Link key={to} to={to} {...navProps(to)}>
+            <Icon name={icon} size={22} /><span>{t(label)}</span>
           </Link>
         ))}
       </nav>
