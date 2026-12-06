@@ -1,6 +1,18 @@
 /** Hebrew for the app shell: the system status (lib/systemStatus.ts, components/SystemStatus.tsx) and the account-data
  * load states (lib/loadState.ts, AccountDataUnavailable). English is the key; merged into `he` in i18n.tsx. */
 export const SHELL_HE: Record<string, string> = {
+  "Home": "בית",
+  "Start researching a stock": "התחל לחקור מניה",
+  "Holdings and performance": "אחזקות וביצועים",
+  "Company data and valuation": "נתוני חברות והערכות שווי",
+  "Decisions and investment policy": "החלטות ומדיניות השקעה",
+  "Strategy checks and results": "סינון ובדיקת אסטרטגיות",
+  "Trading plan and risk": "תכנון מסחר וניהול סיכון",
+  "Research and investing principles": "עקרונות מחקר והשקעה",
+  "Earlier quote": "ציטוט קודם",
+  "Open watchlist": "לרשימת המעקב",
+  "Open my portfolio": "לתיק המלא",
+  "See price sources below": "מקורות המחיר מופיעים בתיק המלא",
   "Demo": "הדגמה",
   "Demo · sample data in this browser, no service or broker connection": "נתונים לדוגמה בדפדפן הזה, בלי חיבור לשירות או לברוקר",
   "Checking system status…": "בודק את מצב המערכת…",

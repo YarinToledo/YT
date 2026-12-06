@@ -95,7 +95,7 @@ function paint(ctx: CanvasRenderingContext2D, w: number, h: number, dpr: number,
 }
 
 /** A geographical illustration only. Does not read account state, quotes, or model data. */
-export default function LivingGlobe() {
+export default function LivingGlobe({ showWordmark = true }: { showWordmark?: boolean }) {
   const { lang } = useLang()
   const he = lang === 'he'
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -161,7 +161,7 @@ export default function LivingGlobe() {
   }
   return (
     <aside className="ttt-globe" aria-label={he ? 'גלובוס TTT' : 'TTT globe'}>
-      <TradingWordmark alt="" />
+      {showWordmark && <TradingWordmark alt="" />}
       <div className="ttt-globe-stage">
         <div className="ttt-globe-tag" dir="ltr">TTT <span aria-hidden="true">/</span> GLOBAL NETWORK</div>
         <canvas

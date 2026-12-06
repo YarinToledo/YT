@@ -6,6 +6,7 @@ import Icon from './Icon'
 import SystemStatus from './SystemStatus'
 import TradingWordmark from './living/TradingWordmark'
 import WorkspaceHeading from './living/WorkspaceHeading'
+import HomeMasthead from './living/HomeMasthead'
 import { loadErrorReason } from '../lib/loadState'
 import { dateTime } from '../lib/format'
 import { navSection, PRIMARY } from '../lib/navSection'
@@ -52,6 +53,7 @@ export default function Layout({ email }: { email: string | null }) {
   const { pathname, hash } = useLocation()
   const { toast, loading, error, hasData, loadedAt, retry, status } = useStore()
   const t = useT()
+  const isHome = pathname === '/'
   const page = PAGES.find(p => p.path === pathname) ?? PAGES[0]
   const initials = email ? email.slice(0, 2) : 'DM'
   const section = navSection(pathname)
@@ -66,9 +68,9 @@ export default function Layout({ email }: { email: string | null }) {
   useEffect(() => { if (!hash) window.scrollTo(0, 0) }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="app ttt-shell">
+    <div className={`app ttt-shell${isHome ? ' ttt-home-shell' : ''}`}>
       <a className="skip-link" href="#workspace">{t('Skip to content')}</a>
-      <aside className="sidebar">
+      {!isHome && <aside className="sidebar">
         <Brand />
         <nav className="nav primary-nav" aria-label={t('Main navigation')}>
           {PRIMARY_PAGES.map(p => (
@@ -80,9 +82,9 @@ export default function Layout({ email }: { email: string | null }) {
         <nav className="nav side-more" aria-label={t('More')}>
           <Link to="/more" {...navProps('/more')}><span className="ico"><Icon name="more" /></span>{t('More')}</Link>
         </nav>
-      </aside>
+      </aside>}
       <main id="workspace" className="ttt-workspace" tabIndex={-1}>
-        <header className="topbar">
+        {isHome ? <HomeMasthead email={email} atPortfolio={hash === '#portfolio-detail' || hash === '#holdings'} /> : <header className="topbar">
           <WorkspaceHeading title={t(page.title)} icon={page.ico} />
           <div className="top-actions">
             {/* System status slot: the shared status component (service / TWS / market data) renders here. */}
@@ -91,7 +93,7 @@ export default function Layout({ email }: { email: string | null }) {
             <Link to="/more" {...navProps('/more', 'header-more')} aria-label={t('More')}><Icon name="more" size={20} /><span>{t('More')}</span></Link>
             <div className="avatar" title={email ?? t('Demo user')}>{initials}</div>
           </div>
-        </header>
+        </header>}
         {error && pathname !== '/' && !(OWN_LOAD_CARD.has(pathname) && !hasData) && (
           <div className="risk-note load-banner" role="alert">
             {hasData && loadedAt != null ? t('The last refresh failed. Showing data loaded at {time}.', { time: dateTime(new Date(loadedAt).toISOString()) }) : t('Data did not load')}{' '}

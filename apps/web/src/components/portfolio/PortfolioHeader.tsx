@@ -1,12 +1,9 @@
-import { lazy, Suspense, useId, useState, type ReactNode } from 'react'
-import './livingGlobe.css'
+import { useId, useState, type ReactNode } from 'react'
 import { useLang, useT } from '../../lib/i18n'
 import { ibkrLabelText } from '../../lib/ibkrPrices'
 import { money, signedMoney, signedPct } from '../../lib/format'
 import { REASON_KEYS, type Amount, type PortfolioView, type Reason } from '../../lib/portfolioView'
 import MissingExitNote from '../MissingExitNote'
-
-const LivingGlobe = lazy(() => import('./LivingGlobe'))
 
 /** 'HH:MM' in the device's zone, 24 h, as Latin digits. */
 const hhmm = (at: number) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -94,7 +91,7 @@ export default function PortfolioHeader({ view, onRefresh, action }: { view: Por
   const [open, setOpen] = useState(false)
   return <>
     <SourceLine view={view} onRefresh={onRefresh} />
-    <section className="card pf-header ttt-portfolio-hero" aria-labelledby={`${id}-v`}>
+    <section className="card pf-header" aria-labelledby={`${id}-v`}>
       <div className="ttt-portfolio-hero-content">
         <div className="pf-header-top">
           <div className="pf-value">
@@ -143,7 +140,6 @@ export default function PortfolioHeader({ view, onRefresh, action }: { view: Por
           </dl>
         )}
       </div>
-      <Suspense fallback={null}><LivingGlobe /></Suspense>
     </section>
   </>
 }

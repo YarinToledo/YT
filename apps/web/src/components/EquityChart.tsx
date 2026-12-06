@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { equityCurve, missingExitTrades } from '../lib/calc'
 import { money, shortDate, signedMoney } from '../lib/format'
@@ -22,7 +22,8 @@ export const EQUITY_CHART_KEYS = Object.freeze({
 /** Performance chart: cumulative realized market P&L (closed trades, by close date). Deposits and withdrawals are cash
  * flows, not performance, so they never move the line (UX review §4.1); the net deposited capital and the equity are
  * shown beside it as text, and a day with a cash flow is marked on the axis. */
-export default function EquityChart({ days: initialDays = 30, adjustable = false }: { days?: number; adjustable?: boolean }) {
+export default function EquityChart({ days: initialDays = 30, adjustable = false, compact = false }: { days?: number; adjustable?: boolean; compact?: boolean }) {
+  const areaId = useId()
   const [range, setRange] = useState(initialDays)
   const days = adjustable ? range : initialDays
   const { settings, trades, cashFlows } = useStore()
@@ -57,31 +58,31 @@ export default function EquityChart({ days: initialDays = 30, adjustable = false
   }
 
   return (
-    <article className="card">
+    <article className={compact ? 'ttt-home-chart' : 'card'}>
       <div className="card-head">
         <div>
           <div className="card-title">{t(EQUITY_CHART_KEYS.title)}</div>
           <div className="subtle">{t(EQUITY_CHART_KEYS.sub, { n: days, v: signedMoney(last - first) })}</div>
-          <div className="subtle">{t(EQUITY_CHART_KEYS.capital, { d: money(lastPt.netDeposited), e: money(lastPt.equity) })}</div>
+          {!compact && <div className="subtle">{t(EQUITY_CHART_KEYS.capital, { d: money(lastPt.netDeposited), e: money(lastPt.equity) })}</div>}
         </div>
         {adjustable ? <div className="portfolio-ranges">
           {[7, 30, 90, 365].map(n => <button key={n} type="button" aria-pressed={days === n} onClick={() => {
             setHover(null)
             setRange(n)
           }}>{t(EQUITY_CHART_KEYS.days, { n })}</button>)}
-        </div> : <span className="subtle">{t(EQUITY_CHART_KEYS.days, { n: days })}</span>}
+        </div> : !compact && <span className="subtle">{t(EQUITY_CHART_KEYS.days, { n: days })}</span>}
       </div>
       <div className="chart-wrap" ref={ref} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={t(EQUITY_CHART_KEYS.aria, { n: days, a: signedMoney(first), b: signedMoney(last) })}>
           <defs>
-            <linearGradient id="area" x1="0" x2="0" y1="0" y2="1">
+            <linearGradient id={areaId} x1="0" x2="0" y1="0" y2="1">
               <stop offset="0%" stopColor="#b87aef" stopOpacity=".24" />
               <stop offset="100%" stopColor="#b87aef" stopOpacity="0" />
             </linearGradient>
           </defs>
           <path className="chart-grid" d={`M0 ${PAD_T}H${W} M0 ${(H - PAD_B + PAD_T) / 2}H${W} M0 ${H - PAD_B}H${W}`} />
           <path className="chart-base" d={`M0 ${baseY}H${W}`} />
-          <path d={area} fill="url(#area)" />
+          <path d={area} fill={`url(#${areaId})`} />
           <path className="chart-line" d={line} />
           {flowDays.map(i => <path key={i} className="chart-base" d={`M${x(i)} ${H - PAD_B - 8}V${H - PAD_B}`} />)}
         </svg>
@@ -97,7 +98,7 @@ export default function EquityChart({ days: initialDays = 30, adjustable = false
         )}
       </div>
       <div className="chart-labels">{labelIdx.map(i => <span key={i}>{shortDate(pts[i].date).toUpperCase()}</span>)}</div>
-      <p className="hint">{t(EQUITY_CHART_KEYS.flowsNote)}{missing > 0 && <> · <span className="warn">{t(EQUITY_CHART_KEYS.missing, { n: missing })}</span></>}</p>
+      {(!compact || missing > 0) && <p className="hint">{!compact && t(EQUITY_CHART_KEYS.flowsNote)}{missing > 0 && <>{!compact && ' · '}<span className="warn">{t(EQUITY_CHART_KEYS.missing, { n: missing })}</span></>}</p>}
     </article>
   )
 }
