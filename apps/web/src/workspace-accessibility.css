@@ -125,12 +125,6 @@
   gap: 11px;
   padding: 10px 14px;
 }
-@media (min-width: 1001px) and (max-width: 1400px) {
-  .ttt-home-shell .ttt-home-scene { min-height: 470px; }
-  .ttt-shell .ttt-home-center > .ttt-wordmark { width: min(100%, 480px); }
-  .ttt-home-center .ttt-globe-stage canvas { height: 205px; }
-  .ttt-home-globe-placeholder { height: 267px; }
-}
 @media (max-width: 760px) {
   .ttt-home-shell .ttt-home-mainnav { display: none; }
 }

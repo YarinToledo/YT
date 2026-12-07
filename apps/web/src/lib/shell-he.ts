@@ -1,6 +1,9 @@
 /** Hebrew for the app shell: the system status (lib/systemStatus.ts, components/SystemStatus.tsx) and the account-data
  * load states (lib/loadState.ts, AccountDataUnavailable). English is the key; merged into `he` in i18n.tsx. */
 export const SHELL_HE: Record<string, string> = {
+  "Active trades": "עסקאות פעילות",
+  "Manage positions": "לניהול פוזיציות",
+  "No active trades": "אין עסקאות פעילות",
   "Trading": "מסחר",
   "Tools": "כלים",
   "Holdings": "החזקות",
