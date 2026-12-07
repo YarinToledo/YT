@@ -1,4 +1,3 @@
-import { lazy, Suspense } from 'react'
 import { Link } from 'react-router-dom'
 import { useLang } from '../../lib/i18n'
 import { useStore } from '../../lib/store'
@@ -13,8 +12,8 @@ import Icon from '../Icon'
 import { PORTFOLIO } from '../../lib/navSection'
 import GlassSurface from './GlassSurface'
 import TradingWordmark from './TradingWordmark'
-
-const Globe = lazy(() => import('../portfolio/LivingGlobe'))
+import CompanyMark from './CompanyMark'
+import ActiveTrades from './ActiveTrades'
 
 const SHORTCUTS = [
   ['/plan', "Today's trading plan", 'plan'],
@@ -37,7 +36,17 @@ export default function LivingHome({ view }: { view: PortfolioView }) {
       <div className="ttt-home-scene">
         <div className="ttt-home-center" dir={dir}>
           <TradingWordmark eager />
-          <Suspense fallback={<div className="ttt-home-globe-placeholder" aria-hidden="true" />}><Globe showWordmark={false} /></Suspense>
+          <GlassSurface className="ttt-home-portfolio" aria-labelledby="ttt-home-portfolio-heading">
+            <div className="ttt-home-card-head">
+              <h2 id="ttt-home-portfolio-heading">{t('My portfolio')}</h2>
+              <Link className="ttt-home-panel-link" to={PORTFOLIO}>{t('Open my portfolio')}</Link>
+            </div>
+            <div className="ttt-home-value-label">{t('Estimated portfolio value')}</div>
+            <div className="ttt-home-value">{view.value.value == null ? t('Not available') : <bdi>{money(view.value.value)}</bdi>}</div>
+            {missing ? <p className="ttt-home-source">{t(REASON_KEYS[missing.code], { symbols: missing.symbols?.join(', ') ?? '' })}</p>
+              : <p className="ttt-home-source">{t('See price sources below')}{quoteAge != null && <> · {t('Retrieved')} <bdi>{clockLabel(quoteAge, view.quotes.now)}</bdi></>}</p>}
+            <EquityChart compact adjustable days={90} />
+          </GlassSurface>
           <Link className="btn ttt-home-cta" to="/analyze">{t('Start researching a stock')}<span aria-hidden="true">{lang === 'he' ? '←' : '→'}</span></Link>
         </div>
         <GlassSurface className="ttt-home-watch" dir={dir} aria-labelledby="ttt-home-watch-heading">
@@ -52,7 +61,10 @@ export default function LivingHome({ view }: { view: PortfolioView }) {
                     : row.fetchedAt != null ? <><bdi>{row.source ?? 'FMP'}</bdi> · {t('Retrieved')} <bdi>{clockLabel(row.fetchedAt, watch.now)}</bdi></> : t('Retrieval time unknown')
                 return <li key={row.symbol}>
                   <Link to={`/analyze?s=${encodeURIComponent(row.symbol)}`}>
-                    <div className="ttt-home-instrument"><bdi dir="ltr">{row.symbol}</bdi>{row.company && <small>{row.company}</small>}</div>
+                    <div className="ttt-home-company">
+                      <CompanyMark symbol={row.symbol} />
+                      <span className="ttt-home-instrument"><bdi dir="ltr">{row.symbol}</bdi>{row.company && <small>{row.company}</small>}</span>
+                    </div>
                     <div className="ttt-home-price">
                       <bdi>{price != null ? px(price) : t(row.state === 'loading' ? 'Loading price…' : 'No price')}</bdi>
                       {price != null && <small>{source}{!row.ibkr && row.old && <> · {t('Earlier quote')}</>}</small>}
@@ -65,15 +77,7 @@ export default function LivingHome({ view }: { view: PortfolioView }) {
           )}
           <Link className="ttt-home-panel-link" to="/watch">{t('Open watchlist')}</Link>
         </GlassSurface>
-        <GlassSurface className="ttt-home-portfolio" dir={dir} aria-labelledby="ttt-home-portfolio-heading">
-          <h2 id="ttt-home-portfolio-heading"><DashboardIcon name="wallet" size={20} />{t('My portfolio')}</h2>
-          <div className="ttt-home-value-label">{t('Estimated portfolio value')}</div>
-          <div className="ttt-home-value">{view.value.value == null ? t('Not available') : <bdi>{money(view.value.value)}</bdi>}</div>
-          {missing ? <p className="ttt-home-source">{t(REASON_KEYS[missing.code], { symbols: missing.symbols?.join(', ') ?? '' })}</p>
-            : <p className="ttt-home-source">{t('See price sources below')}{quoteAge != null && <> · {t('Retrieved')} <bdi>{clockLabel(quoteAge, view.quotes.now)}</bdi></>}</p>}
-          <EquityChart compact adjustable days={90} />
-          <Link className="ttt-home-panel-link" to={PORTFOLIO}>{t('Open my portfolio')}</Link>
-        </GlassSurface>
+        <ActiveTrades trades={trades} />
       </div>
       <nav className="ttt-home-tiles" aria-label={t('Trading shortcuts')}>
         {SHORTCUTS.map(([to, label, icon]) => (
