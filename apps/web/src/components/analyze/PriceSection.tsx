@@ -91,18 +91,27 @@ export default function PriceSection({ data, state, onRefresh }: { data: MarketD
 
 function PriceChart({ bars }: { bars: Bar[] }) {
   const t = useT()
+  const [viewMode, setViewMode] = useState<'candles' | 'line'>('candles')
+  const [range, setRange] = useState<21 | 63 | 252>(63)
   const [hover, setHover] = useState<number | null>(null)
   const ref = useRef<HTMLDivElement>(null)
-  const W = 700, H = 240
+  const W = 700, H = 184, TOTAL = 224
+  const candles = viewMode === 'candles'
   const closes = bars.map(b => b.close)
   const s50All = sma(closes, 50), s200All = sma(closes, 200)
-  const n = Math.min(252, bars.length)
+  const n = Math.min(range, bars.length)
   const view = bars.slice(-n), s50 = s50All.slice(-n), s200 = s200All.slice(-n)
-  const vals = [...view.map(b => b.close), ...s50.filter((v): v is number => v != null), ...s200.filter((v): v is number => v != null)]
+  const vals = [...view.flatMap(b => candles ? [b.low, b.high] : [b.close]), ...s50.filter((v): v is number => v != null), ...s200.filter((v): v is number => v != null)]
   let lo = Math.min(...vals), hi = Math.max(...vals)
   const pad = (hi - lo) * 0.08 || 1
   lo -= pad; hi += pad
-  const x = (i: number) => (i / Math.max(1, n - 1)) * W
+  const slot = W / Math.max(1, n)
+  const x = (i: number) => (i + 0.5) * slot
+  const candleWidth = Math.min(14, Math.max(1, slot * .62))
+  const maxVolume = Math.max(0, ...view.map(b => Number.isFinite(b.volume) ? b.volume : 0))
+  const labelsOnAxis = [0, .25, .5, .75, 1].map(p => money(hi - p * (hi - lo)))
+  const modeLabel = t('Chart type')
+  const rangeLabel = t('Chart range')
   const y = (v: number) => (1 - (v - lo) / (hi - lo)) * H
   const path = (vs: (number | null)[]) => {
     let d = '', pen = false
@@ -113,28 +122,45 @@ function PriceChart({ bars }: { bars: Bar[] }) {
     })
     return d
   }
-  const labels = [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(f * (n - 1)))
+  const labels = [...new Set([0, 0.25, 0.5, 0.75, 1].map(f => Math.round(f * (n - 1))))]
   function onMove(e: React.PointerEvent) {
     const r = ref.current!.getBoundingClientRect()
-    setHover(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) / r.width) * (n - 1)))))
+    setHover(Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - r.left) / r.width) * n))))
   }
   return (
     <div className="analysis-price-chart az-chart">
-      <div className="chart-wrap" ref={ref} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
-        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={t('Price chart')}>
-          <path className="chart-grid" d={`M0 1H${W} M0 ${H / 2}H${W} M0 ${H - 1}H${W}`} />
-          <path className="chart-ma200" d={path(s200)} />
-          <path className="chart-ma50" d={path(s50)} />
-          <path className="chart-line" d={path(view.map(b => b.close))} />
-        </svg>
-        {hover != null && (
-          <>
-            <div className="chart-cursor" style={{ left: `${(hover / (n - 1)) * 100}%` }} />
-            <div className="chart-tip" style={{ left: `${Math.min(85, Math.max(15, (hover / (n - 1)) * 100))}%` }}>
-              {shortDate(view[hover].date)} · <b>{money(view[hover].close)}</b>
-            </div>
-          </>
-        )}
+      <div className="board-chart-controls">
+        <div className="board-chart-controls" role="group" aria-label={modeLabel}>
+          <button type="button" className="btn sm secondary" aria-pressed={candles} onClick={() => { setHover(null); setViewMode('candles') }}>{t('Candles')}</button>
+          <button type="button" className="btn sm secondary" aria-pressed={!candles} onClick={() => { setHover(null); setViewMode('line') }}>{t('Line')}</button>
+        </div>
+        <div className="board-chart-controls" role="group" aria-label={rangeLabel}>
+          {([21, 63, 252] as const).map((d, i) => <button key={d} type="button" className="btn sm secondary" aria-pressed={range === d} onClick={() => { setHover(null); setRange(d) }}><bdi>{['1M', '3M', '1Y'][i]}</bdi></button>)}
+        </div>
+      </div>
+      <div className="board-candle-stage">
+        <div className="chart-wrap" ref={ref} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+          <svg viewBox={`0 0 ${W} ${TOTAL}`} preserveAspectRatio="none" role="img" aria-label={t('Price chart')}>
+            <path className="chart-grid" d={[1, H / 4, H / 2, 3 * H / 4, H - 1].map(v => `M0 ${v}H${W}`).join(' ')} />
+            {candles && view.map((b, i) => <g key={b.date} className={b.close >= b.open ? 'candle-up' : 'candle-down'}>
+              <line x1={x(i)} x2={x(i)} y1={y(b.high)} y2={y(b.low)} vectorEffect="non-scaling-stroke" />
+              <rect x={x(i) - candleWidth / 2} y={Math.min(y(b.open), y(b.close))} width={candleWidth} height={Math.max(1, Math.abs(y(b.open) - y(b.close)))} stroke="none" />
+            </g>)}
+            {maxVolume > 0 && view.map((b, i) => Number.isFinite(b.volume) && b.volume > 0 && <rect key={b.date} className="candle-volume" x={x(i) - candleWidth / 2} y={TOTAL - b.volume / maxVolume * 29} width={candleWidth} height={b.volume / maxVolume * 29} />)}
+            <path className="chart-ma200" d={path(s200)} />
+            <path className="chart-ma50" d={path(s50)} />
+            {!candles && <path className="chart-line" d={path(view.map(b => b.close))} />}
+          </svg>
+          {hover != null && (
+            <>
+              <div className="chart-cursor" style={{ left: `${x(hover) / W * 100}%` }} />
+              <div className="chart-tip" style={{ left: `${Math.min(85, Math.max(15, x(hover) / W * 100))}%` }}>
+                {shortDate(view[hover].date)} · <b>{money(view[hover].close)}</b>
+              </div>
+            </>
+          )}
+        </div>
+        <div className="board-price-axis" aria-hidden="true">{labelsOnAxis.map((v, i) => <span key={i}>{v}</span>)}</div>
       </div>
       <div className="chart-labels" dir="ltr">{labels.map(i => <span key={i}>{shortDate(view[i].date)}</span>)}</div>
       <div className="legend">
