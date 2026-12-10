@@ -76,18 +76,18 @@ export default function Journal() {
       {hasData && short && <>
         <div className="journal-metrics" aria-label={label('Closed trades statistics', 'נתוני עסקאות סגורות')}>
           {metric(label('Average realized R', 'ממוצע R בפועל'), rMult(stats.average), tone(stats.average ?? 0))}
-          {metric(label('Profitable trades', 'עסקאות רווחיות'), stats.realizedCount ? `${Math.round(stats.profitable / stats.realizedCount * 100)}%` : '—')}
+          {metric(label('Win rate', 'אחוז הצלחה'), stats.winRate != null ? `${Math.round(stats.winRate * 100)}%` : '—')}
           {metric(label('Closed trades', 'עסקאות סגורות'), stats.closed)}
           {metric(label('R coverage', 'כיסוי חישוב R'), `${stats.realizedCount} / ${stats.closed}`)}
         </div>
-        <p className="journal-note">{label('Closed trades only, using the saved stop and recorded fees. Missing inputs are excluded.', 'עסקאות סגורות בלבד, לפי הסטופ והעמלות השמורים. עסקאות עם נתונים חסרים לא נכללות בחישוב.')}</p>
+        <p className="journal-note">{label('Win rate uses net P&L and excludes break-even trades. R uses the saved stop and recorded fees.', 'אחוז ההצלחה מחושב לפי רווח והפסד נטו, בלי עסקאות באיזון. R מחושב לפי הסטופ והעמלות השמורים.')}</p>
         <div className="journal-grid">
           <section className="card journal-panel">
             <h2>{label('Results by strategy', 'תוצאות לפי אסטרטגיה')}</h2>
             <p>{label('Select a strategy to filter the metrics and trade list.', 'בחירת אסטרטגיה מסננת את המדדים ואת רשימת העסקאות.')}</p>
             {strategyStats.length ? <ScrollableTable label={label('Results by strategy', 'תוצאות לפי אסטרטגיה')}>
-              <table className="journal-summary-table"><thead><tr><th>{label('Strategy', 'אסטרטגיה')}</th><th>{tr('CLOSED')}</th><th>{label('Profitable', 'רווחיות')}</th><th>{label('Average R', 'ממוצע R')}</th></tr></thead><tbody>
-                {strategyStats.map(g => <tr key={g.key}><td><button type="button" className="btn sm secondary" aria-pressed={strategy === g.key} onClick={() => { setStrategy(strategy === g.key ? null : g.key); setFilter('ALL') }}>{tr(g.name)}</button></td><td>{g.closed}</td><td><bdi>{g.realizedCount ? `${g.profitable}/${g.realizedCount}` : '—'}</bdi></td><td className={tone(g.average ?? 0)}><bdi>{rMult(g.average)}</bdi></td></tr>)}
+              <table className="journal-summary-table"><thead><tr><th>{label('Strategy', 'אסטרטגיה')}</th><th>{tr('CLOSED')}</th><th>{label('Wins / wins and losses', 'רווחיות מתוך רווח והפסד')}</th><th>{label('Average R', 'ממוצע R')}</th></tr></thead><tbody>
+                {strategyStats.map(g => <tr key={g.key}><td><button type="button" className="btn sm secondary" aria-pressed={strategy === g.key} onClick={() => { setStrategy(strategy === g.key ? null : g.key); setFilter('ALL') }}>{tr(g.name)}</button></td><td>{g.closed}</td><td><bdi>{g.decided ? `${g.profitable}/${g.decided}` : '—'}</bdi></td><td className={tone(g.average ?? 0)}><bdi>{rMult(g.average)}</bdi></td></tr>)}
               </tbody></table></ScrollableTable> : <p>{label('No closed trades to compare.', 'אין עסקאות סגורות להשוואה.')}</p>}
           </section>
           <section className="card journal-panel">
