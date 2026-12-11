@@ -1,0 +1,13 @@
+.ttt-thesis { grid-column: 1 / -1; }
+.ttt-thesis-controls, .ttt-thesis-sources { display: flex; align-items: center; gap: .6rem 1rem; flex-wrap: wrap; }
+.ttt-thesis-sources { padding-inline-start: 1.25rem; margin: .2rem 0 .85rem; }
+.ttt-thesis-paper { margin-block-start: .85rem; }
+.ttt-thesis-print-text, .ttt-thesis-print-title { display: none; }
+@media print {
+  body.ttt-thesis-print * { visibility: hidden; }
+  body.ttt-thesis-print .ttt-thesis-paper, body.ttt-thesis-print .ttt-thesis-paper * { visibility: visible; color: #000 !important; }
+  body.ttt-thesis-print .ttt-thesis-paper { position: absolute; inset: 0; width: 100%; margin: 0; background: #fff; }
+  body.ttt-thesis-print .ttt-thesis-paper textarea { display: none; }
+  body.ttt-thesis-print .ttt-thesis-print-title, body.ttt-thesis-print .ttt-thesis-print-text { display: block; white-space: pre-wrap; }
+  body.ttt-thesis-print .ttt-thesis-paper section { break-inside: avoid; margin-block: 1rem; }
+}
