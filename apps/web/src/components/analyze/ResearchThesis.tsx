@@ -11,7 +11,7 @@ const questions = [
   ['What might prove us wrong?', 'מה יכול להפוך את ההשקעה לטעות?'],
   ['What would change our mind?', 'מה ישנה את דעתנו?'],
 ]
-const official = (url: string) => /^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\//.test(url)
+const official = (url: string) => /^https:\/\/(?:www\.sec\.gov\/Archives\/edgar\/data\/|data\.sec\.gov\/api\/xbrl\/companyfacts\/CIK[0-9]{10}\.json$)/.test(url)
 
 export default function ResearchThesis({ ticker, cik }: { ticker: string; cik: string | null }) {
   const { lang } = useLang()
@@ -96,8 +96,9 @@ export default function ResearchThesis({ ticker, cik }: { ticker: string; cik: s
     {!cik && <div className="subtle">{t('Select a verified company using the search above to build a new thesis.', 'כדי לבנות תזה חדשה, בחר חברה מאומתת דרך החיפוש למעלה.')}</div>}
     {notice && <div role={error ? 'alert' : 'status'} className={error ? 'negative' : 'subtle'}>{t(...message[notice])}</div>}
     {dirty && <div className="subtle">{t('Unsaved draft. Save before switching companies.', 'טיוטה שלא נשמרה. שמור לפני מעבר לחברה אחרת.')}</div>}
+    {report?.kind === 'sec' && <div role="status" className="subtle">{t('AI synthesis is unavailable. This is a basic SEC-sourced draft, not an AI analysis.', 'סיכום ה־AI אינו זמין כרגע. זו טיוטת בסיס מנתוני ה־SEC, לא ניתוח AI.')}</div>}
     {report && <div className="ttt-thesis-paper" dir={report.lang === 'he' ? 'rtl' : 'ltr'}>
-      <div className="ttt-thesis-print-title"><h1>TTT · <bdi>{ticker}</bdi> · {t('Investment thesis', 'תזת השקעה')}</h1><p>{t('Draft based on SEC filings. Not a buy or sell recommendation.', 'טיוטה על בסיס דיווחי SEC. לא המלצת קנייה או מכירה.')}</p></div>
+      <div className="ttt-thesis-print-title"><h1>TTT · <bdi>{ticker}</bdi> · {t('Investment thesis', 'תזת השקעה')}</h1><p>{report.kind === 'sec' ? t('Basic SEC-sourced draft, without AI synthesis.', 'טיוטת בסיס מדיווחי SEC, ללא סיכום AI.') : t('Draft based on SEC filings. Not a buy or sell recommendation.', 'טיוטה על בסיס דיווחי SEC. לא המלצת קנייה או מכירה.')}</p></div>
       <p className="subtle">{t('Research generated on', 'מועד הכנת המחקר')}: <bdi>{report.createdAt.slice(0,10)}</bdi></p>
       {thesisKeys.map((k,i) => <section key={k} className="field">
         <label htmlFor={'ttt-thesis-'+k}>{t(questions[i][0], questions[i][1])}</label>
@@ -108,7 +109,7 @@ export default function ResearchThesis({ ticker, cik }: { ticker: string; cik: s
         }} />
         <div className="ttt-thesis-print-text">{report.sections[k].text}</div>
         <ul className="ttt-thesis-sources">{report.sources.filter(s => report.sections[k].sources.includes(s.id) && official(s.url)).map(s =>
-          <li key={s.id}><a href={s.url} target="_blank" rel="noreferrer" dir="ltr">SEC · {s.title} · {s.filed}</a></li>)}</ul>
+          <li key={s.id}><a href={s.url} target="_blank" rel="noreferrer" dir="ltr">SEC · {s.title}{s.filed ? ' · ' + s.filed : ''}</a></li>)}</ul>
       </section>)}
     </div>}
   </article>

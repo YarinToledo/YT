@@ -8,9 +8,11 @@ const company = { cik: 723125, tickers: ['MU'], filings: { recent: { form: ['10-
 const mock = (opts = {}) => vi.fn(async (url, init) => {
   if (url.endsWith('/auth/v1/user')) return new Response(null, { status: opts.auth ?? 200 })
   if (url.startsWith('https://data.sec.gov/submissions/')) return Response.json(company)
+  if (url.startsWith('https://data.sec.gov/api/xbrl/companyfacts/')) return Response.json({ cik: 723125, facts: { 'us-gaap': { Revenues: { units: { USD: [{val: 133200000000, start:'2025-09-04', end:'2026-09-03', filed:'2026-10-05', form:'10-K', fy:2026, fp:'FY'}] } } } } })
   if (url.startsWith('https://www.sec.gov/Archives/')) return new Response('<p>Risk factors. Official public evidence. '.repeat(120) + '</p>', { status: opts.filing ?? 200 })
   if (url.includes('/rpc/lt_ai_reserve')) return Response.json(opts.quota === undefined ? 1 : opts.quota)
   if (url === 'https://api.anthropic.com/v1/messages') {
+    if (opts.provider) return new Response(null, { status: opts.provider })
     expect(String(init?.body)).not.toMatch(/Bearer user|service-role|portfolio holdings/)
     expect(String(init?.body)).toContain('Official public evidence')
     return Response.json({ content: [{ type: 'tool_use', name: 'submit', input: { business: { text: 'מגובה בדוח', sources: ['SEC1','fabricated'] }, risks: { text: 'Unverified', sources: ['fabricated'] } } }] })
@@ -36,10 +38,15 @@ describe('authenticated SEC thesis endpoint with mocked providers', () => {
     expect((await run(req({ ticker: 'NVDA', cik: '0000723125', lang: 'he' }))).status).toBe(422)
     expect(f).toHaveBeenCalledTimes(2)
   })
-  it('does not generate if filing evidence is unavailable or quota exhausted', async () => {
-    for (const [opts,status,calls] of [[{ filing: 403 },502,3], [{ quota: null },429,4]]) {
+  it('returns a clearly labeled SEC fallback when filing text, model quota or provider fails', async () => {
+    for (const [opts,calls] of [[{ filing: 403 },4], [{ quota: null },5], [{provider:503},6]]) {
       const f = mock(opts); vi.stubGlobal('fetch',f)
-      expect((await run(req())).status).toBe(status)
+      const res = await run(req())
+      expect(res.status).toBe(200)
+      const data = await res.json()
+      expect(data.kind).toBe('sec')
+      expect(data.sections.valuation.text).toContain('2026-09-03')
+      expect(data.sections.valuation.sources).toEqual(['FACTS'])
       expect(f).toHaveBeenCalledTimes(calls)
     }
   })
@@ -52,6 +59,6 @@ describe('authenticated SEC thesis endpoint with mocked providers', () => {
     expect(data.sections.business.sources).toEqual(['SEC1'])
     expect(data.sections.risks.sources).toEqual([])
     expect(data.sources[0].filed).toBe('2026-10-05')
-    expect(f).toHaveBeenCalledTimes(5)
+    expect(f).toHaveBeenCalledTimes(6)
   })
 })
