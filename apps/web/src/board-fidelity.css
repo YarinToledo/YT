@@ -1,0 +1,50 @@
+.ttt-board-shell{--board-panel:#151020;--board-rim:#56366c;--board-ink:#0c0913;--board-foreground:#f5eaff;--board-quiet:#cbb8dc;--board-violet:#ce8bff;--board-green:#6eebac;--board-red:#ff849b;display:grid;grid-template-columns:clamp(124px,13vw,170px) minmax(0,1fr);grid-template-rows:auto 1fr;background:#0b0812}
+.ttt-board-shell .board-top{grid-column:1/-1;display:flex;align-items:center;gap:16px;z-index:5;min-height:58px;padding:8px 16px;border-block-end:1px solid #3f2a4e;background:#120d1d}
+.board-lockup{display:flex;align-items:center;gap:7px;white-space:nowrap;text-decoration:none;color:#fff;font-size:10px;font-weight:800;letter-spacing:.03em}
+.board-lockup b{font-size:29px;line-height:1;font-style:italic;letter-spacing:-.08em;color:#f9e7ff;text-shadow:0 0 9px #b365f5}
+.board-top-nav{display:flex;align-items:center;gap:5px;min-width:0;flex:1;overflow-x:auto;scrollbar-width:thin;padding:3px}
+.board-top-nav a{display:flex;align-items:center;gap:5px;white-space:nowrap;text-decoration:none;border:1px solid transparent;border-radius:9px;padding:6px 8px;color:#e6d9ef;font-size:.77rem}
+.board-top-nav a:hover,.board-top-nav a[aria-current=page]{background:linear-gradient(135deg,#6731a0,#351c55);border-color:#995fcb;box-shadow:0 0 11px #ba5ffd43}
+.ttt-board-shell .board-top .top-actions{flex:none}
+.ttt-board-shell > .sidebar{grid-row:2;top:0;padding:16px 9px;min-height:0;height:auto;align-self:stretch;background:linear-gradient(180deg,#161021,#100c19);border-color:#3b284d;position:relative}
+.ttt-board-shell > .sidebar .primary-nav{display:grid;gap:5px}
+.ttt-board-shell > .sidebar .primary-nav a{padding:9px 7px;font-size:.77rem;line-height:1.25}
+.ttt-board-shell > .ttt-workspace{grid-column:2;grid-row:2;padding:0 clamp(14px,2.1vw,32px) 32px;background:#0c0914;max-width:none}
+.board-hero{display:grid;min-height:clamp(168px,18vw,240px);align-items:center;position:relative;isolation:isolate;margin-inline:calc(-1 * clamp(14px,2.1vw,32px));margin-block-end:12px;overflow:hidden;background:#100b1b}
+.board-art{position:absolute;inset:0;z-index:-2;background:var(--board-image,url('/ttt-v032-horizon.webp')) center 58% / cover no-repeat}
+.board-hero::after{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(0deg,#0c0914 0%,#0c091400 22%),linear-gradient(90deg,#0c0915 2%,#0c0915bd 30%,#0c091500 74%);pointer-events:none}
+.board-hero:dir(rtl)::after{background:linear-gradient(0deg,#0c0914 0%,#0c091400 22%),linear-gradient(270deg,#0c0915 2%,#0c0915bd 30%,#0c091500 74%)}
+.board-hero:dir(rtl) .board-art{transform:scaleX(-1)}
+.board-title{padding:18px clamp(20px,4vw,54px);max-width:62ch}
+.ttt-board-shell .board-title h1{font-size:clamp(28px,3.6vw,53px);font-weight:780;margin:0;color:#fff;letter-spacing:-.025em}
+.board-title p{color:#e9d1fb;margin:7px 0 0;font-size:clamp(13px,1.25vw,17px)}
+.board-hero[data-scene=scanner]{--board-image:url('/board/scanner.webp')}
+.board-hero[data-scene=research]{--board-image:url('/board/research.webp')}
+.board-hero[data-scene=analysis]{--board-image:url('/board/analysis.webp')}
+.board-hero[data-scene=journal]{--board-image:url('/board/journal.webp')}
+.board-hero[data-scene=plan]{--board-image:url('/board/plan.webp')}
+.board-hero[data-scene=portfolio]{--board-image:url('/board/portfolio.webp')}
+.ttt-board-shell .workspace-context-nav{margin-block:0 13px;padding-block:5px}
+.ttt-board-shell .ttt-workspace :is(.card,.ttt-glass):not(.danger,.warning,.risk-note,.pf-header){border-color:var(--board-rim);background:linear-gradient(145deg,#1b1328,var(--board-panel));box-shadow:inset 0 1px #cda0ff16,0 8px 18px #05030852;border-radius:12px}
+.ttt-board-shell table th{background:#221635;color:#dbc9ed}
+.ttt-board-shell table :is(th,td){border-color:#34233f}
+.ttt-board-shell :is(.chart-wrap,.lt-chart-box){background:#100b1a;border-color:#483259;border-radius:9px}
+.ttt-board-shell .chart-grid{stroke:#4b355c;opacity:.72}
+.ttt-board-shell .chart-line{stroke:var(--board-violet);filter:drop-shadow(0 0 4px #b26bf851)}
+.ttt-board-shell :is(.chart-labels,.lt-chart-labels){color:var(--board-quiet)}
+.ttt-board-shell .chart-tip{background:#181023;border-color:#765695;color:var(--board-foreground)}
+.ttt-board-shell .btn[aria-pressed=true]{background:#552a7c;border-color:#a063d0}
+.ttt-board-shell .candle-up{fill:var(--board-green);stroke:var(--board-green)}.ttt-board-shell .candle-down{fill:var(--board-red);stroke:var(--board-red)}.ttt-board-shell .candle-volume{fill:#9260bc;opacity:.62}
+.board-chart-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-block:0 8px}
+.board-candle-stage{display:grid;grid-template-columns:minmax(0,1fr) 62px;direction:ltr}
+.board-price-axis{display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:0 4px 32px;font-size:.7rem;color:var(--board-quiet);font-variant-numeric:tabular-nums;text-align:end}
+.board-candle-stage .chart-wrap{height:clamp(190px,25vw,315px)}
+.board-candle-stage :is(svg,.chart-cursor){pointer-events:none}
+@media (max-width:760px){.ttt-board-shell{grid-template-columns:minmax(0,1fr)}.ttt-board-shell > .ttt-workspace{grid-column:1;padding-block-end:85px}.ttt-board-shell .board-top{display:grid;grid-template-columns:1fr auto;padding:7px 10px;gap:4px 8px}.board-top-nav{grid-column:1/-1;grid-row:2}.ttt-board-shell .board-top .top-actions{grid-column:2;grid-row:1}.ttt-board-shell .board-top .top-actions .avatar{display:none}.board-hero{min-height:146px}.board-title{max-width:70%;padding-inline:16px}.board-candle-stage{grid-template-columns:minmax(0,1fr) 51px}}
+@media (prefers-reduced-motion:no-preference){.board-art{animation:board-luminance 14s ease-in-out infinite alternate}@keyframes board-luminance{from{opacity:.88}to{opacity:1}}}
+.ttt-board-shell .board-candle-stage .chart-wrap{padding:0;background:linear-gradient(180deg,#140d21,#0e0a17)}
+.ttt-board-shell .board-candle-stage + .chart-labels{margin-inline:0 62px;padding-inline:0;direction:ltr}
+.ttt-board-shell .board-chart-controls > .board-chart-controls{margin:0}
+.board-art{background-position:right center;background-size:auto 142%}
+.ttt-board-shell .journal-reach progress{accent-color:var(--board-violet)}
+.ttt-board-shell .table-scroll{scrollbar-color:#634380 #140e20}
