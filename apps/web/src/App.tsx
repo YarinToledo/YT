@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js'
 import { isDemo, supabase, takeSigningOut } from './lib/data'
 import { StoreProvider } from './lib/store'
 import Layout from './components/Layout'
+import UpdateWatcher from './components/UpdateWatcher'
 import Overview from './pages/Overview'
 import Login from './pages/Login'
 import { useT } from './lib/i18n'
@@ -91,5 +92,5 @@ function AuthGate() {
 }
 
 export default function App() {
-  return <BrowserRouter>{isDemo ? <Shell email={null} /> : <AuthGate />}</BrowserRouter>
+  return <BrowserRouter>{isDemo ? <Shell email={null} /> : <AuthGate />}<UpdateWatcher /></BrowserRouter>
 }
