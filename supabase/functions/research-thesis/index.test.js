@@ -15,7 +15,7 @@ const mock = (opts = {}) => vi.fn(async (url, init) => {
     if (opts.provider) return new Response(null, { status: opts.provider })
     expect(String(init?.body)).not.toMatch(/Bearer user|service-role|portfolio holdings/)
     expect(String(init?.body)).toContain('Official public evidence')
-    return Response.json({ content: [{ type: 'tool_use', name: 'submit', input: { business: { text: 'מגובה בדוח', sources: ['SEC1','fabricated'] }, risks: { text: 'Unverified', sources: ['fabricated'] } } }] })
+    return Response.json({ content: [{ type: 'tool_use', name: 'submit', input: { business: { text: 'העסק מוכר רכיבי זיכרון לפי הדוח השנתי', sources: ['SEC1','fabricated'] }, risks: { text: 'Unverified', sources: ['fabricated'] } } }] })
   }
   throw new Error('Unexpected destination: ' + url)
 })

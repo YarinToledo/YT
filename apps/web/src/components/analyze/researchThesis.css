@@ -1,3 +1,6 @@
+.ttt-thesis-language { grid-column: 1 / -1; }
+.ttt-thesis-language[hidden] { display: none !important; }
+.ttt-thesis-paper textarea { text-align: start; }
 .ttt-thesis { grid-column: 1 / -1; }
 .ttt-thesis-controls, .ttt-thesis-sources { display: flex; align-items: center; gap: .6rem 1rem; flex-wrap: wrap; }
 .ttt-thesis-sources { padding-inline-start: 1.25rem; margin: .2rem 0 .85rem; }
