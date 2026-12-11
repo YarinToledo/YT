@@ -10,6 +10,7 @@ import {
 } from '../lib/research/engine'
 import { loadCompany, parseBackup, researchApi, type Decision } from '../lib/research/api'
 import { PRINCIPLES } from '../lib/research/principles'
+import ResearchThesis from '../components/analyze/ResearchThesis'
 import CompanySearch from '../components/analyze/CompanySearch'
 import CompanyFacts, { useDay } from '../components/analyze/CompanyFacts'
 
@@ -140,6 +141,9 @@ function ResearchTab({ draft, setDraft, policy, onSaved, initialQuery }: { draft
 
   return (
     <div className="research-grid">
+      {draft.mode === 'investment' && draft.ticker.trim() && !draft.isDemo && (
+        <ResearchThesis key={draft.ticker.trim().toUpperCase()} ticker={draft.ticker.trim().toUpperCase()} cik={draft.companyData?.cik ?? null} />
+      )}
       <article className="card">
         <div className="card-head">
           <div><div className="card-title">{t('What are we looking at?')}</div><div className="subtle">{t('Search a company to fill in its details and reported figures.')}</div></div>
