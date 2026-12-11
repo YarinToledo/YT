@@ -3,7 +3,7 @@ export type ThesisKey = typeof thesisKeys[number]
 export interface ThesisSource { id: string; title: string; url: string; filed: string }
 export type ThesisSection = { text: string; sources: string[] }
 export type ThesisSections = Record<ThesisKey, ThesisSection>
-export interface ThesisReport { ticker: string; createdAt: string; lang: 'he' | 'en'; sources: ThesisSource[]; sections: ThesisSections }
+export interface ThesisReport { ticker: string; kind?: 'ai' | 'sec'; createdAt: string; lang: 'he' | 'en'; sources: ThesisSource[]; sections: ThesisSections }
 export const validTicker = (v: unknown): v is string => typeof v === 'string' && /^[A-Z0-9][A-Z0-9.\-]{0,19}$/.test(v)
 export function filingLink(cik: string, accession: string, doc: string): string | null {
   if (!/^\d{10}$/.test(cik) || !/^\d{10}-\d{2}-\d{6}$/.test(accession) || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.(?:htm|html)$/i.test(doc)) return null
