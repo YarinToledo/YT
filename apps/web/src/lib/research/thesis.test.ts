@@ -12,6 +12,14 @@ describe('sourced theses', () => {
     expect(filingLink('0000723125','invalid','mu.htm')).toBeNull()
     expect(filingLink('invalid','0000723125-26-000023','mu.htm')).toBeNull()
   })
+  it('rejects prose in the wrong language while allowing ticker names', () => {
+    const he = { text: 'מייקרון מדווחת על צמיחה בהכנסות של מוצרי DRAM.', sources: ['SEC1'] }
+    const en = { text: 'Micron reported growth in memory revenue.', sources: ['SEC1'] }
+    expect(parseSections({ business: he, valuation: en }, ['SEC1'], 'חסר', 'he').valuation.text).toBe('חסר')
+    expect(parseSections({ business: he }, ['SEC1'], 'חסר', 'he').business).toEqual(he)
+    expect(parseSections({ business: he, valuation: en }, ['SEC1'], 'Missing', 'en').business.text).toBe('Missing')
+    expect(parseSections({ business: en }, ['SEC1'], 'Missing', 'en').business).toEqual(en)
+  })
   it('drops unsourced or overlong sections and deduplicates official IDs', () => {
     const out = parseSections({
       business: { text: 'Evidence', sources: ['SEC1','fake','SEC1'] },

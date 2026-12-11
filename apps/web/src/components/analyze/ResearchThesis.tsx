@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { supabase } from '../../lib/data'
 import { useLang } from '../../lib/i18n'
 import { thesisKeys, validTicker, type ThesisReport } from '../../../../../supabase/functions/_shared/thesis'
 import './researchThesis.css'
 
+type Locale = 'he' | 'en'
+type Company = { ticker: string; cik: string | null }
 type Version = { id: string; created_at: string; report: ThesisReport }
 const questions = [
   ['Why this business and why now?', 'למה העסק הזה ולמה עכשיו?'],
@@ -13,8 +15,19 @@ const questions = [
 ]
 const official = (url: string) => /^https:\/\/(?:www\.sec\.gov\/Archives\/edgar\/data\/|data\.sec\.gov\/api\/xbrl\/companyfacts\/CIK[0-9]{10}\.json$)/.test(url)
 
-export default function ResearchThesis({ ticker, cik }: { ticker: string; cik: string | null }) {
+export default function ResearchThesis(props: Company) {
   const { lang } = useLang()
+  return (['he', 'en'] as const).map(locale => (
+    <div key={locale} hidden={locale !== lang} className="ttt-thesis-language">
+      <ThesisEditor {...props} lang={locale} active={locale === lang} />
+    </div>
+  ))
+}
+
+function ThesisEditor({ ticker, cik, lang, active }: Company & { lang: Locale; active: boolean }) {
+  const id = useId()
+  const [visited, setVisited] = useState(active)
+  useEffect(() => { if (active) setVisited(true) }, [active])
   const t = (en: string, he: string) => lang === 'he' ? he : en
   const [versions, setVersions] = useState<Version[]>([])
   const [report, setReport] = useState<ThesisReport | null>(null)
@@ -25,9 +38,10 @@ export default function ResearchThesis({ ticker, cik }: { ticker: string; cik: s
   const sb = supabase
 
   useEffect(() => {
+    if (!visited) return
     if (!sb || !validTicker(ticker)) { setMode('idle'); return }
     let active = true
-    sb.from('research_theses').select('id,created_at,report').eq('ticker', ticker).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(20)
+    sb.from('research_theses').select('id,created_at,report').eq('ticker', ticker).eq('report->>lang', lang).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(20)
       .then(({data, error}) => {
         if (!active) return
         if (error) { setNotice('load'); setError(true) }
@@ -35,9 +49,9 @@ export default function ResearchThesis({ ticker, cik }: { ticker: string; cik: s
         setMode('idle')
       })
     return () => { active = false }
-  }, [sb, ticker])
+  }, [sb, ticker, lang, visited])
 
-  if (!sb || !validTicker(ticker)) return null
+  if (!visited || !sb || !validTicker(ticker)) return null
 
   const message: Record<string, [string, string]> = {
     load: ['Saved versions could not be loaded.', 'לא ניתן היה לטעון גרסאות שמורות.'],
@@ -53,7 +67,7 @@ export default function ResearchThesis({ ticker, cik }: { ticker: string; cik: s
     setMode('creating'); setNotice(''); setError(false)
     try {
       const { data, error } = await sb.functions.invoke<ThesisReport>('research-thesis', { body: { cik, ticker, lang } })
-      if (error || !data || data.ticker !== ticker || !data.sections || !Array.isArray(data.sources)) {
+      if (error || !data || data.ticker !== ticker || data.lang !== lang || !data.sections || !Array.isArray(data.sources)) {
         const status = (error as { context?: Response } | null)?.context?.status
         setNotice(status === 429 ? 'quota' : 'create'); setError(true)
       } else { setReport(data); setDirty(true) }
@@ -62,7 +76,7 @@ export default function ResearchThesis({ ticker, cik }: { ticker: string; cik: s
   }
 
   async function save() {
-    if (!sb || !report || mode !== 'idle') return
+    if (!sb || !report || report.lang !== lang || mode !== 'idle') return
     setMode('saving'); setNotice(''); setError(false)
     try {
       const { data, error } = await sb.from('research_theses').insert({ ticker, report }).select('id,created_at,report').single()
@@ -93,16 +107,17 @@ export default function ResearchThesis({ ticker, cik }: { ticker: string; cik: s
         {versions.map(v => <option key={v.id} value={v.id}>{new Date(v.created_at).toLocaleString(lang === 'he' ? 'he-IL' : 'en-US')}</option>)}
       </select></label>}
     </div>
+    <div className="subtle">{t('Reports are saved in the language in which they were created. Switch the site language to see the other versions.', 'כל דוח נשמר בשפה שבה נוצר. כדי לראות גרסאות בשפה השנייה, החלף את שפת האתר.')}</div>
     {!cik && <div className="subtle">{t('Select a verified company using the search above to build a new thesis.', 'כדי לבנות תזה חדשה, בחר חברה מאומתת דרך החיפוש למעלה.')}</div>}
     {notice && <div role={error ? 'alert' : 'status'} className={error ? 'negative' : 'subtle'}>{t(...message[notice])}</div>}
     {dirty && <div className="subtle">{t('Unsaved draft. Save before switching companies.', 'טיוטה שלא נשמרה. שמור לפני מעבר לחברה אחרת.')}</div>}
     {report?.kind === 'sec' && <div role="status" className="subtle">{t('AI synthesis is unavailable. This is a basic SEC-sourced draft, not an AI analysis.', 'סיכום ה־AI אינו זמין כרגע. זו טיוטת בסיס מנתוני ה־SEC, לא ניתוח AI.')}</div>}
-    {report && <div className="ttt-thesis-paper" dir={report.lang === 'he' ? 'rtl' : 'ltr'}>
+    {report && <div className="ttt-thesis-paper" lang={lang} dir={lang === 'he' ? 'rtl' : 'ltr'}>
       <div className="ttt-thesis-print-title"><h1>TTT · <bdi>{ticker}</bdi> · {t('Investment thesis', 'תזת השקעה')}</h1><p>{report.kind === 'sec' ? t('Basic SEC-sourced draft, without AI synthesis.', 'טיוטת בסיס מדיווחי SEC, ללא סיכום AI.') : t('Draft based on SEC filings. Not a buy or sell recommendation.', 'טיוטה על בסיס דיווחי SEC. לא המלצת קנייה או מכירה.')}</p></div>
       <p className="subtle">{t('Research generated on', 'מועד הכנת המחקר')}: <bdi>{report.createdAt.slice(0,10)}</bdi></p>
       {thesisKeys.map((k,i) => <section key={k} className="field">
-        <label htmlFor={'ttt-thesis-'+k}>{t(questions[i][0], questions[i][1])}</label>
-        <textarea id={'ttt-thesis-'+k} disabled={mode !== 'idle'} rows={5} maxLength={2800} value={report.sections[k].text} onChange={e => {
+        <label htmlFor={id+'-ttt-thesis-'+k}>{t(questions[i][0], questions[i][1])}</label>
+        <textarea id={id+'-ttt-thesis-'+k} disabled={mode !== 'idle'} rows={5} maxLength={2800} value={report.sections[k].text} onChange={e => {
           const value = e.target.value
           setReport(previous => previous ? { ...previous, sections: { ...previous.sections, [k]: {...previous.sections[k], text: value} } } : previous)
           setDirty(true); setNotice('')
