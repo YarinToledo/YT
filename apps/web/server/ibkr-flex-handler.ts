@@ -1,4 +1,4 @@
-import { retrieve } from './ibkr-flex'
+import { retrieve } from './ibkr-flex.js'
 
 type Env = Record<string, string | undefined>
 type Read = typeof fetch
