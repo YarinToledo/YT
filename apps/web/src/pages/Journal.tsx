@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import ScrollableTable from '../components/living/ScrollableTable'
+import IBKRFlexPanel from '../components/IBKRFlexPanel'
 import './journal.css'
 import { useState } from 'react'
 import { useLang } from '../lib/i18n'
@@ -73,6 +74,7 @@ export default function Journal() {
           </select>
         </label>}
       </div>
+      {short && import.meta.env.VITE_IBKR_FLEX_PREVIEW === '1' && <IBKRFlexPanel />}
       {hasData && short && <>
         <div className="journal-metrics" aria-label={label('Closed trades statistics', 'נתוני עסקאות סגורות')}>
           {metric(label('Average realized R', 'ממוצע R בפועל'), rMult(stats.average), tone(stats.average ?? 0))}

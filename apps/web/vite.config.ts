@@ -1,8 +1,15 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import { env } from 'node:process'
 
 export default defineConfig({
-  test: { include: ['src/**/*.test.ts', '../../supabase/functions/market-data/*.test.ts', '../../supabase/functions/day-plan/*.test.ts', '../../supabase/functions/long-term/*.test.ts', '../../supabase/functions/watchdog/*.test.ts', '../../supabase/functions/research-thesis/*.test.js'] },
+  define: {
+    'import.meta.env.VITE_IBKR_FLEX_PREVIEW': JSON.stringify(
+      env.VERCEL_ENV === 'preview' && env.VERCEL_GIT_COMMIT_REF === 'feature/ttt-ibkr-flex'
+      || !env.VERCEL_ENV && env.VITE_IBKR_FLEX_PREVIEW === '1' ? '1' : '0',
+    ),
+  },
+  test: { include: ['src/**/*.test.ts', 'server/*.test.ts', '../../supabase/functions/market-data/*.test.ts', '../../supabase/functions/day-plan/*.test.ts', '../../supabase/functions/long-term/*.test.ts', '../../supabase/functions/watchdog/*.test.ts', '../../supabase/functions/research-thesis/*.test.js'] },
   plugins: [react()],
   build: {
     rollupOptions: {
