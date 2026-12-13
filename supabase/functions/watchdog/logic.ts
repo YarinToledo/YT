@@ -21,7 +21,8 @@ export type WatchStatus = 'ok' | 'silent' | 'disconnected'
 /** The newest heartbeat, reduced to what the watchdog needs. */
 export interface Beat {
   at: string                   // the row's created_at, else the worker's own `at`
-  connected: boolean | null    // payload.connected (TWS connected and its link to IBKR up)
+  connected: boolean | null    // payload.connected (TWS connected, its link to IBKR up, and the data not held elsewhere)
+  blocked?: boolean            // payload.blocked: another IBKR login holds the market data (worker.py BLOCK)
 }
 
 /** The stored state (table worker_watchdog, one row). */
@@ -63,7 +64,7 @@ export function parseBeat(payload: unknown, createdAt: unknown): Beat | null {
   const p = payload as Record<string, unknown>
   const at = okTime(createdAt) ?? okTime(p.at)
   if (!at) return null
-  return { at, connected: typeof p.connected === 'boolean' ? p.connected : null }
+  return { at, connected: typeof p.connected === 'boolean' ? p.connected : null, ...(p.blocked === true ? { blocked: true } : {}) }
 }
 
 /** A stored state row (snake_case) → WatchState; anything unusable → INITIAL_STATE. */
@@ -162,7 +163,7 @@ export function decide(beat: Beat | null, prev: WatchState, now: number): Decisi
       return { send: null, text: null, next: { ...base, status: 'ok', since: pending }, check }
     }
     return {
-      send: 'down', text: downMessage(check, pending, now),
+      send: 'down', text: downMessage(check, pending, now, beat?.blocked === true),
       next: { ...base, status: 'disconnected', since: pending, lastSent: nowIso }, check,
     }
   }
@@ -202,7 +203,13 @@ const WINDOW_HE: Record<Window['kind'], string> = {
   closed: 'ביום ללא מסחר',
 }
 
-export function downMessage(check: Check, since: string | null, now: number): string {
+export function downMessage(check: Check, since: string | null, now: number, blocked = false): string {
+  if (check.status === 'disconnected' && blocked) {
+    return [
+      `⚠️ <b>TOLEDO TRADING TEAM</b>: IBKR מעביר את נתוני השוק למכשיר אחר מאז ${since ? israelStamp(since, now) : 'עכשיו'} (שעון ישראל), כי החשבון פתוח שם.`,
+      'אין נתונים חדשים ולא יגיעו התראות תוכנית עד שתצא מהחשבון במכשיר השני. אחרי שתצא, המערכת תחזור ותשלים את הנתונים לבד.',
+    ].join('\n')
+  }
   if (check.status === 'disconnected') {
     return [
       `⚠️ <b>TOLEDO TRADING TEAM</b>: ה-worker רץ, אבל TWS לא מחובר ל-IBKR מאז ${since ? israelStamp(since, now) : 'עכשיו'} (שעון ישראל).`,

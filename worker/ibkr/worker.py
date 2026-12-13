@@ -17,7 +17,12 @@ Always:
     MOVERS_CAP new ones) and the day plan's `keep` symbols, each with a year of daily bars ("daily_scan"), then the
     "close" Telegram message. The index ETFs go first; symbols without a request slot are fetched on the next try.
     `python worker.py --daily-scan` runs that step once and exits.
-  - while TWS is unreachable: a reconnect 30 s after the first failure, then less often (up to every 5 minutes).
+  - while TWS is unreachable: a reconnect 30 s after the first failure, then every minute.
+  - while IBKR gives the data to another login ("connected from a different IP address": the live account is open on
+    another device): no jobs; one SPY request a minute checks whether the data is back, then the jobs go on. The
+    heartbeat says connected=false, blocked=true, so the watchdog sends its Telegram message.
+  - opening bars whose window (to 11:30) passed while there was no data are fetched later, up to the final sweep,
+    without the "open" message.
 ORB=1 (default 0): the Opening Range Breakout at 09:36 (orb.py). It is not a course strategy.
 DAY_PLAN=1 (default 0, until the `day-plan` function and its migration are deployed):
   - 09:35:20 gap job: gap scanners, then every 60 s until the 09:30 bar is complete (≈09:50 with delayed data; gives up
@@ -29,7 +34,9 @@ DAY_PLAN=1 (default 0, until the `day-plan` function and its migration are deplo
     after the 16:30 scan `day-plan preopen` replaces the "close" message (which is sent only when the preopen call
     fails) and its reply (next-session symbols, `keep`) is saved to .next_symbols.json.
 Every historical request goes through the pacer (pacer.py: HIST_CAP_10M requests per 10 minutes; requests that wait
-are served by priority, then in arrival order).
+are served by priority, then in arrival order). The intraday batches (opening bars, ORB) are PB: they leave P0/P1 a share
+of 20 requests per 10 minutes (the cycle's own requests count toward it), so the plan symbols (P1) still get their bars
+every cycle while ~100 opening symbols are fetched, and the batch still gets the other 34.
 Stock types (stocktype.py): each daily_scan and session_bars payload carries "stock_type", IBKR's ContractDetails
   stockType ("COMMON", "ETF", ...) or null when unknown, for the day plan's "Not an ETF" check. Looked up with
   reqContractDetails (read-only, outside the historical pacer, one at a time, paced) and cached 30 days in
@@ -62,7 +69,7 @@ from ib_async import IB, ScannerSubscription, Stock, TagValue
 from ltprices import Got, LtSettings, Pause, lt_due, lt_settings, run_deadline, run_lt_prices, run_timeout
 from nyse import JobTimes, NyseCalendar, Session, cycle_slot, job_times, phase_at
 from orb import OrbFilters, evaluate_orb, top_signals, track
-from pacer import P0, P1, P2, P3, Pacer
+from pacer import P0, P1, P2, P3, PB, Pacer
 from stocktype import StockTypes, ib_fetch
 from session import (BAR, GL_MIN_PRICE, GL_MIN_VOLUME, GL_SIDES, Bar, DataClock, Focus, daily_context, day_bar_row,
                      day_stats, is_delayed, is_mover, keep_scanned, passes_gainers_losers, previous_sessions,
@@ -135,12 +142,15 @@ HIST_CONCURRENCY = 3  # requests in flight at once; the pacer limits how many pe
 HIST_TIMEOUT = 60     # seconds for one historical request (ib_async cancels it and returns no bars)
 SCAN_TIMEOUT = 45     # seconds for one TWS scanner answer
 JOB_TIMEOUT = 8 * 60  # seconds for one job, so one stuck request cannot stop it for good
-LONG_JOB_TIMEOUT = 40 * 60  # the after-close scan and the opening bars: ~90 symbols take two pacer windows (A)
-BATCH_WAIT = 15 * 60  # the opening bars and ORB let each request wait this long for a pacer slot
+LONG_JOB_TIMEOUT = 40 * 60  # the after-close scan (SCAN_WAIT) and an opening try (BATCH_WAIT) (A)
+BATCH_WAIT = 15 * 60  # the opening bars (PB) let each request wait this long for a pacer slot
+ORB_WAIT = 4 * 60     # ORB (PB): 40 candidates, 34 slots per window; the rest are skipped, inside the 8-minute JOB_TIMEOUT
 SCAN_WAIT = 35 * 60   # the after-close scan's requests wait up to this long: four windows of 54, inside LONG_JOB_TIMEOUT
 TICK_S = 5
-RECONNECT_FIRST_S = 30   # TWS unreachable: the next attempt after 30 s, then twice as long each time …
-RECONNECT_MAX_S = 300    # … up to every 5 minutes
+RECONNECT_FIRST_S = 30   # TWS unreachable: the next attempt after 30 s, then …
+RECONNECT_MAX_S = 60     # … every minute: a local port check, and TWS opened by hand is picked up quickly
+BLOCK_PROBE_S = 60       # data held by another login: one SPY request this often on a session day (A) …
+BLOCK_PROBE_IDLE_S = 900  # … and this often when no job is waiting for data (A)
 HOT_EVERY = timedelta(minutes=10)
 OPENING_END = time(10, 0)  # the opening bars are 09:30–09:55: complete once the data clock passes 10:00
 DAILY_CANDIDATES = int(os.environ.get("DAILY_CANDIDATES", "40"))
@@ -189,6 +199,9 @@ HIST_SEM = asyncio.Semaphore(HIST_CONCURRENCY)
 LT_PACER = Pacer(LT.pace_10m)  # the long-term job's own limit, on top of PACER (ltprices.py)
 LT_SHARED_WAIT = 15 * 60       # an evening long-term request waits this long for a slot in the shared pacer (P2)
 LINK = {"ok": True}  # False after TWS reports it lost its connection to IBKR (1100), until 1101/1102
+# on: IBKR refuses data because the same user is logged in from another address (the paper login shares the live one's
+# data). TWS itself stays connected, so nothing else tells. Cleared by a probe that brings bars, or by a new connection.
+BLOCK: dict = {"on": False, "since": None}
 
 
 def wall_et() -> datetime:
@@ -365,19 +378,25 @@ Fetched = tuple[list[Bar], datetime]  # bars and the fetch time (timezone-aware 
 
 
 async def hist(ib: IB, contract: Stock, duration: str, bar_size: str = "5 mins", prio: int = P1,
-               max_wait: float | None = None) -> Fetched | None:
-    """One regular-hours TRADES request through the pacer. None when the pacer deferred it (window full)."""
+               max_wait: float | None = None, probe: bool = False) -> Fetched | None:
+    """One regular-hours TRADES request through the pacer. None when the pacer deferred it (window full), or when IBKR
+    gives the data to another login (BLOCK): the caller fetches it again later. `probe`: ask in spite of BLOCK."""
+    blocked = (lambda: False) if probe else (lambda: BLOCK["on"])
     key = f"{contract.symbol}|{duration}|{bar_size}"
     # Wait for the pacer before taking a concurrency slot, so a long wait never blocks other jobs' requests.
-    if not await PACER.acquire(key, contract.symbol, prio, max_wait):
+    if not await PACER.acquire(key, contract.symbol, prio, max_wait, stop=blocked):
         return None
     async with HIST_SEM:
+        if blocked():
+            return None
         fetched_at = wall_et()
         raw = await ib.reqHistoricalDataAsync(
             contract, endDateTime="", durationStr=duration, barSizeSetting=bar_size,
             whatToShow="TRADES", useRTH=True, formatDate=1 if bar_size == "1 day" else 2, timeout=HIST_TIMEOUT,
         )
         await asyncio.sleep(0.5)
+    if not raw and blocked():  # refused, not "no bars"
+        return None
     return to_bars(raw or []), fetched_at
 
 
@@ -648,6 +667,7 @@ class Day:
     # opening bars and the after-close scan, kept across their retries
     opening_rows: dict[str, dict | None] = field(default_factory=dict)  # symbol → row (None: fetched, no bars yet)
     opening_pushed: set[str] = field(default_factory=set)
+    opening_late: bool = False                                   # no data in the opening window: fetch until final_at
     scan: DailyScan | None = None
 
 
@@ -685,9 +705,34 @@ def note_error(d: Day | None, msg: str) -> None:
         d.errors.append(f"{now_et().strftime('%H:%M')} {msg}")
 
 
+def is_block_error(code: int, message: str = "") -> bool:
+    """IBKR gives the market data to another login: 162 "Trading TWS session is connected from a different IP address"
+    for historical data, 10197 "No market data during competing live session" for quotes."""
+    return code == 10197 or (code == 162 and "different ip address" in (message or "").lower())
+
+
+def unblock(why: str) -> None:
+    if BLOCK["on"]:
+        log.info("market data is back (%s) after %d minutes", why, (wall_et() - BLOCK["since"]).total_seconds() // 60)
+    BLOCK.update(on=False, since=None)
+
+
+def usable(ib: IB) -> bool:
+    """Data can arrive: TWS answers, TWS reaches IBKR, and no other login holds the data."""
+    return bool(ib.isConnected() and LINK["ok"] and not BLOCK["on"])
+
+
 def on_ib_error(req_id: int, code: int, message: str, contract=None) -> None:
-    """IBKR error events: pacing errors halve the request cap; 1100/1101/1102 track TWS's own link to IBKR."""
+    """IBKR error events: pacing errors halve the request cap; 1100/1101/1102 track TWS's own link to IBKR;
+    a data session held by another login sets BLOCK."""
     d = CURRENT.get("day")
+    if is_block_error(code, message):
+        if not BLOCK["on"]:
+            BLOCK.update(on=True, since=wall_et())
+            log.warning("IBKR gives the market data to another login (%d): the account is open on another device. Jobs "
+                        "wait; checking every %d s until the data is back", code, BLOCK_PROBE_S)
+            note_error(d, "market data held by another IBKR login")
+        return
     if PACER.note_error(code, message):
         log.warning("IBKR pacing error %d: historical requests capped at %d per 10 minutes for 10 minutes", code, PACER.cap())
         note_error(d, f"pacing error {code}")
@@ -706,7 +751,7 @@ def heartbeat_row(connected: bool, d: Day, now: datetime) -> dict:
     stale = bool(connected and polling_until is not None and now <= polling_until
                  and d.clock.stale(now, s.open_at, s.close_at))
     payload = {
-        "v": 2, "connected": connected, "at": wall_et().isoformat(), "phase": phase_at(now, s),
+        "v": 2, "connected": connected, "blocked": bool(BLOCK["on"]), "at": wall_et().isoformat(), "phase": phase_at(now, s),
         "lag_s": d.clock.lag_s, "delayed": is_delayed(d.clock.lag_s),
         "as_of": d.clock.as_of.strftime("%H:%M") if d.clock.as_of else None, "stale": stale,
         # copies: the row is serialized in another thread while jobs keep running
@@ -730,9 +775,15 @@ async def run_orb(ib: IB, today: date) -> list[dict]:
                                  ORB_CANDIDATES)
     log.info("ORB: %d candidates", len(candidates))
 
+    late: list[str] = []
+
     async def one(c: Stock, sources: list[str]):
         try:
-            bars = await bars_5m(ib, c, "15 D", P1, BATCH_WAIT)
+            got = await hist(ib, c, "15 D", "5 mins", PB, ORB_WAIT)
+            if got is None:  # no request slot within ORB_WAIT
+                late.append(c.symbol)
+                return None
+            bars = got[0]
             if len(todays(bars, today)) < 2:  # the first 5-minute bar is still forming (delayed data)
                 return None
             r = evaluate_orb(c.symbol, bars, today, OrbFilters())
@@ -749,7 +800,8 @@ async def run_orb(ib: IB, today: date) -> list[dict]:
         "payload": {**r.payload(), "sources": srcs.get(r.symbol, []), "rank": i + 1, "evaluated": len(results),
                     "status": "waiting", "created": wall_et().isoformat()},
     } for i, r in enumerate(picked)]
-    log.info("ORB: %d evaluated, %d signals", len(results), len(rows))
+    log.info("ORB: %d evaluated, %d signals%s", len(results), len(rows),
+             f"; {len(late)} without a request slot, skipped" if late else "")
     return rows
 
 
@@ -880,9 +932,11 @@ def opening_row(today: date, sym: str, bars: list[Bar]) -> dict | None:
 
 async def run_opening(ib: IB, d: Day, symbols: list[str]) -> list[str]:
     """After 10:00 ET: today's first six 5-minute bars (the first 30 minutes) into d.opening_rows, for the symbols
-    without a row yet. Bars already held serve when their 09:55 bar is complete; the rest is one P1 request each, in
-    order, ahead of hot and discovery. With DAY_PLAN=1 the fetched bars of focus symbols also become session_bars
-    rows, so the cycle need not ask for them again. Returns the symbols that got no request slot."""
+    without a row yet. Bars already held serve when their 09:55 bar is complete; the rest is one PB request each, in
+    order, ahead of hot and discovery but behind the plan symbols (PB leaves the cycle's P0/P1 requests a share of 20
+    per window). With DAY_PLAN=1 the fetched bars of focus symbols also become session_bars rows, so the cycle need not
+    ask for them again (rows_from skips a symbol the cycle fetched more recently meanwhile). Returns the symbols that
+    got no request slot."""
     today = d.day
     fresh: dict[str, Fetched] = {}
     deferred: list[str] = []
@@ -893,7 +947,7 @@ async def run_opening(ib: IB, d: Day, symbols: list[str]) -> list[str]:
             if data_past(held, today, OPENING_END):
                 d.opening_rows[sym] = opening_row(today, sym, held[0])
                 return
-            got = await hist(ib, stock(sym), "1 D", "5 mins", P1, BATCH_WAIT)
+            got = await hist(ib, stock(sym), "1 D", "5 mins", PB, BATCH_WAIT)
             if got is None:
                 deferred.append(sym)
                 return
@@ -1025,7 +1079,10 @@ def clock_start(got: dict[str, Fetched], day: date) -> datetime | None:
 
 
 def rows_from(d: Day, got: dict[str, Fetched]) -> list[dict]:
-    """session_bars rows for the fetched symbols; also updates the held bars, the focus fetch times and the clock."""
+    """session_bars rows for the fetched symbols; also updates the held bars, the focus fetch times and the clock.
+    A symbol fetched again meanwhile (the cycle, while a long opening batch waited for its last slots) is skipped, so
+    an older fetch never replaces newer bars."""
+    got = {s: g for s, g in got.items() if s not in d.held or d.held[s][1] <= g[1].replace(tzinfo=None)}
     start = clock_start(got, d.day)
     rows = []
     for sym, (bars, at) in sorted(got.items()):
@@ -1180,7 +1237,8 @@ async def job_cycle(ib: IB, d: Day, now: datetime) -> None:
     d.focus.expire(now)
     if "SPY" not in d.focus.hints:
         d.focus.set("SPY", 10, now, PIN_TTL, "plan")
-    wanted = sorted(((s, priority(d, s)) for s in d.focus.due(now)), key=lambda x: (x[1], x[0] != "SPY"))[:CYCLE_MAX]
+    due = ranked(d, d.focus.due(now))  # SPY, the plan symbols, then the rest: first in the pacer's line within a priority
+    wanted = sorted(((s, priority(d, s)) for s in due), key=lambda x: x[1])[:CYCLE_MAX]
     got, deferred = await fetch_many(ib, wanted)
     rows = rows_from(d, got)
     await push(rows, chunk=10)
@@ -1283,6 +1341,8 @@ async def job_orb(ib: IB, d: Day, now: datetime) -> None:
 
 async def job_hot(ib: IB, d: Day, now: datetime) -> None:
     rows = await run_hot(ib, d)
+    if BLOCK["on"]:  # an empty snapshot must not replace the last good one
+        return
     await push(rows)
     record(d, "hot", len(rows[0]["payload"]["items"]) if rows else 0)
 
@@ -1298,15 +1358,21 @@ async def job_opening(ib: IB, d: Day, now: datetime) -> None:
     if not await opening_ready(ib, d):
         log.info("opening bars: the 09:55 bar is not complete yet (delayed data); retrying in 5 minutes")
         return
+    started = wall_et()
+    late = d.times is not None and now >= d.times.opening[1]  # catching up after an outage
     deferred = await run_opening(ib, d, symbols)
+    now += wall_et() - started  # a try can take up to BATCH_WAIT: judge "last" at its end
     rows = [r for s, r in d.opening_rows.items() if r is not None and s not in d.opening_pushed]
     if rows:
         if not await push(rows, chunk=20):
             log.warning("opening bars: push failed; retrying in 5 minutes until 11:30")
             return
         d.opening_pushed.update(r["symbol"] for r in rows)
+    if BLOCK["on"]:
+        log.info("opening bars: %d pushed; the rest once the market data is back", len(d.opening_pushed))
+        return
     have = len(d.opening_pushed)
-    last = d.times is None or now + timedelta(minutes=5) >= d.times.opening[1]
+    last = d.times is None or now + timedelta(minutes=5) >= opening_until(d)
     if deferred and not last:
         log_missing("opening bars", deferred, len(symbols),
                     f"{have} pushed so far; the rest in 5 minutes, then the 'open' message")
@@ -1321,7 +1387,9 @@ async def job_opening(ib: IB, d: Day, now: datetime) -> None:
              f" ({len(empty)} without bars from 09:30–10:00: {', '.join(empty[:10])})" if empty else "")
     d.done.add("opening")
     record(d, "opening", have)
-    if have:
+    if have and late:
+        log.info("opening bars: fetched after their window, so no 'open' message")
+    elif have:
         await alert("open")
 
 
@@ -1332,6 +1400,9 @@ async def job_daily(ib: IB, d: Day, now: datetime) -> None:
         d.scan = await new_daily_scan(ib, d.day, load_keep(d.day))
     missing = await fetch_daily_scan(ib, d.scan)
     last = d.times is None or now + timedelta(minutes=10) >= d.times.scan[1]
+    if BLOCK["on"] and not d.scan.answered:
+        d.scan = None  # the scanners answer empty while another login holds the data: build the list again
+        return
     if missing and not last:
         log_missing("daily scan", missing, len(d.scan.order), "trying them again in 10 minutes")
         return
@@ -1355,6 +1426,35 @@ JOB_FUNCS: dict[str, Callable[[IB, Day, datetime], Awaitable[None]]] = {
     "gap": job_gap, "cycle": job_cycle, "discovery": job_discovery, "final": job_final,
 }
 JOB_TIMEOUTS = {"opening": LONG_JOB_TIMEOUT, "daily": LONG_JOB_TIMEOUT}
+
+
+def opening_until(d: Day) -> datetime:
+    """The end of the opening bars' window: 11:30, or the final sweep when there was no data in the window."""
+    return d.times.final_at if d.opening_late else d.times.opening[1]
+
+
+def note_outage(d: Day, now: datetime, ok: bool) -> None:
+    """No data inside the opening window, or a window that passed without a single try (TWS closed, the Mac asleep, a
+    late start): the opening bars may still be fetched until the final sweep."""
+    jt = d.times
+    if jt is None or "opening" in d.done:
+        return
+    if (not ok and jt.opening[0] <= now < jt.opening[1]) or (now >= jt.opening[1] and "opening" not in d.last_try):
+        d.opening_late = True
+
+
+def probe_every(now: datetime, d: Day) -> timedelta:
+    """How often to ask whether the data is back: often from the open until the evening jobs end, else rarely."""
+    jt = d.times
+    busy = jt is not None and jt.open <= now < jt.scan[1]
+    return timedelta(seconds=BLOCK_PROBE_S if busy else BLOCK_PROBE_IDLE_S)
+
+
+async def job_probe(ib: IB) -> None:
+    """While another login holds the data: one SPY request; bars mean it is back."""
+    got = await hist(ib, stock("SPY"), "1 D", "5 mins", P1, probe=True)
+    if got and got[0]:
+        unblock("SPY bars arrived")
 
 
 def opening_first(d: Day, now: datetime, busy: Callable[[str], bool]) -> bool:
@@ -1387,7 +1487,7 @@ def due_jobs(now: datetime, d: Day, cfg: Settings, busy: Callable[[str], bool] =
         out.append("orb")
     if jt.hot[0] <= now <= jt.hot[1] and since("hot", HOT_EVERY) and not waits("hot", HOT_EVERY):
         out.append("hot")
-    if "opening" not in d.done and inside(jt.opening) and since("opening", timedelta(minutes=5)):
+    if "opening" not in d.done and inside((jt.opening[0], opening_until(d))) and since("opening", timedelta(minutes=5)):
         out.append("opening")
     if "daily" not in d.done and inside(jt.scan) and since("daily", timedelta(minutes=10)):
         out.append("daily")
@@ -1413,7 +1513,7 @@ def give_up(d: Day, now: datetime, cfg: Settings | None = None) -> None:
     jt = d.times
     if jt is None:
         return
-    if "opening" not in d.done and now >= jt.opening[1] and "opening" in d.last_try:
+    if "opening" not in d.done and now >= opening_until(d) and "opening" in d.last_try:
         log.warning("opening bars: gave up for today (see the warnings above)")
         d.done.add("opening")
     if (cfg or CFG).day_plan and "gap" not in d.done and now >= jt.gap[1] and "gap" in d.last_try:
@@ -1463,8 +1563,8 @@ def _bar_day(b) -> date:
 
 
 def lt_ready(ib: IB) -> bool:
-    """Connected to TWS, and TWS connected to IBKR (no 1100 outage): only then is a long-term request worth a slot."""
-    return bool(ib is not None and ib.isConnected() and LINK["ok"])
+    """Data can arrive (usable): only then is a long-term request worth a slot."""
+    return ib is not None and usable(ib)
 
 
 async def lt_fetch(ib: IB, ib_sym: str, duration: str) -> Got:
@@ -1474,7 +1574,7 @@ async def lt_fetch(ib: IB, ib_sym: str, duration: str) -> Got:
     object, not its symbol, so a day job's request for the same ticker never lends its error here."""
     if not lt_ready(ib):
         return Got(transient=True, message="not connected")
-    if not await PACER.acquire(f"{ib_sym}|{duration}|1 day", ib_sym, P2, LT_SHARED_WAIT):
+    if not await PACER.acquire(f"{ib_sym}|{duration}|1 day", ib_sym, P2, LT_SHARED_WAIT, stop=lambda: BLOCK["on"]):
         return Got(deferred=True)
     errors: list[tuple[int, str]] = []
     c = stock(ib_sym)
@@ -1496,6 +1596,8 @@ async def lt_fetch(ib: IB, ib_sym: str, duration: str) -> Got:
         return Got(transient=True, message=str(e))
     finally:
         ib.errorEvent -= on_error
+    if not raw and BLOCK["on"]:
+        return Got(transient=True, message="market data held by another login")
     if not raw and not errors and not lt_ready(ib):
         # Empty after the link dropped mid-request (the request timed out): not a "no data" answer from IBKR.
         return Got(transient=True, message="link lost")
@@ -1573,10 +1675,11 @@ async def ensure_connected(ib: IB, backoff: Backoff | None = None) -> bool:
         if backoff is None:
             log.warning("connect failed: %s", err)
         elif backoff.failed(loop.time(), err):
-            log.warning("connect failed: %s; trying again in %d s, then less often (up to every %d minutes) until it "
-                        "connects", err, backoff.delay_s, backoff.max_s // 60)
+            log.warning("connect failed: %s; trying again in %d s, then every %d s until it connects", err,
+                        backoff.delay_s, backoff.max_s)
         return False
     LINK["ok"] = True
+    unblock("new connection")
     failures = backoff.succeeded() if backoff is not None else 0
     log.info("connected to IB Gateway at %s:%s%s", IB_HOST, IB_PORT,
              f" after {failures} failed attempts" if failures else "")
@@ -1591,6 +1694,7 @@ BENIGN_IB_ERRORS = (
     (162, "scanner subscription cancelled"),
     (322, "account summary requests exceeded"),
 )
+CONNECT_NOISE = ("Connecting to ", "Disconnecting", "API connection failed", "Make sure API port")
 _IB_ERROR = re.compile(r"^Error (\d+), reqId")
 
 
@@ -1599,10 +1703,14 @@ class BenignIbErrors(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         msg = record.getMessage()
+        if record.name == "ib_async.client" and msg.startswith(CONNECT_NOISE):
+            return False  # every reconnect attempt writes these; ensure_connected logs the first of a streak
         m = _IB_ERROR.match(msg)
         if not m:
             return True
         code = int(m.group(1))
+        if BLOCK["on"] and is_block_error(code, msg):
+            return False  # the first one is logged; the probes repeat it
         return not any(code == c and text in msg for c, text in BENIGN_IB_ERRORS)
 
 
@@ -1632,6 +1740,8 @@ async def main() -> None:
     d: Day | None = None
     saved_done: set[str] = set()
     last_beat = datetime.min
+    last_ok: bool | None = None
+    last_probe = datetime.min
 
     while True:
         now = now_et()
@@ -1644,11 +1754,18 @@ async def main() -> None:
             saved_done = set(d.done)
         connected = await ensure_connected(ib, backoff)
 
-        if now - last_beat >= timedelta(minutes=15):
-            await push([heartbeat_row(connected and LINK["ok"], d, now)])
-            last_beat = now
+        ok = connected and usable(ib)
+        # a change is reported at once, so the screen and the Telegram alert do not wait for the next 15 minutes
+        if now - last_beat >= timedelta(minutes=15) or ok != last_ok:
+            await push([heartbeat_row(ok, d, now)])
+            last_beat, last_ok = now, ok
+        note_outage(d, now, ok)
 
-        if connected:
+        if connected and BLOCK["on"]:
+            if not jobs.busy("probe") and now - last_probe >= probe_every(now, d):
+                last_probe = now
+                jobs.start("probe", job_probe(ib), HIST_TIMEOUT * 2)
+        elif connected:
             give_up(d, now)
             for name in due_jobs(now, d, CFG, jobs.busy):
                 d.last_try[name] = now
@@ -1665,7 +1782,7 @@ async def main() -> None:
 async def run_job(name: str, ib: IB, d: Day, now: datetime) -> None:
     await JOB_FUNCS[name](ib, d, now)
     if name in ("cycle", "final") or (name == "gap" and "gap" in d.done):  # heartbeat v2 after each cycle (spec §2)
-        await push([heartbeat_row(ib.isConnected() and LINK["ok"], d, now_et())])
+        await push([heartbeat_row(usable(ib), d, now_et())])
 
 
 async def daily_once() -> None:

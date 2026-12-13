@@ -133,8 +133,14 @@ renewed; if `day-plan` cannot be reached the worker keeps the plan symbols and S
 within 15 s, at most 5 per contract in 2 s. Priorities: the gap job and final sweep wait up to 60 s for a slot, plan
 symbols up to 30 s, candidates never wait (they move to the next cycle) and discovery pauses after a pacing error.
 Requests that wait stand in one line, by priority and then arrival, so a batch is served in its own order and later
-requests cannot take the slots it waits for. The opening bars (P1) let each request wait 15 minutes; the after-close
-scan lets each wait 35 minutes (four windows, ~200 symbols) and fetches the index ETFs, `KEEP` and `WATCH` first.
+requests cannot take the slots it waits for. The opening bars and ORB are an intraday batch (PB): it leaves the gap
+job and the plan cycle a share of 20 requests in every 10 minutes (their requests already in the window count toward
+it, so the batch still gets the other 34), and the plan symbols go ahead of it in line (the cycle lines up SPY and the
+plan symbols first). So the 5-minute cycle keeps fetching the plan while ~100 opening symbols load in about 30 minutes
+(until this, the cycle got no slot for about 15 minutes after 10:16). An opening request may wait 15 minutes; an ORB
+request 4 (40 candidates, 34 slots: the rest are skipped, so the job ends inside its 8 minutes). While the batch waits,
+candidates and discovery leave the share free too. The after-close scan (P1, no cycle runs then) lets each request
+wait 35 minutes (four windows, ~200 symbols) and fetches the index ETFs, `KEEP` and `WATCH` first.
 A symbol that still gets no slot is logged and fetched on the job's next try.
 
 **After-close scan symbols:** the four TWS scanners from $1 (TOP_PERC_GAIN, HOT_BY_VOLUME, MOST_ACTIVE,
@@ -142,8 +148,19 @@ TOP_OPEN_PERC_GAIN), the lesson-3 gainers and losers (price > $10, volume > 500K
 `TOP_PERC_GAIN_10`, `TOP_PERC_LOSE`), QQQ, SPY and IWM (`INDEX`), `DAILY_EXTRA` (`WATCH`), big movers of the last 5
 days (`RECENT_MOVER`, at most 30 not already in the scan, newest first) and the day plan's open multi-day plans (`KEEP`).
 
-**Reconnects:** while TWS is unreachable the worker tries again after 30 s, then twice as long each time, up to every
-5 minutes, and logs the first failure of a streak (or a new error) only.
+**Reconnects:** while TWS is unreachable the worker tries again after 30 s, then every minute, and logs the first
+failure of a streak (or a new error) only.
+
+**Data held by another login:** the paper login shares the live login's market data. When the live account is opened on
+another device, IBKR gives the data to it and refuses the worker's requests (error 162 "Trading TWS session is connected
+from a different IP address") while TWS stays connected. The worker then stops its jobs, asks for SPY once a minute (every
+15 minutes outside the session), and goes on as soon as bars arrive. Meanwhile the heartbeat says `connected: false,
+blocked: true`, so the watchdog sends its Telegram message once this has lasted 10 minutes of the session. To avoid it:
+trade on this Mac (live and paper on one machine share the data) or use a second IBKR username for trading.
+
+**Catching up:** each cycle fetches the whole day's 5-minute bars, so the first one after an outage fills the gap. Opening
+bars whose window (to 11:30) passed without data are fetched later, up to the final sweep, without the "open" message.
+The gap job is not repeated after 10:30. A change between "data arrives" and "no data" is reported at once.
 
 ## Long-term closes (`LT_PRICES=1`)
 
