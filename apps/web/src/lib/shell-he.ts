@@ -85,6 +85,7 @@ export const SHELL_HE: Record<string, string> = {
   "The last refresh failed. Showing data loaded at {time}.": "הרענון האחרון נכשל. מוצגים הנתונים שנטענו ב-{time}.",
   "No connection to the data server. Check the internet connection.": "אין חיבור לשרת הנתונים. בדוק את החיבור לאינטרנט.",
   "The data server did not respond in time.": "שרת הנתונים לא הגיב בזמן.",
+  "A new version is available.": "יש גרסה חדשה.",
   "The sign-in session has expired. Sign in again.": "תוקף ההתחברות פג. התחבר מחדש.",
   "The account has no permission to read the data.": "לחשבון אין הרשאה לקרוא את הנתונים.",
   "The database structure is not up to date.": "מבנה מסד הנתונים אינו מעודכן.",
