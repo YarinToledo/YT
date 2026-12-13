@@ -141,6 +141,8 @@ export interface Heartbeat {
   phase: string | null               // worker phase, e.g. 'pre' | 'open' | 'post' | 'idle'
   lagS: number | null
   delayed: boolean | null
+  asOf: string | null                // the worker's data clock: end of the newest bar of any symbol ('HH:MM' ET)
+  stale: boolean | null              // the worker's own check: no new bar for lag + 20 min while the session is on
   focus: Record<string, number>      // symbol → poll every n minutes
   budget: { used10m: number | null; cap10m: number | null; deferred: string[] } | null
   jobs: Record<string, { at: string | null; n: number | null }>
@@ -149,8 +151,10 @@ export interface Heartbeat {
 
 /** A heartbeat is stale when it is older than this (§5 States). */
 export const HEARTBEAT_STALE_MIN = 20
-/** …or when no new bar came for the lag plus this margin (§5 States). */
-export const BAR_STALE_MARGIN_MIN = 10
+/** …or when no new bar came for the lag plus this margin (§5 States). The plan symbols are polled every 10 minutes, so
+ * right before a poll the newest bar is already lag + 10 min old: the margin is the worker's own STALE_MARGIN (one
+ * 10-minute poll plus one bar plus 5 minutes), so a normal poll gap never raises the banner. */
+export const BAR_STALE_MARGIN_MIN = 20
 
 /** Parse a heartbeat payload. Null when it is not an object or has no usable time. */
 export function parseHeartbeat(payload: unknown, createdAt: string | null = null): Heartbeat | null {
@@ -173,7 +177,9 @@ export function parseHeartbeat(payload: unknown, createdAt: string | null = null
   return {
     v: num(payload.v) ? payload.v : 1, at, workerAt, connected: typeof payload.connected === 'boolean' ? payload.connected : null,
     phase: str(payload.phase), lagS: num(payload.lag_s) && payload.lag_s >= 0 ? payload.lag_s : null,
-    delayed: typeof payload.delayed === 'boolean' ? payload.delayed : null, focus, budget, jobs, errors,
+    delayed: typeof payload.delayed === 'boolean' ? payload.delayed : null,
+    asOf: typeof payload.as_of === 'string' && TIME.test(payload.as_of) ? payload.as_of : null,
+    stale: typeof payload.stale === 'boolean' ? payload.stale : null, focus, budget, jobs, errors,
   }
 }
 
@@ -407,6 +413,9 @@ export function markUntracked(rows: readonly DayPlanRow[], o: { day: string; clo
     : r)
 }
 
+/** Plan statuses whose symbol the worker keeps polling (day-plan's watch hints: planEngine's open plans). */
+const TRACKED: readonly PlanStatus[] = ['waiting', 'triggered', 'forming', 'blocked']
+
 function newestAsOf(rows: readonly DayPlanRow[]): string | null {
   let best: string | null = null
   for (const r of rows) if (r.as_of && (!best || r.as_of > best)) best = r.as_of
@@ -429,6 +438,8 @@ export interface PlanStateInput {
   now: Date | number
   heartbeat?: Heartbeat | null
   asOf?: string | null               // newest bar time of the rows ('HH:MM' ET on `day`)
+  /** Newest bar time of the rows the worker keeps polling (an open plan); null when none. Undefined: `asOf`. */
+  trackedAsOf?: string | null
   delayed?: boolean
   plans: number                      // plans shown
   scanDay?: string | null
@@ -467,9 +478,13 @@ export function planState(s: PlanStateInput): PlanBanner[] {
     const chip = workerChip(s.heartbeat ?? null, nowMs)
     if (chip.state === 'disconnected') out.push({ id: 'disconnected', key: 'TWS is disconnected: statuses are frozen until it reconnects', tone: 'error' })
     if (s.source === 'live' && phaseFor(s.day, nowMs) === 'open') {
+      // The plan's own clock: the rows with an open plan, which the worker polls. With none (every plan closed or a
+      // near miss, so no row is polled any more) the worker's own check on its data clock decides.
       const lagMin = Math.round((s.heartbeat?.lagS ?? 0) / 60)
-      const barAge = s.asOf && TIME.test(s.asOf) ? Math.floor((nowMs - etInstant(s.day, s.asOf)) / 60_000) : null
-      const noBars = barAge != null && barAge > lagMin + BAR_STALE_MARGIN_MIN
+      const tracked = s.trackedAsOf !== undefined ? s.trackedAsOf : s.asOf ?? null
+      const ageOf = (t: string | null | undefined) => (t && TIME.test(t) ? Math.floor((nowMs - etInstant(s.day, t)) / 60_000) : null)
+      const barAge = tracked ? ageOf(tracked) : s.heartbeat?.stale ? ageOf(s.heartbeat.asOf) : null
+      const noBars = tracked ? barAge != null && barAge > lagMin + BAR_STALE_MARGIN_MIN : s.heartbeat?.stale === true
       if (chip.state === 'offline' || chip.state === 'unknown' || noBars) {
         const min = chip.state === 'offline' ? chip.ageMin : barAge
         out.push(min != null
@@ -608,6 +623,7 @@ function finish(v: ViewCore, extra: { showingToday?: boolean; staleScan?: boolea
     ...v, phase: phaseFor(v.day, v.now), session: sessionInfo(v.day),
     sections: toSections(v.rows, { day: v.day, clock: extra.clock !== undefined ? extra.clock : v.asOf }),
     banners: planState({ source: v.source, day: v.day, now: v.now, heartbeat: v.heartbeat, asOf: v.asOf, delayed: v.delayed, plans,
+      trackedAsOf: newestAsOf(v.rows.filter(r => r.plans.some(p => TRACKED.includes(p.status)))),
       scanDay: v.scanDay, staleScan: extra.staleScan, showingToday: extra.showingToday }),
   }
 }
