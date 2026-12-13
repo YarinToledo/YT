@@ -230,10 +230,10 @@ class FakeHist:
 
     def __init__(self, until: str = "10:10", refuse: set[str] | None = None, **kw) -> None:
         self.until, self.refuse, self.kw = until, set(refuse or ()), kw
-        self.calls: list[tuple[str, str, int]] = []
+        self.calls: list[tuple[str, str, int, float | None]] = []
 
     async def __call__(self, ib, contract, duration, bar_size="5 mins", prio=worker.P1, max_wait=None):
-        self.calls.append((contract.symbol, duration, prio))
+        self.calls.append((contract.symbol, duration, prio, max_wait))
         if contract.symbol in self.refuse:
             return None
         return fetched(DAY, self.until, **self.kw)
@@ -279,7 +279,7 @@ class ReviewFixTests(unittest.TestCase):
         self.alert.assert_called_once_with("open")
         self.assertEqual([r["symbol"] for r in self.push.call_args.args[0]], ["CCC"])  # only the missing one
         self.assertEqual([c[0] for c in fake.calls], ["AAA", "BBB", "CCC", "CCC"])     # SPY from the held bars
-        self.assertTrue(all(c[2] == worker.P1 for c in fake.calls))                    # P1 in both modes
+        self.assertTrue(all(c[2:] == (worker.PB, worker.BATCH_WAIT) for c in fake.calls))  # PB (batch) in both modes
 
     def test_opening_sends_on_the_last_try_even_with_symbols_missing(self):
         d = self.day()
@@ -289,6 +289,60 @@ class ReviewFixTests(unittest.TestCase):
             run(worker.job_opening(None, d, at(DAY, "11:26:00")))
         self.assertIn("opening", d.done)
         self.alert.assert_called_once_with("open")
+
+    def test_a_long_opening_try_that_ends_after_its_window_still_sends_the_open_message(self):
+        """A try that starts at 11:15 is not the last by its start, but it can wait up to BATCH_WAIT and end after 11:30,
+        when no try follows: "last" is judged when it ends."""
+        d = self.day()
+        clock = {"t": at(DAY, "11:15:00").replace(tzinfo=worker.ET)}
+
+        async def slow_run(ib, d, symbols):
+            clock["t"] += timedelta(minutes=15, seconds=20)  # the last requests waited for their slot, then gave up
+            d.opening_rows["AAA"] = {"kind": "opening_bars", "trading_day": DAY.isoformat(), "symbol": "AAA", "payload": {}}
+            return ["CCC"]
+
+        with mock.patch.object(worker, "load_daily_symbols", return_value=["AAA", "CCC"]), \
+                mock.patch.object(worker, "opening_ready", mock.AsyncMock(return_value=True)), \
+                mock.patch.object(worker, "run_opening", slow_run), mock.patch.object(worker, "wall_et", lambda: clock["t"]):
+            run(worker.job_opening(None, d, at(DAY, "11:15:00")))
+        self.assertIn("opening", d.done)
+        self.alert.assert_called_once_with("open")
+
+    def test_an_older_fetch_never_replaces_newer_bars(self):
+        """The opening batch fetched AAA at 10:16 but pushes only when its last request is done; the cycle fetched AAA
+        again at 10:21 meanwhile. The batch's older bars must not go back over the cycle's."""
+        d = self.day()
+        d.held["AAA"] = (m5(DAY, "10:20"), at(DAY, "10:21:00"))
+        old = fetched(DAY, "10:15")
+        new = fetched(DAY, "10:25")
+        self.assertEqual(worker.rows_from(d, {"AAA": old}), [])
+        self.assertEqual(d.held["AAA"][1], at(DAY, "10:21:00"))
+        self.assertEqual([r["symbol"] for r in worker.rows_from(d, {"AAA": new, "BBB": old})], ["AAA", "BBB"])
+        self.assertEqual(d.held["AAA"][1], at(DAY, "10:26:00"))
+
+    def test_the_cycle_puts_the_plan_symbols_first_in_line(self):
+        """SPY, then the plan symbols, then the gap candidates (all P1), then the rest: the plan symbols are first in the
+        pacer's line, so they get the plan's share of slots first."""
+        d = self.day()
+        now = at(DAY, "10:20:20")
+        d.plan = ["ZZZ", "MMM"]
+        for s, src in [("AAA", "gap"), ("ZZZ", "plan"), ("MMM", "plan"), ("BBB", "mover")]:
+            d.focus.set(s, 10, now, timedelta(hours=1), src)
+        fake = FakeHist()
+        with mock.patch.object(worker, "hist", fake), mock.patch.object(worker, "live_call", mock.AsyncMock()):
+            run(worker.job_cycle(None, d, now))
+        self.assertEqual([(c[0], c[2]) for c in fake.calls],
+                         [("SPY", worker.P1), ("ZZZ", worker.P1), ("MMM", worker.P1), ("AAA", worker.P1), ("BBB", worker.P2)])
+
+    def test_orb_is_a_batch_with_a_wait_inside_its_job(self):
+        """ORB is PB (it never takes the plan's share) with ORB_WAIT, so its 40 requests end inside the 8-minute job
+        timeout: a candidate without a slot is skipped, the others are still evaluated."""
+        cands = [(worker.stock(s), ["HOT_BY_VOLUME"]) for s in ("AAA", "BBB", "CCC")]
+        fake = FakeHist(refuse={"CCC"})
+        with mock.patch.object(worker, "scan_many", mock.AsyncMock(return_value=cands)), mock.patch.object(worker, "hist", fake):
+            run(worker.run_orb(None, DAY))
+        self.assertEqual(sorted(fake.calls), [(s, "15 D", worker.PB, worker.ORB_WAIT) for s in ("AAA", "BBB", "CCC")])
+        self.assertLess(worker.ORB_WAIT + worker.HIST_TIMEOUT, worker.JOB_TIMEOUT)
 
     def test_hot_and_discovery_give_way_to_the_opening_bars(self):
         cfg = worker.Settings(day_plan=True)
@@ -339,7 +393,7 @@ class ReviewFixTests(unittest.TestCase):
             msg.assert_not_called()
             run(worker.job_daily(None, d, at(DAY, "16:40:00")))
         self.assertEqual([c[0] for c in calls], ["QQQ", "SPY", "AAA", "QQQ", "SPY"])
-        self.assertTrue(all(c[2] == worker.SCAN_WAIT for c in calls))
+        self.assertTrue(all(c[1:] == (worker.P1, worker.SCAN_WAIT) for c in calls))  # P1: the scan is no batch (PB)
         self.assertEqual(sorted(r["symbol"] for r in self.push.call_args.args[0]), ["AAA", "QQQ", "SPY"])
         self.assertIn("daily", d.done)
         msg.assert_called_once()
@@ -412,10 +466,10 @@ class ReviewFixTests(unittest.TestCase):
         for i in range(7):
             logged.append(b.failed(i * 1000.0, "refused"))
             delays.append(b.delay_s)
-        self.assertEqual(delays, [30, 60, 120, 240, 300, 300, 300])
+        self.assertEqual(delays, [30, 60, 60, 60, 60, 60, 60])
         self.assertEqual(logged, [True] + [False] * 6)
         self.assertTrue(b.failed(7000.0, "timeout"))  # a different error is worth a line
-        self.assertFalse(b.due(7000.0 + 299))
+        self.assertFalse(b.due(7000.0 + 59))
         self.assertEqual(b.succeeded(), 8)
         self.assertTrue(b.due(0.0))
 
@@ -510,6 +564,186 @@ class ReviewFixTests(unittest.TestCase):
         live.assert_awaited_once()
         self.assertIn("final", d.done)
 
+
+
+REAL_SLEEP = asyncio.sleep  # setUp replaces asyncio.sleep
+BLOCKED = "Historical Market Data Service error message:Trading TWS session is connected from a different IP address"
+
+
+class FakeIB:
+    """reqHistoricalDataAsync answers `bars`; while `refuse`, it reports error 162 (another login) and brings none."""
+
+    def __init__(self, bars: list[Bar], refuse: bool = False) -> None:
+        self.bars, self.refuse, self.requests = bars, refuse, []
+
+    def isConnected(self) -> bool:
+        return True
+
+    async def reqHistoricalDataAsync(self, contract, **kw):
+        self.requests.append(contract.symbol)
+        if self.refuse:
+            worker.on_ib_error(1, 162, BLOCKED, contract)
+            return []
+        return [mock.Mock(date=b.time, open=b.open, high=b.high, low=b.low, close=b.close, volume=b.volume) for b in self.bars]
+
+
+class BlockedDataTests(unittest.TestCase):
+    """The live account is open on another device: IBKR refuses the data while TWS stays connected."""
+
+    def setUp(self):
+        self.now = "10:20:00"
+        self.push = mock.AsyncMock(return_value=True)
+        self.alert = mock.AsyncMock(return_value=True)
+        self.patches = [mock.patch.object(worker, "CFG", worker.Settings()),
+                        mock.patch.object(worker, "push", self.push), mock.patch.object(worker, "alert", self.alert),
+                        mock.patch.object(worker, "PACER", worker.Pacer(54)),
+                        mock.patch.object(worker, "HIST_SEM", asyncio.Semaphore(3)),
+                        mock.patch.object(worker.asyncio, "sleep", mock.AsyncMock()),
+                        mock.patch.object(worker, "wall_et", lambda: at(DAY, self.now).replace(tzinfo=worker.ET))]
+        for p in self.patches:
+            p.start()
+        self.clear()
+
+    def tearDown(self):
+        self.clear()
+        for p in self.patches:
+            p.stop()
+
+    def clear(self):
+        worker.BLOCK.update(on=False, since=None)
+        worker.LINK["ok"] = True
+
+    def day(self) -> worker.Day:
+        return worker.new_day(DAY, calendar(), at(DAY, self.now), day_plan_on=False)
+
+    def test_only_another_login_counts_as_blocked(self):
+        self.assertTrue(worker.is_block_error(162, BLOCKED))
+        self.assertTrue(worker.is_block_error(10197, "No market data during competing live session"))
+        for code, msg in ((162, "HMDS query returned no data"), (162, "pacing violation"), (366, BLOCKED), (1100, "lost")):
+            self.assertFalse(worker.is_block_error(code, msg))
+
+    def test_a_refused_request_is_fetched_later_not_stored_as_empty(self):
+        ib = FakeIB(m5(DAY, "10:10"), refuse=True)
+        self.assertIsNone(run(worker.hist(ib, worker.stock("AAPL"), "1 D")))
+        self.assertTrue(worker.BLOCK["on"])
+        self.assertFalse(worker.usable(ib))
+        # further requests never reach IBKR and take no slot
+        used = worker.PACER.used()
+        self.assertIsNone(run(worker.hist(ib, worker.stock("MSFT"), "1 D")))
+        self.assertEqual((ib.requests, worker.PACER.used()), (["AAPL"], used))
+
+    def test_the_probe_clears_the_block_only_when_bars_arrive(self):
+        ib = FakeIB(m5(DAY, "10:10"), refuse=True)
+        run(worker.hist(ib, worker.stock("AAPL"), "1 D"))
+        worker.PACER = worker.Pacer(54)
+        run(worker.job_probe(ib))
+        self.assertTrue(worker.BLOCK["on"])
+        worker.PACER = worker.Pacer(54)
+        ib.refuse = False
+        run(worker.job_probe(ib))
+        self.assertFalse(worker.BLOCK["on"])
+        self.assertTrue(worker.usable(ib))
+
+    def test_the_heartbeat_reports_it(self):
+        worker.on_ib_error(1, 162, BLOCKED)
+        p = worker.heartbeat_row(worker.usable(FakeIB([])), self.day(), at(DAY, self.now))["payload"]
+        self.assertEqual((p["connected"], p["blocked"]), (False, True))
+        worker.unblock("test")
+        p = worker.heartbeat_row(worker.usable(FakeIB([])), self.day(), at(DAY, self.now))["payload"]
+        self.assertEqual((p["connected"], p["blocked"]), (True, False))
+
+    def test_the_opening_bars_are_caught_up_without_the_open_message(self):
+        ib, d = FakeIB(m5(DAY, "10:10"), refuse=True), self.day()
+        with mock.patch.object(worker, "load_daily_symbols", return_value=["SPY", "AAPL"]):
+            d.held["SPY"] = (m5(DAY, "10:10"), at(DAY, "10:11:00"))
+            d.last_try["opening"] = at(DAY, self.now)
+            run(worker.job_opening(ib, d, at(DAY, self.now)))
+            self.assertNotIn("opening", d.done)
+            worker.note_outage(d, at(DAY, "10:25:00"), ok=False)
+            worker.give_up(d, at(DAY, "11:31:00"))
+            self.assertNotIn("opening", d.done)
+            self.now, ib.refuse = "13:00:00", False
+            worker.PACER = worker.Pacer(54)  # hours later: no identical-request wait
+            worker.unblock("test")
+            self.assertIn("opening", worker.due_jobs(at(DAY, self.now), d, worker.CFG))
+            run(worker.job_opening(ib, d, at(DAY, self.now)))
+        self.assertIn("opening", d.done)
+        self.assertEqual(d.opening_pushed, {"SPY", "AAPL"})
+        self.alert.assert_not_awaited()
+
+    def test_a_window_that_passed_untried_is_caught_up_until_the_final_sweep(self):
+        d = self.day()
+        self.assertNotIn("opening", worker.due_jobs(at(DAY, "13:00:00"), d, worker.CFG))
+        worker.note_outage(d, at(DAY, "13:00:00"), ok=True)
+        self.assertIn("opening", worker.due_jobs(at(DAY, "13:00:00"), d, worker.CFG))
+        self.assertNotIn("opening", worker.due_jobs(at(DAY, "16:21:00"), d, worker.CFG))
+
+    def test_an_empty_hot_snapshot_does_not_replace_the_last_one(self):
+        worker.on_ib_error(1, 162, BLOCKED)
+        with mock.patch.object(worker, "run_hot", mock.AsyncMock(return_value=[{"payload": {"items": []}}])):
+            run(worker.job_hot(FakeIB([]), self.day(), at(DAY, self.now)))
+        self.push.assert_not_awaited()
+
+    def test_the_scan_list_is_built_again_after_a_block(self):
+        d = self.day()
+        with mock.patch.object(worker, "scan_many", mock.AsyncMock(return_value=[])), \
+                mock.patch.object(worker, "want_types", return_value=None), \
+                mock.patch.object(worker, "load_movers", return_value=[]):
+            run(worker.job_daily(FakeIB([], refuse=True), d, at(DAY, "16:30:00")))
+        self.assertIsNone(d.scan)
+        self.assertNotIn("daily", d.done)
+
+    def test_probes_are_rare_outside_the_session(self):
+        d = self.day()
+        self.assertEqual(worker.probe_every(at(DAY, "12:00:00"), d), timedelta(seconds=60))
+        self.assertEqual(worker.probe_every(at(DAY, "03:00:00"), d), timedelta(minutes=15))
+
+    def test_the_main_loop_stops_the_jobs_reports_and_resumes(self):
+        """main() itself: a refusal → one heartbeat with blocked, only probes run; bars → a heartbeat, and the jobs go on."""
+        ib = FakeIB(m5(DAY, "10:10"), refuse=True)
+        ib.errorEvent = mock.MagicMock()
+        clock = {"t": at(DAY, "12:00:00")}
+        started: list[tuple[str, bool]] = []
+
+        async def hot(ib_, d, now):
+            started.append((now.strftime("%H:%M:%S"), worker.BLOCK["on"]))
+            await worker.hist(ib_, worker.stock("AAPL"), "1 D")
+
+        async def tick(s=0, *a):
+            if s != worker.TICK_S:
+                return await REAL_SLEEP(0)
+            for _ in range(20):
+                await REAL_SLEEP(0)  # let the started jobs finish
+            worker.PACER = worker.Pacer(54)
+            clock["t"] += timedelta(seconds=30)
+            if clock["t"] >= at(DAY, "12:03:00"):
+                ib.refuse = False
+            if clock["t"] >= at(DAY, "12:25:00"):
+                raise KeyboardInterrupt
+
+        with mock.patch.multiple(worker, setup_logging=mock.DEFAULT, require_config=mock.DEFAULT, save_done=mock.DEFAULT,
+                                 restore_done=mock.DEFAULT, IB=lambda: ib, LT=mock.Mock(on=False),
+                                 wall_et=lambda: clock["t"].replace(tzinfo=worker.ET)), \
+                mock.patch.object(worker.NyseCalendar, "load", return_value=calendar()), \
+                mock.patch.dict(worker.JOB_FUNCS, {"hot": hot, "opening": mock.AsyncMock()}), \
+                mock.patch.object(worker.asyncio, "sleep", tick):
+            with self.assertRaises(KeyboardInterrupt):
+                asyncio.run(worker.main())
+        beats = [(c.args[0][0]["payload"]["at"][11:16], c.args[0][0]["payload"]["connected"], c.args[0][0]["payload"]["blocked"])
+                 for c in self.push.await_args_list]
+        self.assertEqual([b[1:] for b in beats[:3]], [(True, False), (False, True), (True, False)])
+        self.assertEqual(beats[1][0], "12:00")             # reported at the next tick, not 15 minutes later
+        self.assertIn(beats[2][0], ("12:03", "12:04"))     # and within about a minute of the data's return
+        self.assertFalse(any(blocked for _, blocked in started))
+        self.assertGreaterEqual(len(started), 2)           # the jobs went on afterwards
+        self.assertGreaterEqual(ib.requests.count("SPY"), 2)
+
+    def test_the_log_keeps_the_first_refusal_only(self):
+        f = worker.BenignIbErrors()
+        rec = lambda: logging.LogRecord("ib_async.wrapper", logging.ERROR, __file__, 1, "Error 162, reqId 7: " + BLOCKED, None, None)
+        self.assertTrue(f.filter(rec()))
+        worker.on_ib_error(7, 162, BLOCKED)
+        self.assertFalse(f.filter(rec()))
 
 
 class BenignIbErrorsTests(unittest.TestCase):

@@ -3,7 +3,7 @@ import heapq
 import random
 import unittest
 
-from pacer import P0, P1, P2, P3, Pacer, is_pacing_error
+from pacer import P0, P1, P2, P3, PB, PLAN_SHARE, Pacer, is_pacing_error
 
 
 class FakeClock:
@@ -189,8 +189,9 @@ class WaitingLineTests(unittest.TestCase):
     """Requests that wait are served by priority, then in arrival order (review findings 1-3)."""
 
     def test_a_waiting_batch_keeps_its_slots_from_later_requests(self):
-        """The opening bars (46 symbols, P1, 15 minutes each) are not overtaken by the hot snapshot's requests that
-        arrive while they wait: with no line, both slept to the same freed slots and hot won about half of them."""
+        """A batch at one priority (46 symbols, P1, 15 minutes each, like the after-close scan) is not overtaken by
+        later requests of the same priority: with no line, both slept to the same freed slots and the later ones won
+        about half of them."""
         vt = VirtualTime()
         p = Pacer(54, clock=vt)
         for i in range(20):  # the earlier hot snapshot and cycle, one a second: they leave the window at t0+600 … +619
@@ -277,6 +278,130 @@ class WaitingLineTests(unittest.TestCase):
             p.try_acquire(key(f"T{i}"), f"T{i}", P2)
         self.assertEqual(p.used(), 49)
         self.assertFalse(p.try_acquire(key("X"), "X", P2))  # 50 is P2's limit (4 kept): no more
+
+
+class BatchPriorityTests(unittest.TestCase):
+    """The intraday batches (opening bars, ORB) are PB: the plan cycle (P1) keeps getting slots while ~100 opening
+    symbols load. On 2026-12-07 the opening bars (then P1, waiting 15 minutes) filled the window from 10:16 to 10:30 ET
+    and the cycle logged "0 of 24 symbols fetched" twice. A batch leaves P0/P1 a share of 20 requests per window, and
+    the P0/P1 requests already in the window count toward it, so the batch still gets 34 per window."""
+
+    def test_a_batch_leaves_the_plan_share_to_the_plan_symbols(self):
+        c = FakeClock()
+        p = Pacer(54, clock=c)
+        self.assertEqual(PLAN_SHARE, 20)
+        got = sum(p.try_acquire(key(f"OPEN{i}"), f"OPEN{i}", PB) for i in range(60))
+        self.assertEqual(got, 34)                                    # the batch stops at 54 - 20
+        plans = sum(p.try_acquire(key(f"PLAN{i}"), f"PLAN{i}", P1) for i in range(20))
+        self.assertEqual(plans, 20)                                  # every plan symbol gets a slot at once
+        self.assertFalse(p.try_acquire(key("MORE"), "MORE", P1))    # then the window is full
+
+    def test_plan_requests_in_the_window_count_toward_the_share(self):
+        """The batch is not slowed by the cycle's own requests: 34 per window whether the cycle used 0 or 14."""
+        for used, batch, left in ((0, 34, 20), (14, 34, 6), (20, 34, 0), (24, 30, 0)):
+            c = FakeClock()
+            p = Pacer(54, clock=c)
+            for i in range(used):
+                self.assertTrue(p.try_acquire(key(f"PLAN{i}"), f"PLAN{i}", P1))
+            got = sum(p.try_acquire(key(f"OPEN{i}"), f"OPEN{i}", PB) for i in range(60))
+            more = sum(p.try_acquire(key(f"NEW{i}"), f"NEW{i}", P1) for i in range(30))
+            self.assertEqual((used, got, more), (used, batch, left))
+
+    def test_a_slot_the_plan_frees_is_not_the_batchs(self):
+        """With the window full, a P1 request leaving frees a slot for P1 but not for the batch, while the plan's
+        requests stay within their share."""
+        c = FakeClock(1_000.0)
+        p = Pacer(54, clock=c)
+        for i in range(20):
+            p.try_acquire(key(f"PLAN{i}"), f"PLAN{i}", P1)          # leave at 1 600
+        c.t += 100
+        for i in range(34):
+            p.try_acquire(key(f"OPEN{i}"), f"OPEN{i}", PB)          # leave at 1 700
+        c.t += 100
+        self.assertAlmostEqual(p.wait_time(key("NEXT"), "NEXT", P1), 400.0)
+        self.assertAlmostEqual(p.wait_time(key("MORE"), "MORE", PB), 500.0)
+
+    def test_a_plan_symbol_goes_ahead_of_a_waiting_batch(self):
+        vt = VirtualTime()
+        p = Pacer(54, clock=vt)
+        for i in range(34):                  # the batch's first 34, one a second
+            p.try_acquire(key(f"OPEN{i}"), f"OPEN{i}", PB)
+            vt.t += 1
+        for i in range(20):                  # the cycle used its share too: the window is full
+            p.try_acquire(key(f"OLD{i}"), f"OLD{i}", P1)
+        granted: list[str] = []
+
+        async def req(sym: str, prio: int, wait: float | None, delay: float = 0.0) -> None:
+            if delay:
+                await vt.sleep(delay)
+            if await p.acquire(key(sym), sym, prio, max_wait=wait, sleep=vt.sleep):
+                granted.append(sym)
+
+        # the rest of the batch waits in line; ten plan symbols arrive 20 s before the first slots free
+        start = vt.t
+        rest = [req(f"WAIT{i}", PB, 900) for i in range(20)]
+        plans = [req(f"PLAN{i}", P1, None, delay=(1_000 + 600) - start - 20) for i in range(10)]
+        asyncio.run(vt.run(*rest, *plans))
+        self.assertEqual(granted[:10], [f"PLAN{i}" for i in range(10)])  # the freed slots go to the plan first
+        self.assertEqual(granted[10:], [f"WAIT{i}" for i in range(20)])  # then the batch, in its own order
+        self.assertEqual(p.waiting(), 0)
+
+    def test_a_short_wait_lets_a_batch_bigger_than_its_share_finish_at_once(self):
+        """ORB: 40 candidates, 34 slots. With a wait shorter than a window the other 6 are refused at once instead of
+        waiting ~10 minutes (past the job's 8-minute timeout, which would throw away all 40)."""
+        vt = VirtualTime()
+        p = Pacer(54, clock=vt)
+        done: list[bool] = []
+
+        async def req(sym: str) -> None:
+            done.append(await p.acquire(key(sym, "15 D"), sym, PB, max_wait=240, sleep=vt.sleep))
+
+        asyncio.run(vt.run(*(req(f"ORB{i}") for i in range(40))))
+        self.assertEqual((done.count(True), done.count(False), vt.t), (34, 6, 1_000.0))
+
+    def test_candidates_and_discovery_stay_behind_a_waiting_batch(self):
+        c = FakeClock()
+        p = Pacer(54, clock=c)
+        for i in range(34):
+            p.try_acquire(key(f"OPEN{i}"), f"OPEN{i}", PB)
+        p._line.append((PB, 1))  # more of the batch waits for a slot
+        self.assertFalse(p.try_acquire(key("CAND"), "CAND", P2))   # P2 may not take the plan's share
+        self.assertFalse(p.try_acquire(key("DISC"), "DISC", P3))
+        self.assertTrue(p.try_acquire(key("PLAN"), "PLAN", P1))
+        p._line.clear()                                              # the batch is done: P2 keeps only its own 4
+        self.assertTrue(p.try_acquire(key("CAND"), "CAND", P2))
+
+    def test_a_low_or_halved_cap_still_lets_a_batch_run(self):
+        c = FakeClock()
+        p = Pacer(20, clock=c)                       # HIST_CAP_10M=20: the share is at most half the cap
+        self.assertEqual(sum(p.try_acquire(key(f"B{i}"), f"B{i}", PB) for i in range(30)), 10)
+        c2 = FakeClock()
+        p = Pacer(54, clock=c2)
+        self.assertTrue(p.note_error(162, "pacing violation"))  # cap 27 for 10 minutes: share 13
+        self.assertEqual(sum(p.try_acquire(key(f"B{i}"), f"B{i}", PB) for i in range(30)), 27 - 13)
+        c3 = FakeClock()
+        p = Pacer(54, clock=c3)
+        for i in range(14):                                      # the plan's 14 already in the window
+            p.try_acquire(key(f"PLAN{i}"), f"PLAN{i}", P1)
+        self.assertTrue(p.note_error(162, "pacing violation"))
+        self.assertEqual(sum(p.try_acquire(key(f"B{i}"), f"B{i}", PB) for i in range(30)), 27 - 14)
+
+    def test_candidates_and_discovery_keep_their_whole_reserve_at_a_low_cap(self):
+        """Only the batch's share is limited to half the cap: P2 and P3 still leave their 4 and 10 slots free."""
+        p = Pacer(10, clock=FakeClock())
+        self.assertFalse(p.try_acquire(key("DISC"), "DISC", P3))   # 10 - 10: discovery never runs
+        p = Pacer(16, clock=FakeClock())
+        self.assertEqual(sum(p.try_acquire(key(f"D{i}"), f"D{i}", P3) for i in range(16)), 6)
+        self.assertEqual(sum(p.try_acquire(key(f"P{i}"), f"P{i}", P1) for i in range(16)), 10)
+        p = Pacer(6, clock=FakeClock())
+        self.assertEqual(sum(p.try_acquire(key(f"C{i}"), f"C{i}", P2) for i in range(6)), 2)
+
+    def test_p1_has_no_share_limit(self):
+        """P1 (the plan symbols, and the after-close scan, which stays P1: no cycle runs after the close) may fill the
+        whole window."""
+        c = FakeClock()
+        p = Pacer(54, clock=c)
+        self.assertEqual(sum(p.try_acquire(key(f"S{i}", "1 Y"), f"S{i}", P1) for i in range(60)), 54)
 
 
 if __name__ == "__main__":

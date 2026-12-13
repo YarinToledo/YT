@@ -218,3 +218,20 @@ describe('late after-close scan', () => {
     expect(dueScanDay(et('2026-11-27', '14:20'))).toBe('2026-11-27')
   })
 })
+
+describe('data held by another IBKR login', () => {
+  it('reads blocked from the heartbeat and says what to do', () => {
+    const b = parseBeat({ v: 2, connected: false, blocked: true }, '2026-12-02T15:58:00Z')!
+    expect(b).toEqual({ at: '2026-12-02T15:58:00Z', connected: false, blocked: true })
+    const first = decide(b, INITIAL_STATE, at('2026-12-02T15:59:00Z'))
+    expect(first.send).toBeNull()                                   // a short look at the phone sends nothing
+    const down = decide({ ...b, at: '2026-12-02T16:10:00Z' }, first.next, at('2026-12-02T16:10:00Z'))
+    expect(down.send).toBe('down')
+    expect(down.text).toContain('מכשיר אחר')
+    expect(down.text).not.toContain('TWS לא מחובר')
+  })
+  it('keeps the old text for a plain disconnect', () => {
+    const prev: WatchState = { ...INITIAL_STATE, since: '2026-12-02T15:40:00Z' }
+    expect(decide(beat('2026-12-02T16:00:00Z', false), prev, at('2026-12-02T16:00:00Z')).text).toContain('TWS לא מחובר')
+  })
+})
