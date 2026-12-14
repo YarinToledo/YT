@@ -15,12 +15,14 @@ import { appToIb, companyKey, isSymbol } from '../_shared/scan/shareClass.ts'
 
 // ------------------------------------------------------------------------------------------------ limits (spec §7)
 
-export const MODES: readonly LtMode[] = ['universe', 'facts', 'build', 'refresh', 'price_plan', 'prices', 'digest', 'setup_check']
+/** The function's modes: the app's LtMode (synced, _shared/scan/ltTypes.ts) and the server-only 'filings' (filings.ts). */
+export type Mode = LtMode | 'filings'
+export const MODES: readonly Mode[] = ['universe', 'facts', 'build', 'refresh', 'price_plan', 'prices', 'digest', 'setup_check', 'filings']
 export type Caller = 'cron' | 'worker' | 'user'
 /** Who may call each mode (spec §2.4): cron with x-cron-secret, the IBKR worker with x-ingest-secret, a signed-in user. */
-export const MODE_CALLERS: Readonly<Record<LtMode, readonly Caller[]>> = {
+export const MODE_CALLERS: Readonly<Record<Mode, readonly Caller[]>> = {
   universe: ['cron', 'user'], facts: ['cron'], build: ['user'], refresh: ['user'],
-  price_plan: ['worker'], prices: ['worker'], digest: ['cron'], setup_check: ['user'],
+  price_plan: ['worker'], prices: ['worker'], digest: ['cron'], setup_check: ['user'], filings: ['cron'],
 }
 export const MIN_SECRET = 24
 /** A 5-year history for 25 symbols is about 0.7 MB of JSON. */
@@ -93,6 +95,7 @@ export type LtRequest =
   | { mode: 'prices'; rows: PricesRow[] }
   | { mode: 'digest'; dryRun: boolean }
   | { mode: 'setup_check' }
+  | { mode: 'filings'; dryRun: boolean }
 export type Parsed = { ok: true; req: LtRequest } | { ok: false; error: string; key: string }
 
 const bad = (error: string, key: string): Parsed => ({ ok: false, error, key })
@@ -118,7 +121,7 @@ export function parsePricesRow(v: unknown): PricesRow | null {
 export function parseRequest(body: unknown): Parsed {
   const o = body as Record<string, unknown> | null
   if (!o || typeof o !== 'object' || Array.isArray(o)) return bad('Expected a JSON object', 'bad_request')
-  const mode = o.mode as LtMode
+  const mode = o.mode as Mode
   if (!MODES.includes(mode)) return bad('Unknown mode', 'bad_mode')
   switch (mode) {
     case 'universe': case 'setup_check': return { ok: true, req: { mode } }
@@ -142,7 +145,7 @@ export function parseRequest(body: unknown): Parsed {
       }
       return { ok: true, req: { mode, rows } }
     }
-    case 'digest':
+    case 'digest': case 'filings':
       if (o.dryRun !== undefined && typeof o.dryRun !== 'boolean') return bad('dryRun must be a boolean', 'bad_request')
       return { ok: true, req: { mode, dryRun: o.dryRun === true } }
   }

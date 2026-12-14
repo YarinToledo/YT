@@ -17,6 +17,8 @@ export interface Store {
   count(path: string): Promise<number>
   /** Insert or merge on `onConflict`; rows go in chunks of UPSERT_CHUNK and must share one key set. */
   upsert(table: string, rows: object[], onConflict: string): Promise<void>
+  /** Insert with ignore-duplicates; returns only the rows that were new. */
+  insertNew<T>(table: string, rows: object[], onConflict: string): Promise<T[]>
   patch(path: string, body: object): Promise<void>
   del(path: string): Promise<void>
   rpc<T>(fn: string, args: object): Promise<T>
@@ -62,6 +64,10 @@ export function makeStore(url: string, key: string, doFetch: typeof fetch = fetc
       for (let i = 0; i < rows.length; i += UPSERT_CHUNK) {
         await call(`${table}?on_conflict=${onConflict}`, { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: rows.slice(i, i + UPSERT_CHUNK) })
       }
+    },
+    async insertNew<T>(table: string, rows: object[], onConflict: string) {
+      if (!rows.length) return []
+      return (await (await call(`${table}?on_conflict=${onConflict}`, { method: 'POST', prefer: 'resolution=ignore-duplicates,return=representation', body: rows })).json()) as T[]
     },
     async patch(path: string, body: object) { await call(path, { method: 'PATCH', prefer: 'return=minimal', body }) },
     async del(path: string) { await call(path, { method: 'DELETE', prefer: 'return=minimal' }) },
