@@ -25,6 +25,25 @@ logs an error and tries again every minute, so it never reads a live session.
    docker compose logs -f worker          # expect "connected to IB Gateway" and "pushed 1 rows (heartbeat)"
    ```
 
+### Updating the IB Gateway image
+
+`docker-compose.yml` pins `ghcr.io/gnzsnz/ib-gateway` to a version tag and its digest. The image runs with the IBKR
+login, so a moved tag must not change it silently. To update it:
+
+1. Pick a tag from the [releases](https://github.com/gnzsnz/ib-gateway-docker/releases) (`stable` follows IBKR's
+   stable Gateway, `latest` the newest one) and read its notes.
+2. Read the tag's digest. Either `docker buildx imagetools inspect ghcr.io/gnzsnz/ib-gateway:<tag>` (the top `Digest:`),
+   or with no Docker:
+   ```bash
+   T=$(curl -s "https://ghcr.io/token?scope=repository:gnzsnz/ib-gateway:pull" | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+   curl -sI -H "Authorization: Bearer $T" -H 'Accept: application/vnd.oci.image.index.v1+json' \
+     https://ghcr.io/v2/gnzsnz/ib-gateway/manifests/<tag> | grep -i docker-content-digest
+   ```
+3. Put `<tag>@sha256:<digest>` in `docker-compose.yml`, update the comment's date, and open a PR (qa reviews it).
+   `test_docker.py` fails when the image is not pinned to a digest.
+4. On the server: `docker compose pull ib-gateway && docker compose up -d ib-gateway`, then check the worker log for
+   "connected to IB Gateway".
+
 ## Running on a Mac instead (no server)
 
 1. Install Python 3.12 from python.org.
