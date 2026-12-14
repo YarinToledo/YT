@@ -31,20 +31,25 @@ function divSource(s: Series): { div: LtSustain['div']; basis: LtSustain['divBas
 }
 
 /** ROE and payout of the dividend year (TTM, or FY0 when the TTM dividend line is null) → gSust, and gSustBB with that
- * year's buybacks counted as payout too (stricter, information). ROE uses the equity at the start of the TTM year
- * (balPrev), else the end-of-period equity (roeBasis 'end'). Null, with why: 'missing_equity' (no equity on either
+ * year's buybacks counted as payout too (stricter, information). ROE uses the equity at the start of that year (TTM:
+ * balPrev; FY0: the end of FY−1), else at its end (roeBasis 'end': bal; the end of FY0). Null, with why: 'missing_equity' (no equity on either
  * balance sheet), 'non_positive' (net income or equity ≤ 0), 'missing_div' (series stored before dividends were read,
  * or FY0 without a dividend line after a paying FY−1), 'no_div_tag' (no dividend value at all: gSustMax = ROE, the
  * bound with payout 0, is set instead). A dividend ≤ 0 counts as 0. */
 export function sustainableGrowth(s: Series | null | undefined): LtSustain | null {
   const t = s?.ttm
   if (!s || !t) return null
-  const startEq = s.balPrev?.equity
-  const roeBasis: LtSustain['roeBasis'] = ok(startEq) ? 'start' : 'end'
-  const eq = ok(startEq) ? startEq : s.bal?.equity ?? null
   const src = divSource(s)
+  // Equity at the start of the dividend year, else at its end (spec §א v4): TTM → balPrev, else bal; FY0 → the end of
+  // FY−1, else the end of FY0 (never balPrev: it belongs to another period).
+  const fy0 = src.basis === 'fy0'
+  const startEq = fy0 ? s.fy[1]?.equity : s.balPrev?.equity
+  const endEq = fy0 ? s.fy[0]?.equity : s.bal?.equity
+  const roeBasis: LtSustain['roeBasis'] = ok(startEq) ? 'start' : 'end'
+  const eq = ok(startEq) ? startEq : endEq ?? null
   const ni = src.y.ni
-  const base: LtSustain = { v: 1, roe: null, roeBasis, payout: null, gSust: null, gSustBB: null, gSustMax: null, div: src.div, divBasis: src.basis, why: null }
+  const fyEnd = fy0 || src.div === 'stopped' ? s.fy[0]?.end ?? null : null
+  const base: LtSustain = { v: 1, roe: null, roeBasis, payout: null, gSust: null, gSustBB: null, gSustMax: null, div: src.div, divBasis: src.basis, fyEnd, why: null }
   if (!ok(eq)) return { ...base, why: 'missing_equity' }
   if (!ok(ni) || ni <= 0 || eq <= 0) return { ...base, why: 'non_positive' }
   const roe = ni / eq
@@ -82,6 +87,7 @@ export function toSustain(x: unknown): LtSustain | undefined {
     v: 1, roe: n('roe'), roeBasis: o.roeBasis === 'end' ? 'end' : 'start', payout: n('payout'), gSust: n('gSust'), gSustBB: n('gSustBB'), gSustMax: n('gSustMax'),
     div: o.div === 'reported' || o.div === 'reported_zero' || o.div === 'assumed_zero' || o.div === 'stopped' ? o.div : 'missing',
     divBasis: o.divBasis === 'ttm' || o.divBasis === 'fy0' ? o.divBasis : null,
+    fyEnd: typeof o.fyEnd === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.fyEnd) ? o.fyEnd : null,
     why: o.why === 'non_positive' || o.why === 'missing_div' || o.why === 'missing_equity' || o.why === 'no_div_tag' ? o.why : null,
   }
 }

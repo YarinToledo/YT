@@ -29,7 +29,7 @@ export interface Series {
   ttm: (Vals & { end: string; basis: 'ttm' | 'fy' }) | null
   ttmPrev: Vals | null
   /** FY0…FY−5, newest first (FY0…FY−3 in series stored before the life-cycle phase 1b). The rules read FY0…FY−3. */
-  fy: (Vals & { start: string; end: string; sharesDil?: Num })[]
+  fy: (Vals & { start: string; end: string; sharesDil?: Num; equity?: Num })[]
   q: { cur: Vals & { end: string; derived: boolean }; yearAgo: Vals | null } | null
   bal: { end: string; cash: Num; sti: Num; debt: Num; assets: Num; liab: Num; assetsCur: Num; liabCur: Num; inventory: Num; equity: Num } | null
   /** The balance sheet a year before bal; debt and equity are absent in series stored before phase 1b. */
@@ -67,7 +67,8 @@ export interface LtIndustry {
  * before v3. why: 'non_positive' (net income or equity ≤ 0), 'missing_equity' (no equity on either balance sheet),
  * 'missing_div' (series stored before dividends were read, or FY0 without a dividend line after a paying FY−1),
  * 'no_div_tag' (no dividend value at all: gSustMax = ROE is the upper bound the g check uses instead). divBasis: the
- * year of the payout and ROE ('fy0' when the TTM line is null). */
+ * year of the payout and ROE ('fy0' when the TTM line is null; its ROE on equity at the end of FY−1, else of FY0, with
+ * roeBasis 'end' — v4). */
 export interface LtSustain {
   v: 1
   roe: Num
@@ -81,6 +82,8 @@ export interface LtSustain {
   div: 'reported' | 'reported_zero' | 'stopped' | 'missing' | 'assumed_zero'
   /** 'fy0' when the TTM dividend line is null and FY0 reports one (payout, ROE and buyback from FY0); null when neither is used. */
   divBasis: 'ttm' | 'fy0' | null
+  /** FY0's end date (for "FY{year}") when divBasis is 'fy0' or div is 'stopped'; null otherwise and on rows before it. */
+  fyEnd: string | null
   why: 'non_positive' | 'missing_equity' | 'missing_div' | 'no_div_tag' | null
 }
 

@@ -200,3 +200,27 @@ describe('ltFacts dividend chain: PaymentsOfOrdinaryDividends as a fallback (spe
     expect(TAGS.div).not.toContain('us-gaap:DividendsCommonStockCash')
   })
 })
+
+describe('ltFacts fy[i].equity (spec v4): the StockholdersEquity instant at each fiscal year end, ±10 days', () => {
+  const eq = (end: string, val: number, filed = '2026-02-10') => fact(undefined, end, val, filed)
+  it('FY0 and FY−1 year-end equity; an instant 20 days off is not taken', () => {
+    const s = toSeries(synthetic({ StockholdersEquity: { USD: [eq('2025-12-31', 500), eq('2024-12-25', 400), eq('2026-06-30', 550, '2026-08-01')] } }), TODAY)!
+    expect(s.fy.map(y => y.end)).toEqual(['2025-12-31', '2024-12-31'])
+    expect(s.fy[0].equity).toBe(500)
+    expect(s.fy[1].equity).toBe(400) // 6 days before the year end
+    const far = toSeries(synthetic({ StockholdersEquity: { USD: [eq('2025-12-31', 500), eq('2024-12-11', 400)] } }), TODAY)!
+    expect(far.fy[1].equity).toBeNull()
+  })
+  it('the instant nearest the year end wins', () => {
+    const s = toSeries(synthetic({ StockholdersEquity: { USD: [eq('2025-12-31', 500), eq('2026-01-08', 510)] } }), TODAY)!
+    expect(s.fy[0].equity).toBe(500)
+  })
+  it('AAPL and JPM fixtures (refreshed with every tag ltFacts reads): dividends and year-end equity', () => {
+    const a = aapl(), j = jpm()
+    expect(a.fy[0].div).toBe(15_721_000_000)
+    expect(a.ttm!.div).toBeGreaterThan(0)
+    expect(a.fy[0].equity).toBeGreaterThan(0)
+    expect(j.ttm!.div).toBeGreaterThan(0)
+    expect(j.fy[1].equity).toBeGreaterThan(0)
+  })
+})

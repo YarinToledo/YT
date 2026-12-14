@@ -109,6 +109,15 @@ describe('epsNormalized (spec §ב.3 v2): average clamped FY net margin × TTM r
     const e = epsNormalized(series([[1000, 0, -5000], [1000, 0, 200], [1000, 0, 300]], { rev: 1000 }))!
     expect(e.nmAvg).toBeCloseTo((-1 + 0.2 + 0.3) / 3, 9)
   })
+  it('qa: boundary nmAvg = 0 exactly → not shown ("not_profitable"); a hair above 0 → shown', () => {
+    const zero = epsNormalized(series([[1000, 0, 100], [1000, 0, -100], [1000, 0, 0]], { rev: 1000 }))!
+    expect(zero.nmAvg).toBe(0)
+    expect(zero.eps).toBeNull()
+    expect(zero.why).toBe('not_profitable')
+    const hair = epsNormalized(series([[1000, 0, 100], [1000, 0, -100], [1000, 0, 0.003]], { rev: 1000 }))!
+    expect(hair.nmAvg!).toBeGreaterThan(0)
+    expect(hair.eps!).toBeGreaterThan(0)
+  })
   it('fewer than 3 kept years → nmAvg null, "few_years"', () => {
     const e = epsNormalized(series([[1000, 0, 100], [1000, 0, 200]], { rev: 1000 }))!
     expect(e.nmAvg).toBeNull()

@@ -92,8 +92,9 @@ describe('sustainableGrowth: (1 − payout) × ROE on start-of-period equity (Da
 })
 
 /** FY rows for series(): newest first; only div, ni and buyback matter here. */
-function fy(...rows: Partial<Vals>[]): Series['fy'] {
-  return rows.map((r, i) => ({ rev: 1000, gp: 400, op: 150, ni: 100, eps: 1, ocf: 150, capex: 50, buyback: 0, ...r, start: `${2025 - i}-01-01`, end: `${2025 - i}-12-31` }))
+/** FY rows, newest first; year-end equity 500 unless given (spec v4: the fy0 basis reads fy[1].equity, else fy[0].equity). */
+function fy(...rows: Partial<Series['fy'][number]>[]): Series['fy'] {
+  return rows.map((r, i) => ({ rev: 1000, gp: 400, op: 150, ni: 100, eps: 1, ocf: 150, capex: 50, buyback: 0, equity: 500, ...r, start: `${2025 - i}-01-01`, end: `${2025 - i}-12-31` }))
 }
 
 describe('dividend source when the TTM line is null (spec §א, research decision); boundary; ni 0; missing equity', () => {
@@ -202,7 +203,13 @@ describe('dividend source when the TTM line is null (spec §א, research decisio
     expect(g.div).toBe('reported')
     expect(g.divBasis).toBe('fy0')
     expect(g.payout).toBeCloseTo(10_049_000_000 / s.fy[0].ni!, 9)
-    expect(g.roe).toBeCloseTo(s.fy[0].ni! / s.balPrev!.equity!, 9)
+    // spec v4: equity at the end of FY−1 (2024-12-31), not balPrev (2025-09-30)
+    expect(s.fy[1].end).toBe('2024-12-31')
+    expect(s.fy[1].equity).toBeGreaterThan(0)
+    expect(s.balPrev!.end).toBe('2025-09-30')
+    expect(g.roe).toBeCloseTo(s.fy[0].ni! / s.fy[1].equity!, 9)
+    expect(g.roeBasis).toBe('start')
+    expect(g.fyEnd).toBe(s.fy[0].end)
     expect(g.payout!).toBeGreaterThan(0)
     expect(g.gSust!).toBeLessThan(g.roe!)
   })
@@ -216,6 +223,56 @@ describe('dividend source when the TTM line is null (spec §א, research decisio
     expect(toSustain({ ...g, gSustMax: 'x' })!.gSustMax).toBeNull()
     const { divBasis: _drop, ...old } = g
     expect(toSustain(old)!.divBasis).toBeNull()
+  })
+})
+
+describe('spec v4: the fy0 basis reads equity at the end of FY−1, else FY0; fyEnd; qa notes', () => {
+  const base = (f: Series['fy']) => ({ ...series({ div: null, ni: 999 }, 480), fy: f })
+  it('ni 100, fy[1].equity 400, fy[0].equity 500, balPrev 480 → ROE 25% (start); fy[1].equity missing → 20% ("end of FY0")', () => {
+    const g = sustainableGrowth(base(fy({ div: 30, ni: 100, equity: 500 }, { equity: 400 })))!
+    expect(g.divBasis).toBe('fy0')
+    expect(g.roe).toBeCloseTo(0.25, 9)
+    expect(g.roeBasis).toBe('start')
+    const fb = sustainableGrowth(base(fy({ div: 30, ni: 100, equity: 500 }, { equity: null })))!
+    expect(fb.roe).toBeCloseTo(0.2, 9)
+    expect(fb.roeBasis).toBe('end')
+    const onlyFy0 = sustainableGrowth(base(fy({ div: 30, ni: 100, equity: 500 })))!
+    expect(onlyFy0.roe).toBeCloseTo(0.2, 9)
+    expect(onlyFy0.roeBasis).toBe('end')
+  })
+  it('fy0 basis without FY equity → null "missing_equity"; balPrev and bal are not used', () => {
+    const g = sustainableGrowth(base(fy({ div: 30, ni: 100, equity: null }, { equity: null })))!
+    expect(g.gSust).toBeNull()
+    expect(g.why).toBe('missing_equity')
+    const old = sustainableGrowth(base(fy({ div: 30, ni: 100, equity: undefined })))! // series stored before v4
+    expect(old.why).toBe('missing_equity')
+  })
+  it('the ttm basis is unchanged: balPrev.equity, else bal.equity', () => {
+    const g = sustainableGrowth({ ...series({ div: 40 }, 500), fy: fy({ equity: 1 }, { equity: 1 }) })!
+    expect(g.roe).toBeCloseTo(0.2, 9)
+    expect(g.roeBasis).toBe('start')
+  })
+  it('fyEnd: FY0 end with divBasis fy0 or div stopped, else null', () => {
+    expect(sustainableGrowth(base(fy({ div: 30 })))!.fyEnd).toBe('2025-12-31')
+    const stoppedOld = sustainableGrowth(base(fy({ div: null }, { div: 0 }, { div: 40 })))!
+    expect(stoppedOld.div).toBe('stopped')
+    expect(stoppedOld.divBasis).toBeNull()
+    expect(stoppedOld.fyEnd).toBe('2025-12-31')
+    expect(sustainableGrowth({ ...series({ div: 40 }, 500), fy: fy({ div: 30 }) })!.fyEnd).toBeNull()
+    expect(sustainableGrowth(base(fy({ div: null }, { div: null })))!.fyEnd).toBeNull()
+  })
+  it('toSustain reads fyEnd as a YYYY-MM-DD date; a row without it (or junk) → null', () => {
+    const g = sustainableGrowth(base(fy({ div: 30 })))!
+    expect(toSustain(JSON.parse(JSON.stringify(g)))).toEqual(g)
+    const { fyEnd: _f, ...old } = g
+    expect(toSustain(old)!.fyEnd).toBeNull()
+    expect(toSustain({ ...g, fyEnd: 'yesterday' })!.fyEnd).toBeNull()
+  })
+  it('qa: a negative TTM dividend after paying years counts as 0, never a negative payout', () => {
+    const g = sustainableGrowth({ ...series({ div: -5 }, 500), fy: fy({ div: 30 }) })!
+    expect(g.div).toBe('reported')
+    expect(g.payout).toBe(0)
+    expect(g.gSust).toBeCloseTo(0.2, 9)
   })
 })
 
