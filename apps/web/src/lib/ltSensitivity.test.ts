@@ -5,7 +5,7 @@ import { LangProvider, translate } from './i18n'
 import { LT_CRITERIA_V2 } from './ltCriteria'
 import type { LtInputs } from './ltTypes'
 import { SENSITIVITY_KEYS, waccSensitivity } from './ltSensitivity'
-import { courseValue } from './ltValue'
+import { courseValue, fairValue } from './ltValue'
 import { demoInputs, demoMetrics } from './ltDemo'
 import { screenAll } from './ltRules'
 import ValueCard from '../components/longterm/ValueCard'
@@ -63,13 +63,55 @@ describe('information only: the rule screen does not change', () => {
   it('RuleResult[] for every demo stock is the same before and after the sensitivity is computed', () => {
     const today = '2026-12-21'
     const ms = Object.values(demoMetrics(today)), inputs = demoInputs(today)
-    const before = structuredClone(screenAll(ms, LT_CRITERIA_V2, inputs, { today }).map(r => r.rules))
     for (const m of ms) {
       const out = courseValue({ price: m.price, eps: m.eps, inputs: inputs[m.s] })
       if (out.ok) waccSensitivity(out.value, m.price!, LT_CRITERIA_V2.value.minMarginPct)
     }
-    const after = screenAll(ms, LT_CRITERIA_V2, inputs, { today }).map(r => r.rules)
-    expect(after).toEqual(before)
-    expect(after).toMatchSnapshot()
+    // Compared with the snapshot committed on main (#55), not with a "before" taken in the same code: run with CI=true
+    // so a missing or changed snapshot fails instead of being written.
+    expect(screenAll(ms, LT_CRITERIA_V2, inputs, { today }).map(r => r.rules)).toMatchSnapshot()
+  })
+})
+
+describe('the table follows value.checkAt (the multiple the calculator’s chip checks)', () => {
+  // trailing 762 ÷ 11.93 = 63.9 and forward 762 ÷ 20 = 38.1, so low, middle and high differ.
+  const est = { label: 'FY1', periodEnd: '2025-01-31', low: 19, avg: 20, high: 21, analysts: 30, basis: 'gaap' as const }
+  const out = courseValue({ price: 762, eps: 11.93, inputs: { asOf: '2024-04-20', ltgPct: 35.14, waccPct: 10.17, urls: {}, fy1: est } as LtInputs })
+  if (!out.ok) throw new Error('should compute')
+  const v = out.value
+
+  it('the fixture has three different multiples', () => {
+    expect(new Set([v.multiple.low, v.multiple.mid, v.multiple.high]).size).toBe(3)
+  })
+
+  it.each(['low', 'mid', 'high'] as const)('checkAt %s: the middle row is that column, the others move r at that multiple', at => {
+    const rows = waccSensitivity(v, 762, 40, at)
+    expect(rows[1]).toMatchObject({ fair: v.fair[at], marginPct: v.marginPct[at], base: true })
+    expect(rows[0].fair).toBeCloseTo(fairValue(v.eps, v.g, v.wacc - 0.01, v.multiple[at], v.years), 8)
+    expect(rows[2].fair).toBeCloseTo(fairValue(v.eps, v.g, v.wacc + 0.01, v.multiple[at], v.years), 8)
+  })
+
+  it('the default is the middle, and it is not the high column', () => {
+    expect(waccSensitivity(v, 762, 40)[1].fair).toBe(v.fair.mid)
+    expect(waccSensitivity(v, 762, 40)[1].fair).not.toBe(v.fair.high)
+  })
+
+  it('a margin exactly at the minimum passes, a hair above it does not (middle and side rows)', () => {
+    const m = v.marginPct.mid
+    expect(waccSensitivity(v, 762, m)[1].pass).toBe(true)
+    expect(waccSensitivity(v, 762, m + 0.001)[1].pass).toBe(false)
+    const side = waccSensitivity(v, 762, 40)[2].marginPct
+    expect(waccSensitivity(v, 762, side)[2].pass).toBe(true)
+    expect(waccSensitivity(v, 762, side + 0.001)[2].pass).toBe(false)
+  })
+
+  it('ValueCard names the exit P/E the table uses', () => {
+    const crit = { ...LT_CRITERIA_V2, value: { ...LT_CRITERIA_V2.value, checkAt: 'high' as const } }
+    const html = renderToStaticMarkup(createElement(LangProvider, null,
+      createElement(ValueCard, { outcome: out, criteria: crit, price: 762, epsNote: null })))
+    const cap = html.slice(html.indexOf('<caption>'), html.indexOf('</caption>'))
+    expect(cap).toContain(v.multiple.high.toFixed(1))
+    const base = html.slice(html.indexOf('<tr class="base">'))
+    expect(base.slice(0, base.indexOf('</tr>'))).toContain(Math.round(v.fair.high).toLocaleString('en-US'))
   })
 })
