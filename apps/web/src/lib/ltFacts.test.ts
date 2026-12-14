@@ -153,3 +153,23 @@ describe('ltFacts.toSeries', () => {
     expect(conceptTags().every(t => Object.values(TAGS).flat().includes(`${t.taxonomy}:${t.tag}` as never))).toBe(true)
   })
 })
+
+describe('ltFacts capex chain', () => {
+  const row = (val: number, filed: string, accn: string, start = '2025-01-01') => ({ start, end: '2025-12-31', val, filed, form: '10-K', accn })
+  const raw = (cx: Record<string, unknown>) => ({ cik: 1, entityName: 'T', facts: { 'us-gaap': {
+    Revenues: { units: { USD: [row(1000, '2026-02-01', '0000000001-26-000001')] } },
+    NetCashProvidedByUsedInOperatingActivities: { units: { USD: [row(300, '2026-02-01', '0000000001-26-000001')] } },
+    ...cx,
+  } } })
+  it('reads PaymentsToAcquireProductiveAssets when a filer reports CapEx only there (NVDA)', () => {
+    const s = toSeries(raw({ PaymentsToAcquireProductiveAssets: { units: { USD: [row(40, '2026-02-01', '0000000001-26-000001')] } } }), TODAY)!
+    expect(s.fy[0].capex).toBe(40)
+  })
+  it('PaymentsToAcquirePropertyPlantAndEquipment still wins when both are filed together', () => {
+    const s = toSeries(raw({
+      PaymentsToAcquirePropertyPlantAndEquipment: { units: { USD: [row(30, '2026-02-01', '0000000001-26-000001')] } },
+      PaymentsToAcquireProductiveAssets: { units: { USD: [row(40, '2026-02-01', '0000000001-26-000001')] } },
+    }), TODAY)!
+    expect(s.fy[0].capex).toBe(30)
+  })
+})
