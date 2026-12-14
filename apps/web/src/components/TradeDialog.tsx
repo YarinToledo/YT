@@ -8,6 +8,7 @@ import { money, signedMoney, toLocalInput, tone } from '../lib/format'
 import { tradePnl } from '../lib/calc'
 import { canonicalSetup } from '../lib/strategies'
 import SetupInput from './SetupInput'
+import TradeReviewFields, { type ReviewValue } from './TradeReviewFields'
 
 export type DialogMode = 'open' | 'close' | 'edit'
 
@@ -47,6 +48,11 @@ function Dialog({ trade, mode, onClose }: { trade: Trade; mode: DialogMode; onCl
     setup: trade.setup ? t(trade.setup) : '',
     notes: trade.notes ?? '',
   })
+  // The review is sent only when it changed: before the trade_review migration the columns do not exist, and an
+  // untouched review must not block saving the rest of the trade.
+  const initialReview: ReviewValue = { mistakes: trade.mistakes ?? [], emotions: trade.emotions ?? [], checklist: trade.checklist ?? null }
+  const [review, setReview] = useState<ReviewValue>(initialReview)
+  const reviewChanged = JSON.stringify(review) !== JSON.stringify(initialReview)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // Closing shows only the exit fields. When the error is about a field of the trade itself (entry, stop, target,
@@ -75,6 +81,7 @@ function Dialog({ trade, mode, onClose }: { trade: Trade; mode: DialogMode; onCl
     closed_at: status === 'CLOSED' ? (mode === 'close' && f.closed === now ? new Date().toISOString() : f.closed === toInput(trade.closed_at) ? trade.closed_at : fromInput(f.closed)) : null,
     setup: canonicalSetup(f.setup, t),
     notes: f.notes.trim() || null,
+    ...(reviewChanged ? review : {}),
   }
   const preview = status === 'CLOSED' && next.exit_price ? tradePnl({ ...trade, ...next }) : null
 
@@ -118,6 +125,7 @@ function Dialog({ trade, mode, onClose }: { trade: Trade; mode: DialogMode; onCl
           <div className="field"><label htmlFor="dlg-eod">{t('End-of-day price ($)')}</label><input id="dlg-eod" type="number" inputMode="decimal" step="any" min="0" value={f.eod} onChange={set('eod')} placeholder={t('Optional')} /><div className="hint">{t('If you were stopped out, enter the stop price')}</div></div>
         </>}
         <div className="field"><label htmlFor="dlg-setup">{t('Strategy / setup')}</label><SetupInput id="dlg-setup" value={f.setup} onChange={v => setF({ ...f, setup: v })} placeholder={t('Gap, SCR, breakout…')} /></div>
+        {(mode !== 'edit' || status === 'OPEN' || status === 'CLOSED') && <TradeReviewFields value={review} onChange={setReview} open={mode === 'close'} />}
         <div className="field full"><label htmlFor="dlg-notes">{t('Notes')}</label><textarea id="dlg-notes" value={f.notes} onChange={set('notes')} placeholder={mode === 'close' ? t('What went right or wrong?') : ''} /></div>
         {preview != null && (
           <div className="form-result"><span>{t('Entry {v} × {q}', { v: money(trade.entry_price), q: trade.quantity })}</span><span>{t('Realized P&L')} <b className={tone(preview)}>{signedMoney(preview)}</b></span></div>

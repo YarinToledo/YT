@@ -33,6 +33,11 @@ export interface Trade {
   closed_at: string | null
   setup: string | null
   notes: string | null
+  /** Trade review (migration trade_review): mistake and emotion ids from lib/tradeReview, and the rules checklist.
+   * Optional: absent until the migration is applied. */
+  mistakes?: string[]
+  emotions?: string[]
+  checklist?: { v: number; items: Record<string, boolean> } | null
   created_at: string
 }
 
