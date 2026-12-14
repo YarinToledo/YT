@@ -4,9 +4,11 @@
 //   { mode: 'open' }   after the first 30 minutes of the session → levels from the first 30-minute candle
 //   { mode: 'test' }   a test message, to check the Telegram setup
 // The rules are the app's own scanner code (synced into _shared/scan). Read-only: it sends messages, never orders.
+// Each message sent is copied to app_alerts for JARVIS (_shared/appAlerts.ts; a failed copy never stops the send).
 // Secrets: INGEST_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, optional APP_URL. SUPABASE_* are provided by Supabase.
 import { closeAlert, openAlert, type RawBar, type SymbolBars } from '../_shared/scan/alerts.ts'
 import { sendTelegram } from '../_shared/telegram.ts'
+import { recordAlert, toAppAlert, type AppAlertKind } from '../_shared/appAlerts.ts'
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -45,8 +47,11 @@ const latestDay = async (kind: string, before?: string) =>
 const symbolBars = (rows: Row[]): SymbolBars[] =>
   rows.filter(r => r.symbol && Array.isArray(r.payload?.bars)).map(r => ({ symbol: r.symbol!, bars: r.payload.bars as RawBar[] }))
 
-const send = (text: string) =>
-  sendTelegram(text, { token: Deno.env.get('TELEGRAM_BOT_TOKEN'), chatId: Deno.env.get('TELEGRAM_CHAT_ID') })
+/** Telegram, then the copy for JARVIS (only after a successful send, so a retried send is not stored twice). */
+async function send(text: string, kind: AppAlertKind, url: string | null = null) {
+  await sendTelegram(text, { token: Deno.env.get('TELEGRAM_BOT_TOKEN'), chatId: Deno.env.get('TELEGRAM_CHAT_ID') })
+  await recordAlert(toAppAlert(kind, text, url), { url: Deno.env.get('SUPABASE_URL'), serviceKey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') })
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405)
@@ -58,7 +63,7 @@ Deno.serve(async (req: Request) => {
 
   try {
     if (mode === 'test') {
-      await send('✅ <b>TOLEDO TRADING TEAM</b>: חיבור הטלגרם עובד. התראות הסורק יגיעו לכאן.')
+      await send('✅ <b>TOLEDO TRADING TEAM</b>: חיבור הטלגרם עובד. התראות הסורק יגיעו לכאן.', 'test')
       return json({ ok: true, sent: true })
     }
     if (mode === 'close') {
@@ -67,7 +72,7 @@ Deno.serve(async (req: Request) => {
       const rows = symbolBars(await dbAll(`select=symbol,trading_day,payload&kind=eq.daily_scan&trading_day=eq.${day}`))
       // Nothing meets every rule: no message (an empty "0 results" text every evening was noise).
       const text = closeAlert(day, rows, appUrl)
-      if (text) await send(text)
+      if (text) await send(text, 'scan_close', appUrl)
       return json({ ok: true, sent: !!text, day, symbols: rows.length })
     }
     if (mode === 'open') {
@@ -78,7 +83,7 @@ Deno.serve(async (req: Request) => {
       const rows = symbolBars(await dbAll(`select=symbol,trading_day,payload&kind=eq.daily_scan&trading_day=eq.${scanDay}`))
       const opening = new Map(symbolBars(await dbAll(`select=symbol,trading_day,payload&kind=eq.opening_bars&trading_day=eq.${openDay}`)).map(r => [r.symbol, r.bars]))
       const text = openAlert(scanDay, rows, opening, openDay, appUrl)
-      if (text) await send(text)
+      if (text) await send(text, 'scan_open', appUrl)
       return json({ ok: true, sent: !!text, scanDay, openDay })
     }
     return json({ error: "mode must be 'close', 'open' or 'test'" }, 400)
