@@ -249,8 +249,14 @@ export function toSeries(raw: unknown, today: string): Series | null {
     const prev = fyPeriods[fyPeriods.length - 1]
     if (!prev || (a.end < prev.start && near(a.end, ms(prev.start) - DAY))) fyPeriods.push(a)
   }
-  // Diluted weighted-average shares of each fiscal year (not part of Vals: a share count does not add across periods).
-  const fy = fyPeriods.map(p => ({ ...valsAt(p).vals, start: p.start, end: p.end, sharesDil: pick.sharesDil.get(keyOf(p))?.val ?? null }))
+  // Diluted weighted-average shares of each fiscal year (not part of Vals: a share count does not add across periods),
+  // and the equity instant nearest the year end within ±10 days (damodaran-additions-spec §א v4: ROE on FY0's basis).
+  const equityInstants = [...pick.equity.values()].filter(p => !p.start)
+  const equityAt = (end: string): Num => {
+    const p = equityInstants.filter(x => near(x.end, ms(end))).sort((a, b) => Math.abs(ms(a.end) - ms(end)) - Math.abs(ms(b.end) - ms(end)))[0]
+    return p?.val ?? null
+  }
+  const fy = fyPeriods.map(p => ({ ...valsAt(p).vals, start: p.start, end: p.end, sharesDil: pick.sharesDil.get(keyOf(p))?.val ?? null, equity: equityAt(p.end) }))
   if (!fy.length) flags.add('no_fy')
 
   const quarterly = periods.filter(p => p.months < 12)
