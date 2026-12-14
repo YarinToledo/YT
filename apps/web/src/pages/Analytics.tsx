@@ -4,6 +4,7 @@ import EquityChart from '../components/EquityChart'
 import ExpectancyCard from '../components/ExpectancyCard'
 import MonthlySummary from '../components/MonthlySummary'
 import TargetSweepCard from '../components/TargetSweepCard'
+import { PnlCalendar, TimeReports } from '../components/TimeReports'
 import { useT } from '../lib/i18n'
 import { missingExitTrades, realizedTrades, tradeStats, tradingTrades, type TradeStats } from '../lib/calc'
 import MissingExitNote from '../components/MissingExitNote'
@@ -76,6 +77,7 @@ export default function Analytics() {
         ))}
       </section>
       <EquityChart days={90} />
+      <PnlCalendar />
       <MonthlySummary />
       <TargetSweepCard />
       <ExpectancyCard />
@@ -83,6 +85,7 @@ export default function Analytics() {
         <Breakdown title={t('By symbol')} col={t('Symbol')} groups={groupBy(trades, x => x.symbol)} />
         <Breakdown title={t('By setup')} col={t('Setup')} groups={groupBy(trades, x => x.setup ?? 'Untagged')} />
       </section>
+      <TimeReports />
       <Breakdown title={t('By direction')} col={t('Direction')} groups={groupBy(trades, x => x.direction)} />
     </div>
   )

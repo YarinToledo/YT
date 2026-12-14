@@ -1,0 +1,26 @@
+/** Hebrew for the time reports and the daily P&L calendar (components/TimeReports.tsx). */
+export const TIMESTATS_HE: Record<string, string> = {
+  'By entry hour (New York)': 'לפי שעת כניסה (ניו יורק)',
+  'Hour (NY)': 'שעה (ניו יורק)',
+  'By weekday': 'לפי יום בשבוע',
+  'Day': 'יום',
+  'No closed trades with an entry time yet.': 'עדיין אין עסקאות סגורות עם שעת כניסה.',
+  '1 closed trade has no entry time and is not counted here.': 'עסקה סגורה אחת בלי שעת כניסה, ולכן היא לא נספרת כאן.',
+  '{n} closed trades have no entry time and are not counted here.': '{n} עסקאות סגורות בלי שעת כניסה, ולכן הן לא נספרות כאן.',
+  'Daily P&L calendar': 'לוח שנה של רווח והפסד יומי',
+  'Realized P&L of trading trades by the New York day they closed. Long-term holdings are not included.':
+    'רווח והפסד ממומש של עסקאות המסחר, לפי היום בניו יורק שבו נסגרו. החזקות לטווח ארוך לא נכללות.',
+  'Previous month': 'החודש הקודם',
+  'Next month': 'החודש הבא',
+  '1 trade': 'עסקה אחת',
+  '{n} trades': '{n} עסקאות',
+  '1 green day': 'יום ירוק אחד',
+  '1 red day': 'יום אדום אחד',
+  '1 trade closed on a weekend: it is in the month total but not in the grid. Check its exit time.': 'עסקה אחת נסגרה בסוף שבוע: היא נספרת בסיכום החודש אבל לא מופיעה בלוח. כדאי לבדוק את שעת היציאה שלה.',
+  '{n} trades closed on a weekend: they are in the month total but not in the grid. Check their exit times.': '{n} עסקאות נסגרו בסוף שבוע: הן נספרות בסיכום החודש אבל לא מופיעות בלוח. כדאי לבדוק את שעות היציאה שלהן.',
+  '{n} green days': '{n} ימים ירוקים',
+  '{n} red days': '{n} ימים אדומים',
+  '{n} trades · {w} wins · {l} losses': '{n} עסקאות · {w} רווחים · {l} הפסדים',
+  '1 closed trade has no exit time and is not shown.': 'עסקה סגורה אחת בלי שעת יציאה, ולכן היא לא מוצגת.',
+  '{n} closed trades have no exit time and are not shown.': '{n} עסקאות סגורות בלי שעת יציאה, ולכן הן לא מוצגות.',
+}

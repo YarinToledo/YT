@@ -35,7 +35,7 @@ describe('shell Hebrew coverage', () => {
 
   it.each([
     '../components/Layout.tsx', '../pages/More.tsx', '../pages/Opportunities.tsx', '../components/SystemStatus.tsx',
-    '../components/PortfolioSummary.tsx', '../pages/Settings.tsx', '../components/EntryGuide.tsx',
+    '../components/PortfolioSummary.tsx', '../pages/Settings.tsx', '../components/EntryGuide.tsx', '../components/TimeReports.tsx',
   ])('every literal key in %s has Hebrew', rel => {
     const found = keys(rel)
     expect(found.length).toBeGreaterThan(0)

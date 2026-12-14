@@ -1415,3 +1415,29 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
 .explain[open]>summary{color:var(--text)}
 .explain-body{display:grid;gap:6px;padding:2px 0 6px}
 .explain-body>p,.explain-body>ul{margin:0}
+
+/* Daily P&L calendar (Analytics): Monday–Friday grid, New York day of exit. */
+.pnl-cal-nav{display:flex;align-items:center;gap:8px}
+.pnl-cal-nav .btn{min-width:40px;min-height:40px;padding:0 10px}
+.pnl-cal-nav select{min-height:40px}
+.pnl-cal-summary{display:flex;flex-wrap:wrap;gap:8px 18px;margin:16px 0 12px;color:var(--muted);font-size:14px}
+.pnl-cal-summary b{font-variant-numeric:tabular-nums}
+.pnl-cal{display:grid;gap:6px}
+.pnl-cal-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.pnl-cal-head div{color:var(--muted);font-size:12px;text-align:center}
+.pnl-cal-cell{min-height:72px;border:1px solid var(--line);border-radius:10px;padding:6px 8px;display:flex;flex-direction:column;gap:2px;background:var(--panel);min-width:0}
+.pnl-cal-cell.out{border-color:transparent;background:transparent}
+.pnl-cal-cell.none{opacity:.55}
+.pnl-cal-cell.up{background:#55c69a14;border-color:#55c69a55}
+.pnl-cal-cell.down{background:#e2767614;border-color:#e2767655}
+.pnl-cal-date{font-size:12px;color:var(--muted)}
+.pnl-cal-cell b{font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pnl-cal-cell small{font-size:11px;color:var(--muted)}
+@media(max-width:600px){
+  .pnl-cal-card .card-head{flex-wrap:wrap;gap:10px}
+  .pnl-cal,.pnl-cal-row{gap:3px}
+  .pnl-cal-cell{min-height:56px;padding:4px;border-radius:7px}
+  .pnl-cal-cell b{font-size:11px}
+  .pnl-cal-cell small{display:none}
+}
+.pnl-cal-nav select{background:#0b1219;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:0 10px}
