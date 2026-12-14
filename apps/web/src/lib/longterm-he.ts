@@ -211,7 +211,7 @@ export const LONGTERM_HE: Record<string, string> = {
   'Exposure = {p} of the portfolio base ({base})': 'חשיפה = {p} מבסיס התיק ({base})',
   'Premium paid = {q} of the base': 'פרמיה ששולמה = {q} מהבסיס',
   'Delta × 100 × contracts × stock price. A call moves like this many shares, so its real exposure is larger than the premium paid (Damodaran). Information only.': 'דלתא × 100 × חוזים × מחיר המניה. האופציה זזה כמו מספר המניות הזה, ולכן החשיפה האמיתית שלה גדולה מהפרמיה ששולמה (Damodaran). מידע בלבד.',
-  'Sensitivity to r (±{n} point)': 'רגישות ל־r (‏±{n} נק׳)',
+  'Sensitivity to r (±{n} point) at exit P/E {pe}': 'רגישות ל־r (‏±{n} נק׳) ב־P/E יציאה {pe}',
   'r (WACC)': 'r (עלות ההון, WACC)',
   'The exit P/E is held. When rates rise the exit P/E usually falls too, so the real effect is larger (Damodaran). Information only: the calculator uses the r above.': 'ה־P/E של היציאה נשאר קבוע. כשהריבית עולה, בדרך כלל גם ה־P/E של היציאה יורד, ולכן ההשפעה בפועל גדולה יותר (Damodaran). מידע בלבד: המחשבון משתמש ב־r שלמעלה.',
   'The filings are in {cur}. If the g entered is EPS growth in the local currency, a WACC in dollars needs g in dollars:': 'הדוחות ב־{cur}. אם ה־g שהוזן הוא צמיחת EPS במטבע המקומי, ה־WACC בדולרים צריך להשתמש ב־g בדולרים:',

@@ -129,10 +129,10 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
         {price != null && price > 0 && (
           <div className="table-scroll">
             <table className="lt-tri lt-sens">
-              <caption>{t('Sensitivity to r (±{n} point)', { n: 1 })}</caption>
+              <caption>{t('Sensitivity to r (±{n} point) at exit P/E {pe}', { n: 1, pe: num2(v.multiple[criteria.value.checkAt], 1) })}</caption>
               <thead><tr><th scope="col">{t('r (WACC)')}</th><th scope="col" className="num">{t('Fair value')}</th><th scope="col" className="num">{t('Margin')}</th></tr></thead>
               <tbody>
-                {waccSensitivity(v, price, min).map(r => (
+                {waccSensitivity(v, price, min, criteria.value.checkAt).map(r => (
                   <tr key={r.waccPct} className={r.base ? 'base' : ''}>
                     <th scope="row" dir="ltr">{num2(r.waccPct, 2)}%</th>
                     <td className="num">{money(r.fair)}</td>
