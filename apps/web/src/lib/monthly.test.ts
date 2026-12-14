@@ -44,3 +44,13 @@ describe('journal excursion (trade-journal lesson)', () => {
     expect(validateTrade({ ...tsla, best_price: 123 })).toBeNull()
   })
 })
+
+describe('monthly summary uses the New York month', () => {
+  it('an after-hours exit on the last day of a month stays in that month', () => {
+    // 30.11 at 23:30 NY is 01.12 04:30 UTC and 06:30 in Israel: the month is November in New York.
+    const late: Trade = { ...tsla, id: 'late', opened_at: '2026-11-30T15:00:00Z', closed_at: '2026-12-01T04:30:00Z' }
+    const dec: Trade = { ...aapl, id: 'dec', opened_at: '2026-12-01T15:00:00Z', closed_at: '2026-12-01T21:00:00Z' }
+    const { months } = monthlySummary([late, dec], 2)
+    expect(months.map(m => [m.key, m.trades])).toEqual([['2026-12', 1], ['2026-11', 1]])
+  })
+})
