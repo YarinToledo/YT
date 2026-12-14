@@ -27,7 +27,7 @@ import {
 } from './jobs.ts'
 import { cik10, conceptUrl, factsUrl, makeFetcher, nportUrl, qqqSubmissionsUrl, SEC_GAP_MS, SEC_TICKERS_URL, SourceError, submissionsUrl, WIKI_URLS, type Got } from './sources.ts'
 import { inList, makeStore, q, StoreError, type Store } from './store.ts'
-import { filingsMessage, MAX_COMPANIES, secLimited, newFilings, parseRecent, seenCutoff, seenRows, SUBMISSIONS_MAX_CHARS, type FoundFiling } from './filings.ts'
+import { filingsMessage, FILINGS_SEC_GAP_MS, MAX_COMPANIES, secLimited, newFilings, parseRecent, seenCutoff, seenRows, SUBMISSIONS_MAX_CHARS, type FoundFiling } from './filings.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -541,7 +541,8 @@ Deno.serve(async (req: Request) => {
   const store = makeStore(url, key)
   const start = nowMs()
   const ua = env('SEC_USER_AGENT')?.trim() || undefined
-  const c: Ctx = { store, get: makeFetcher({ userAgent: ua }), start, today: etDay(start), ua }
+  // filings runs beside facts: its SEC calls are spaced wider (filings.ts FILINGS_SEC_GAP_MS)
+  const c: Ctx = { store, get: makeFetcher({ userAgent: ua, ...(mode === 'filings' ? { secGapMs: FILINGS_SEC_GAP_MS } : {}) }), start, today: etDay(start), ua }
   try {
     return json(await run(c, parsed.req))
   } catch (e) {

@@ -273,6 +273,13 @@ describe('fixed sources (spec §2.5)', () => {
     await g(submissionsUrl(1))
     await g(WIKI_URLS.sp500)
     expect(sleeps).toEqual([SEC_GAP_MS - 40])
+
+    // a wider gap for the filings job
+    const sleeps2: number[] = []
+    const g2 = makeFetcher({ userAgent: 'TradePilot test a@b.c', fetch: f as unknown as typeof fetch, now: () => clock, sleep: async ms => { sleeps2.push(ms); clock += ms }, secGapMs: 300 })
+    await g2(submissionsUrl(1))
+    await g2(submissionsUrl(2))
+    expect(sleeps2).toEqual([300])
     const init = (f.mock.calls[0] as unknown as [string, RequestInit])[1]
     expect(init.redirect).toBe('error')
     expect((init.headers as Record<string, string>)['User-Agent']).toBe('TradePilot test a@b.c')

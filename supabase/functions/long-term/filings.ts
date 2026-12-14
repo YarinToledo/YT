@@ -7,12 +7,15 @@ import { esc } from '../_shared/scan/planAlerts.ts'
 
 /** Forms that are reported (amendments too). */
 export const FORMS: readonly string[] = ['10-K', '10-K/A', '10-Q', '10-Q/A', '8-K', '8-K/A', '20-F', '20-F/A', '6-K', '6-K/A']
-/** Filings older than this many days are never sent: the first run, or a long pause, does not flood the chat. */
 /** SEC answered with a rate limit (429) or a block (403): stop the run's requests, as the facts job does. */
 export const secLimited = (status: number) => status === 429 || status === 403
 
+/** Filings older than this many days are never sent: the first run, or a long pause, does not flood the chat. */
 export const LOOKBACK_DAYS = 3
-/** Holdings checked per run (SEC calls are spaced SEC_GAP_MS apart). */
+/** Spacing of this job's SEC calls: at most ~3.3 a second, so even with a facts run (up to 100 s, SEC_GAP_MS) still
+ * going at :07 or :37 the two stay under SEC's 10 a second. 25 companies take about 7.5 s. */
+export const FILINGS_SEC_GAP_MS = 300
+/** Holdings checked per run (SEC calls are spaced FILINGS_SEC_GAP_MS apart). */
 export const MAX_COMPANIES = 25
 /** A submissions JSON over this many characters is skipped (the Edge CPU limit). */
 export const SUBMISSIONS_MAX_CHARS = 4_000_000
