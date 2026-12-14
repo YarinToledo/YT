@@ -80,9 +80,11 @@ export interface FetcherDeps {
   now?: () => number
   sleep?: (ms: number) => Promise<void>
   timeoutMs?: number
+  /** Spacing of SEC calls; default SEC_GAP_MS. */
+  secGapMs?: number
 }
 
-/** GET one fixed URL: User-Agent from SEC_USER_AGENT, 8 s timeout, redirect 'error', SEC calls SEC_GAP_MS apart.
+/** GET one fixed URL: User-Agent from SEC_USER_AGENT, 8 s timeout, redirect 'error', SEC calls SEC_GAP_MS (or secGapMs) apart.
  * A body over maxChars is reported tooLarge and not kept. Network errors and timeouts throw SourceError. */
 export function makeFetcher(d: FetcherDeps): (url: string, opts?: { maxChars?: number }) => Promise<Got> {
   const doFetch = d.fetch ?? fetch
@@ -93,7 +95,7 @@ export function makeFetcher(d: FetcherDeps): (url: string, opts?: { maxChars?: n
     if (!d.userAgent || d.userAgent.trim().length < 5) throw new SourceError('SEC_USER_AGENT is not set', 'sec_user_agent_missing', 500)
     if (!isFixedUrl(url)) throw new SourceError('URL is not one of the fixed sources', 'bad_url', 500)
     if (isSec(url)) {
-      const wait = lastSec + SEC_GAP_MS - now()
+      const wait = lastSec + (d.secGapMs ?? SEC_GAP_MS) - now()
       if (wait > 0) await sleep(wait)
       lastSec = now()
     }
