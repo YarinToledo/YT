@@ -234,7 +234,7 @@ const HE: Record<string, string> = {
   'Delete': 'מחיקה',
   'Cancel the planned {s} trade?': 'לבטל את העסקה המתוכננת ב-{s}?',
   'Weekly loss limit reached': 'הגעת למגבלת ההפסד השבועית',
-  'Daily loss limit reached': 'הגעת למגבלת ההפסד היומית',
+  'Daily loss limit reached': 'הגעת למגבלת ההפסד היומי',
   'Maximum open positions reached': 'הגעת למספר הפוזיציות הפתוחות המרבי',
   'No short-term capital: the account equity is zero or negative': 'אין הון לטווח קצר: ההון בחשבון אפס או שלילי',
   'No short-term capital: the account equity is zero or negative. Opening new positions is blocked until equity is positive again.': 'אין הון לטווח קצר: ההון בחשבון אפס או שלילי. פתיחת פוזיציות חדשות חסומה עד שההון יחזור להיות חיובי.',
@@ -262,7 +262,7 @@ const HE: Record<string, string> = {
   'Weekly loss · limit {v}%': 'הפסד שבועי · מגבלה {v}%',
   'Avg planned R:R · minimum {v}': 'יחס סיכוי:סיכון ממוצע · מינימום {v}',
   'Weekly loss limit reached. Opening new positions is blocked until the week resets.': 'הגעת למגבלת ההפסד השבועית. פתיחת פוזיציות חדשות חסומה עד תחילת השבוע הבא.',
-  'Daily loss limit reached. Opening new positions is blocked until the day resets.': 'הגעת למגבלת ההפסד היומית. פתיחת פוזיציות חדשות חסומה עד מחר.',
+  'Daily loss limit reached. Opening new positions is blocked until the day resets.': 'הגעת למגבלת ההפסד היומי. פתיחת פוזיציות חדשות חסומה עד מחר.',
   'Risk per trade: {p}% of short-term capital {c} (25% of the account) = {v}. Limits are enforced when you open positions in TOLEDO TRADING TEAM.': 'סיכון לעסקה: {p}% מהון הטווח הקצר {c} (25% מהחשבון) = {v}. המגבלות נאכפות כשפותחים פוזיציות ב-TOLEDO TRADING TEAM.',
 
   // Activity
@@ -436,7 +436,7 @@ const HE: Record<string, string> = {
   'Sizes every position in the planner.': 'קובע את גודל כל פוזיציה במתכנן.',
   'Minimum reward : risk': 'יחס סיכוי:סיכון מינימלי',
   'Planner warns below this.': 'המתכנן מזהיר מתחת לערך הזה.',
-  'Daily loss limit (%)': 'מגבלת הפסד יומית (%)',
+  'Daily loss limit (%)': 'מגבלת הפסד יומי (%)',
   'Blocks opening positions once hit.': 'חוסם פתיחת פוזיציות כשמגיעים אליה.',
   'Weekly loss limit (%)': 'מגבלת הפסד שבועית (%)',
   'Week starts Monday.': 'השבוע מתחיל ביום שני.',
