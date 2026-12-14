@@ -508,7 +508,7 @@ const blankCall = { s: '', spot: '', strike: '', premium: '', expiry: '', contra
 /** The lesson 5 long-dated call: break-even, required move, maximum loss, potential to the future value, stock against
  * call, and every §5.2 check with its citation; the payoff at expiry; and the §5.3 checks for a position already open
  * (typed here: trades carry no option legs). A rule check, not a trade. */
-function LongCallCard({ ctx, px, portfolio, optionsPct }: { ctx: LtCtx; px: Record<string, number | null>; portfolio: number; optionsPct: number }) {
+export function LongCallCard({ ctx, px, portfolio, optionsPct }: { ctx: LtCtx; px: Record<string, number | null>; portfolio: number; optionsPct: number }) {
   const t = useT()
   const [f, setF] = useState(blankCall)
   const [side, setSide] = useState<OptionSide>('long')
@@ -611,7 +611,7 @@ function LongCallCard({ ctx, px, portfolio, optionsPct }: { ctx: LtCtx; px: Reco
           {svc && <div className="lt-tile"><span>{t('Stock / call to the future value')}</span><b dir="ltr">{signedPct(svc.stockToFvPct / 100, 1)} · {signedPct(svc.callToFvPct / 100, 1)}</b></div>}
         </div>
       ) : <p className="hint">{t('Example from the lesson: strike 12.5 + premium 3.5 on a price of 10.88 needs +47%.')}</p>}
-      <DeltaExposure x={{ kind, side, delta: n(f.delta), contracts, spot, portfolio }} />
+      <DeltaExposure x={{ kind, side, delta: n(f.delta), contracts, spot, portfolio }} premium={side === 'long' ? prem : null} />
       {K != null && prem != null && <PayoffChart kind={kind} side={side} strike={K} premium={prem} contracts={contracts} spot={spot} fv={fv} />}
       {fv != null && <p className="hint">{t('The future value is not discounted for the option, while the second way discounts it for the stock; both are shown as in the lesson (assumption).')}</p>}
 
