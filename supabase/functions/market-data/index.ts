@@ -12,6 +12,7 @@ import { COMPANY_RESEARCH_SYSTEM, COMPANY_RESEARCH_TOOL, safeSourceUrl, verifyCo
 import {
   LT_AI_DAILY_MAX, LT_INPUTS_SYSTEM, LT_INPUTS_TOOL, ltInputsPrompt, parseLtInputsRequest, reservedCount, usageKeepFrom, usageKey, verifyLtInputs,
 } from './ltinputs.ts'
+import { AI_ROUTE_MAX, aiCapKeepFrom, reserveAiRoute, type AiRoute } from './aicap.ts'
 
 const FMP = 'https://financialmodelingprep.com/stable'
 
@@ -333,6 +334,18 @@ async function reserveLtAiUse(day: string): Promise<{ today: number; max: number
   return { today: next, max: LT_AI_DAILY_MAX }
 }
 
+/** The daily cap of a Claude route (qa M-1): null to go on, else the 429 / 502 answer. Old counters are pruned. */
+async function gateAi(route: AiRoute): Promise<Response | null> {
+  const day = new Date().toISOString().slice(0, 10)
+  let usage: { today: number; max: number } | null
+  try {
+    usage = await reserveAiRoute(route, day, { url: Deno.env.get('SUPABASE_URL') ?? '', serviceKey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '' })
+  } catch { return json({ error: 'Usage counter unavailable' }, 502) }
+  if (!usage) return json({ error: 'Daily AI limit reached', key: 'ai_daily_max', route, usage: { today: AI_ROUTE_MAX[route], max: AI_ROUTE_MAX[route] } }, 429)
+  await ltRef(`?key=like.md_ai_usage%3A*&as_of=lt.${aiCapKeepFrom(day)}`, { method: 'DELETE' }).catch(() => {})
+  return null
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405)
@@ -347,6 +360,8 @@ Deno.serve(async (req: Request) => {
     if (!/^[A-Z0-9.\-]{1,12}$/.test(symbol)) return json({ error: 'Invalid symbol' }, 400)
     const context = JSON.stringify(body.research.context ?? {})
     if (context.length > 30000) return json({ error: 'Context too large' }, 400)
+    const capped = await gateAi('research')
+    if (capped) return capped
     try {
       const r = await callClaude(COMPANY_RESEARCH_SYSTEM, COMPANY_RESEARCH_TOOL,
         `Company: ${symbol}. Optional identity hint: ${companyHint || 'not provided'}. Today: ${new Date().toISOString().slice(0, 10)}.\nPartial company context:\n${context}`)
@@ -387,6 +402,8 @@ Deno.serve(async (req: Request) => {
   if (body?.ai) {
     const sym = String(body.ai.symbol ?? '').trim().toUpperCase()
     if (!/^[A-Z0-9.\-]{1,12}$/.test(sym)) return json({ error: 'Invalid symbol' }, 400)
+    const capped = await gateAi('ai')
+    if (capped) return capped
     try {
       return await runAnalyst(sym, body.ai.context)
     } catch (e) {
@@ -401,6 +418,8 @@ Deno.serve(async (req: Request) => {
     const date = String(body.catalyst.date ?? '')
     const move = typeof body.catalyst.movePct === 'number' && Number.isFinite(body.catalyst.movePct) ? body.catalyst.movePct : null
     if (!/^[A-Z0-9.\-]{1,12}$/.test(sym) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: 'Invalid symbol or date' }, 400)
+    const capped = await gateAi('catalyst')
+    if (capped) return capped
     try {
       return await runCatalyst(sym, date, move)
     } catch (e) {
@@ -411,6 +430,8 @@ Deno.serve(async (req: Request) => {
 
   // Ranking mode: { rank: { candidates, trader } } → Claude ranks tonight's scan.
   if (body?.rank) {
+    const capped = await gateAi('rank')
+    if (capped) return capped
     try {
       return await runRanker(body.rank.candidates, body.rank.trader)
     } catch (e) {
