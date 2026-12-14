@@ -5,6 +5,7 @@ import {
   readHoldings, runLive, runPreopen, splitUpserts, tradesOn, upsertBatches, type LiveInput, type PreopenInput, type RunContext, type SignalRow, type StoredAlert,
 } from './run.ts'
 import type { Plan } from '../_shared/scan/planTypes.ts'
+import { LOSS_NOTE_KEY, lossState } from './loss.ts'
 
 const DAY = '2026-12-02'
 const PREV = addSessions(DAY, -1)
@@ -66,6 +67,21 @@ describe('runLive', () => {
     expect(rerun.events).toEqual([])
     // a start at 11:00 (worker late): the same plan, already alerted, raises nothing
     expect(runLive(live({ now: at('11:00'), todayStored: stored(first.upserts), sent: sentOf(DAY, first.events) })).events).toEqual([])
+  })
+
+  it('daily loss limit reached: the unfilled gap order is blocked, with no setup and no 2-trade limit alert', () => {
+    const loss = lossState({ settings: { starting_capital: 4000, daily_loss_limit_pct: 3 }, trades: [{ direction: 'LONG', status: 'CLOSED', entry_price: 100, exit_price: 96, quantity: 10, fees: 0,
+      closed_at: new Date(at('09:35')).toISOString() }], flows: [] }, DAY)
+    expect(loss?.locked).toBe(true)
+    const r = runLive(live({ loss }))
+    const gap = r.upserts.find(u => u.symbol === 'GAPUP')!.payload.plans.find(p => p.strategy === 'gap')!
+    expect(gap.status).toBe('blocked')
+    expect(gap.notes.map(n => n.key)).toContain(LOSS_NOTE_KEY)
+    expect(r.events).toEqual([])
+    expect(r.loss).toBe(loss)
+    expect(r.reply.lossUsed).toBeGreaterThanOrEqual(1)
+    // a state for another day is ignored
+    expect(runLive(live({ loss: { ...loss!, day: PREV } })).events.map(e => e.event)).toEqual(['setup'])
   })
 
   it('reply has the watch hints the worker reads ({s, every, score}), SPY every 10 minutes', () => {
