@@ -149,3 +149,18 @@ describe('TODAYPLAN_HE', () => {
     }
   })
 })
+
+describe('notes written by the day-plan function', () => {
+  // Keys from supabase/functions/day-plan (LOSS_NOTE_KEY, NO_CAPITAL_NOTE_KEY, earnings NOTE_KEY): the server writes the
+  // English key and the page translates it, so each needs Hebrew with the same placeholders.
+  it.each([
+    'Daily loss limit reached: {loss} of {limit} lost today',
+    'No trading capital: equity is zero or negative',
+    'Earnings report on {date}: the hold may include it',
+  ])('%s has Hebrew with the same placeholders', key => {
+    const he = TODAYPLAN_HE[key]
+    expect(he).toBeTruthy()
+    const vars = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort()
+    expect(vars(he)).toEqual(vars(key))
+  })
+})
