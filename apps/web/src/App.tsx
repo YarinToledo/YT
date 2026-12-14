@@ -25,6 +25,7 @@ const Opportunities = lazy(() => import('./pages/Opportunities'))
 const More = lazy(() => import('./pages/More'))
 const TodayPlan = lazy(() => import('./pages/TodayPlan'))
 const LongTerm = lazy(() => import('./pages/LongTerm'))
+const Alerts = lazy(() => import('./pages/Alerts'))
 
 function Lazy({ children }: { children: ReactNode }) {
   const t = useT()
@@ -53,6 +54,7 @@ function Shell({ email }: { email: string | null }) {
           <Route path="long-term" element={<Lazy><LongTerm /></Lazy>} />
           <Route path="risk" element={<Lazy><Risk /></Lazy>} />
           <Route path="analytics" element={<Lazy><Analytics /></Lazy>} />
+          <Route path="alerts" element={<Lazy><Alerts /></Lazy>} />
           <Route path="settings" element={<Lazy><Settings email={email} /></Lazy>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

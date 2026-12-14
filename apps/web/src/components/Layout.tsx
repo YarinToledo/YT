@@ -28,6 +28,7 @@ const PAGES = [
   { path: '/risk', title: 'Risk Management', ico: 'risk' },
   { path: '/analytics', title: 'Analytics', ico: 'analytics' },
   { path: '/settings', title: 'Settings', ico: 'settings' },
+  { path: '/alerts', title: 'Alerts sent', ico: 'plan' },
 ] as const
 
 /** My portfolio shows its own load card and stale-data note. Settings, Risk and Today's plan replace the whole page with the
