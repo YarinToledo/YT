@@ -21,7 +21,7 @@ export const FILES = [
   'etfs.ts', 'leveraged.ts',
   // Long-term planner rules (lt spec §3) and the long-term function's data logic and digest (§3.2–3.7, §3.14)
   'shareClass.ts', 'ltTypes.ts', 'ltCriteria.ts', 'ltOptions.ts', 'ltValue.ts', 'ltRules.ts', 'ltDigest.ts',
-  'ltFacts.ts', 'ltMetrics.ts', 'ltLifeCycle.ts', 'ltIndustry.ts', 'ltWiki.ts', 'ltNport.ts',
+  'ltFacts.ts', 'ltMetrics.ts', 'ltLifeCycle.ts', 'ltIndustry.ts', 'ltSustainable.ts', 'ltWiki.ts', 'ltNport.ts',
 ]
 export const CALENDAR_OUT = join(here, '../../../worker/ibkr/nyse_calendar.json')
 /** Text of worker/ibkr/nyse_calendar.json for marketClock's NYSE_CALENDAR. */

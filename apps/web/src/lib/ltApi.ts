@@ -20,6 +20,7 @@ import type { LtCriteria } from './ltCriteria'
 import { courseValue, valueOpts, type ValueOutcome } from './ltValue'
 import { toLifeCycle } from './ltLifeCycle'
 import { toIndustry } from './ltIndustry'
+import { toSustain } from './ltSustainable'
 import { orderRows, screenOne, sectorStats, valueCtx, type LtRulesCtx, type SectorStats } from './ltRules'
 import type { Trade } from './types'
 import { calendarKnown, prevSessionDay, sessionsBetween } from './marketClock'
@@ -100,6 +101,9 @@ export function toMetrics(r: Record<string, unknown>): LtMetrics | null {
   const ind = toIndustry(m.ind)
   if (ind) out.ind = ind
   else delete out.ind
+  const gs = toSustain(m.gs)
+  if (gs) out.gs = gs
+  else delete out.gs
   return out
 }
 
