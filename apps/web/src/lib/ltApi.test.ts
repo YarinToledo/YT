@@ -422,7 +422,7 @@ describe('long-term page preferences', () => {
   it('passes usePref a fallback that stays the same object, not a new object, array or call on every render', () => {
     // usePref returns the fallback as is when nothing is stored; a fresh {} reset the ETF return draft on every render.
     const root = new URL('../', import.meta.url)
-    const files = [...readdirSync(new URL('components/longterm/', root)).map(f => `components/longterm/${f}`), 'pages/LongTerm.tsx']
+    const files = [...readdirSync(new URL('components/longterm/', root), { withFileTypes: true }).filter(d => d.isFile()).map(d => `components/longterm/${d.name}`), 'pages/LongTerm.tsx']
     let n = 0
     for (const f of files) {
       for (const m of readFileSync(new URL(f, root), 'utf8').matchAll(/\busePref\b[^(]*\(\s*'[^']*',\s*([^,]+),/g)) {
@@ -439,7 +439,7 @@ describe('Hebrew (LONGTERM_HE)', () => {
   const read = (p: string) => readFileSync(new URL(p, root), 'utf8')
   const unq = (s: string) => s.replace(/\\'/g, "'")
   const keys = new Set<string>()
-  const files = [...readdirSync(new URL('components/longterm/', root)).map(f => `components/longterm/${f}`), 'pages/LongTerm.tsx']
+  const files = [...readdirSync(new URL('components/longterm/', root), { withFileTypes: true }).filter(d => d.isFile()).map(d => `components/longterm/${d.name}`), 'pages/LongTerm.tsx']
   for (const f of files) {
     const src = read(f)
     for (const m of src.matchAll(/\bt\(\s*'((?:[^'\\]|\\.)*)'/g)) keys.add(unq(m[1]))
