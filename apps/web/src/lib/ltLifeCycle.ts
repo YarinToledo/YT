@@ -76,7 +76,7 @@ export function stageOf(v: { fin: boolean; revM: Num; om: Num; gUse: Num; omTren
   if (!ok(v.revM) || !ok(v.om) || !ok(v.gUse)) return { stage: 'unknown', why: 'missing_data' }
   const { revM, om, gUse, omTrend, g1, omLast, profPrior = 0, nPrior = 0 } = v
   // v2.1: a loss counts as decline only after mostly profitable years: profPrior ≥ ceil(nPrior / 2) of the fiscal years
-  // before FY0 with a margin had one ≥ 0 (and the oldest kept one too, omLast).
+  // FY−1 … FY−last (v2.3) with a margin had one ≥ 0, and the one at `last` too (omLast).
   const lossAfterProfits = om < 0 && ok(omLast) && omLast >= 0 && nPrior > 0 && profPrior >= Math.ceil(nPrior / 2)
   if (revM < LC_STARTUP_REV && om < LC_STARTUP_OM) return { stage: 'start-up', why: null }
   if (om < 0 && gUse >= LC_YOUNG_G && (om < LC_SCALING_OM || !ok(omTrend) || omTrend <= LC_OM_UP)) return { stage: 'young growth', why: null }
@@ -136,8 +136,9 @@ export function lifeCycle(i: LifeCycleInput): LtLifeCycle {
   const roic = ok(t?.op) && ok(invested) && invested > 0 ? (t!.op * (1 - LC_TAX)) / invested : null
   const fcfNi = ok(i.fcf) && ok(i.ni) && i.ni > 0 ? i.fcf / i.ni : null
 
-  // v2.1: fiscal years before FY0 with an operating margin, and how many of them were profitable (all kept years).
-  const prior = fy.slice(1).map(y => divPos(y.op, y.rev)).filter(ok)
+  // v2.1: fiscal years before FY0 with an operating margin, and how many of them were profitable.
+  // v2.3: counted over the same window as `last` (FY−1 … FY−last), so every decline condition reads one window.
+  const prior = last === null ? [] : fy.slice(1, last + 1).map(y => divPos(y.op, y.rev)).filter(ok)
   const nPrior = prior.length, profPrior = prior.filter(m => m >= 0).length
   const v = { fin: i.fin, revM, om, gUse, omTrend, g1, omLast, profPrior, nPrior }
   const { stage, why } = stageOf(v)

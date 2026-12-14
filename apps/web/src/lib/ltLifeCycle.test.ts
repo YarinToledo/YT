@@ -45,6 +45,14 @@ describe('v2.2: `last` follows the growth window (decline and VT5)', () => {
   it('(c) [−10, −4, −3, +3, −2, −1]: FY−5 negative → unknown (FY−3 alone would not decide it)', () => {
     expect(at([-10, -4, -3, 3, -2, -1]).stage).toBe('unknown')
   })
+  it('v2.3: profPrior / nPrior count only FY−1 … FY−last (6 years, FY−5 revenue 0 → 3-year basis)', () => {
+    // margins FY0…FY−4 = −10, −4, −3, +2, +5; FY−5 revenue 0, so g5 is null and last = FY−3: 1 of 3 profitable
+    const s = series([...[-10, -4, -3, 2, 5].map(m => [1000, 10 * m] as [number, number]), [0, 0]])
+    const lc = lifeCycle(input(s, { revY: 0 }))
+    expect(lc.gBasis).toBe('3y')
+    expect(lc.stage).toBe('unknown')     // counting FY−4 too (2 of 4) would give decline
+    expect(lc.why).toBe('loss_no_growth')
+  })
   it('the case that changes from v2.1: [−10, +1, +2, +3, −1, −2] was decline on FY−3, now unknown on FY−5', () => {
     expect(at([-10, 1, 2, 3, -1, -2]).stage).toBe('unknown')
   })
