@@ -1,7 +1,7 @@
 // Supabase Edge Function: long-term (lt spec §1, §2.4). Collects the long-term planner's market data from fixed URLs
 // (sources.ts) and runs the weekly digest. Modes, callers and responses are in spec §2.4:
 //   universe (cron Sun, user) · facts (cron */2) · build (user) · refresh (user) · price_plan, prices (IBKR worker)
-//   digest (cron Sat) · setup_check (user)
+//   digest (cron Sat) · setup_check (user) · filings (cron, new SEC filings of the long-term holdings; filings.ts)
 // Auth: x-cron-secret = LT_CRON_SECRET, x-ingest-secret = INGEST_SECRET (both ≥ 24 chars, constant-time compare), or a
 // signed-in user's JWT. Every mode writes its lt_jobs row; errors are {error, key?} and never carry a secret.
 // I/O only: the logic is in jobs.ts and the app's synced modules (_shared/scan). Outbound calls: PostgREST with the
@@ -27,6 +27,7 @@ import {
 } from './jobs.ts'
 import { cik10, conceptUrl, factsUrl, makeFetcher, nportUrl, qqqSubmissionsUrl, SEC_GAP_MS, SEC_TICKERS_URL, SourceError, submissionsUrl, WIKI_URLS, type Got } from './sources.ts'
 import { inList, makeStore, q, StoreError, type Store } from './store.ts'
+import { filingsMessage, MAX_COMPANIES, newFilings, parseRecent, seenCutoff, seenRows, SUBMISSIONS_MAX_CHARS, type FoundFiling } from './filings.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -431,6 +432,52 @@ async function runDigest(c: Ctx, dryRun: boolean) {
   return { ok: true, sent: !dryRun, chars: run.text.length, ...(dryRun ? { text: run.text } : {}) }
 }
 
+// ------------------------------------------------------------------------------------------------ filings (SEC)
+
+/** New 10-K / 10-Q / 8-K / 20-F / 6-K filings of the owner's long-term holdings (filings.ts). Each accession is sent
+ * once: lt_filings_seen is written before the send and the new rows are removed again when the send fails. A company
+ * whose submissions cannot be read is skipped this run (retried next run). */
+async function runFilings(c: Ctx, dryRun: boolean) {
+  const o = await owner(c.store)
+  if (!o) throw new HttpError(500, 'Set LT_OWNER_USER_ID: more than one account (or none) exists', 'owner_ambiguous')
+  const held = (await heldOf(c.store, o.userId)).map(h => h.s).sort().slice(0, MAX_COMPANIES)
+  const companies = held.length
+    ? await c.store.select<{ symbol: string; cik: string | null }>(`lt_companies?select=symbol,cik&symbol=in.${inList(held)}`)
+    : []
+  const found: FoundFiling[] = []
+  let failed = 0
+  for (const co of companies) {
+    const cik = cik10(co.cik)
+    if (!cik || nowMs() - c.start > WALL_BUDGET_MS / 2) continue
+    try {
+      const got = await c.get(submissionsUrl(cik), { maxChars: SUBMISSIONS_MAX_CHARS })
+      if (got.status !== 200 || !got.text) { failed++; continue }
+      const all = parseRecent(JSON.parse(got.text))
+      const seen = new Set((await c.store.select<{ accession: string }>(`lt_filings_seen?select=accession&cik=eq.${cik}&limit=1000`)).map(r => r.accession))
+      found.push(...newFilings(all, seen, c.today).map(f => ({ ...f, symbol: co.symbol, cik })))
+    } catch {
+      failed++
+    }
+  }
+  let sent = 0
+  if (!dryRun && found.length) {
+    const fresh = new Set((await c.store.insertNew<{ accession: string }>('lt_filings_seen', seenRows(found), 'accession')).map(r => r.accession))
+    const toSend = found.filter(f => fresh.has(f.accession))
+    for (const text of filingsMessage(toSend)) {
+      try {
+        await sendTelegram(text, { token: env('TELEGRAM_BOT_TOKEN'), chatId: env('TELEGRAM_CHAT_ID') }, { deadline: c.start + WALL_BUDGET_MS })
+        sent++
+      } catch (e) {
+        if (fresh.size) await c.store.del(`lt_filings_seen?accession=in.${inList([...fresh])}`).catch(() => undefined)
+        throw new HttpError(502, (e as Error).message, 'telegram')
+      }
+    }
+    await c.store.del(`lt_filings_seen?filed=lt.${seenCutoff(c.today)}`).catch(() => undefined)
+  }
+  await writeJob(c.store, 'filings', failed === 0, { held: held.length, checked: companies.length, found: found.length, sent, failed })
+  return { ok: true, held: held.length, checked: companies.length, found: found.length, sent, failed, ...(dryRun ? { filings: found } : {}) }
+}
+
 // ------------------------------------------------------------------------------------------------ setup check
 
 async function runSetupCheck(c: Ctx) {
@@ -462,6 +509,7 @@ async function run(c: Ctx, req: LtRequest): Promise<unknown> {
     case 'prices': return await runPrices(c, req.rows)
     case 'digest': return await runDigest(c, req.dryRun)
     case 'setup_check': return await runSetupCheck(c)
+    case 'filings': return await runFilings(c, req.dryRun)
   }
 }
 
