@@ -273,7 +273,7 @@ function StockView({ ctx, s, screen }: { ctx: LtCtx; s: string; screen: LtScreen
         <p className="card hint">{t('{s} is not in the collected data yet, so the rule screen has not checked it. “Collect its data” adds it to the next build.', { s })}</p>
       )}
 
-      <ValueCard outcome={outcome} criteria={ctx.criteria} price={px} epsNote={epsNote} inputs={inputs} eps={eps.eps} asOf={ctx.today} rules={row?.rules ?? null} lc={m?.lc} currency={m ?? null} />
+      <ValueCard outcome={outcome} criteria={ctx.criteria} price={px} epsNote={epsNote} inputs={inputs} eps={eps.eps} asOf={ctx.today} rules={row?.rules ?? null} lc={m?.lc} currency={m ?? null} sustain={m?.gs ? { gs: m.gs, fyYear: null } : null} />
       <InputsForm symbol={s} company={m?.name ?? f?.name ?? null} demo={ctx.demo} saved={saved} today={ctx.today} gaapNote={epsNote ?? t('No GAAP EPS loaded yet: the calculator uses the adjusted EPS you type.')} fallbackWaccPct={ctx.criteria.value.fallbackWaccPct} onDraft={setDraft} onSaved={ctx.reload} />
 
       <article className="card">
