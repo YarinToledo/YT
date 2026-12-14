@@ -1,5 +1,6 @@
 import { pct } from '../../lib/format'
 import { useT } from '../../lib/i18n'
+import Term from '../Term'
 import { gAboveSustainable, gSustBound } from '../../lib/ltSustainable'
 import { sustainNotes } from '../../lib/ltSustainView'
 import type { LtSustain } from '../../lib/ltTypes'
@@ -16,7 +17,7 @@ export default function SustainNote({ gs, g, fyYear }: { gs: LtSustain | null | 
   return (
     <div className="lt-sust">
       <p>
-        <span className="subtle">{t('Growth the company can fund')}:</span>{' '}
+        <span className="subtle">{t('Growth the company can fund')} (<Term id="roe">ROE</Term>):</span>{' '}
         {gs.gSust != null && gs.payout != null && gs.roe != null && <b dir="ltr">{`${p1(gs.gSust)} = (1 − ${p1(gs.payout)}) × ${p1(gs.roe)}`}</b>}
         {bound?.kind === 'max' && <b>{t('at most {r} (upper bound: ROE)', { r: p1(bound.v) })}</b>}
       </p>

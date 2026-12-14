@@ -7,6 +7,7 @@ import { ValidityNote } from './LifeCycle'
 import SustainNote from './SustainNote'
 import WarnList from '../WarnList'
 import { severityOf } from '../../lib/warnSeverity'
+import Term from '../Term'
 import { money, num2, signedPct } from '../../lib/format'
 import { CRITERIA_SOURCES_V2, type LtCriteria } from '../../lib/ltCriteria'
 import { firstYear, freshSectorMed } from '../../lib/ltRules'
@@ -118,18 +119,18 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
         {curNote}
         {sustNote}
         <div className="lt-tiles">
-          <div className="lt-tile"><span>{t('Fair value (middle)')}</span><b dir="ltr">{money(v.fair.mid)}</b></div>
-          <div className="lt-tile"><span>{t('Margin over the price')}</span><b dir="ltr" className={v.pass ? 'positive' : 'warn'}>{pc(v.marginPct.mid)}</b></div>
-          <div className="lt-tile"><span>{t('Implied %/year')}</span><b dir="ltr">{pc(v.annualPct.mid)}</b></div>
+          <div className="lt-tile"><span><Term id="fair_value">{t('Fair value (middle)')}</Term></span><b dir="ltr">{money(v.fair.mid)}</b></div>
+          <div className="lt-tile"><span><Term id="margin">{t('Margin over the price')}</Term></span><b dir="ltr" className={v.pass ? 'positive' : 'warn'}>{pc(v.marginPct.mid)}</b></div>
+          <div className="lt-tile"><span><Term id="implied_return">{t('Implied %/year')}</Term></span><b dir="ltr">{pc(v.annualPct.mid)}</b></div>
           <div className="lt-tile"><span>{t('Price for a {x}% margin', { x: min })}</span><b dir="ltr">{money(v.priceAtMinMargin ?? null)}</b></div>
         </div>
         <div className="table-scroll">
           <table className="lt-tri">
             <thead><tr><th></th>{cols.map(c => <th key={c} className="num">{colText[c]}</th>)}</tr></thead>
             <tbody>
-              <tr><th scope="row">{t('Exit P/E')}</th>{cols.map(c => <td key={c} className="num" dir="ltr">{num2(v.multiple[c], 1)}</td>)}</tr>
+              <tr><th scope="row"><Term id="exit_pe">{t('Exit P/E')}</Term></th>{cols.map(c => <td key={c} className="num" dir="ltr">{num2(v.multiple[c], 1)}</td>)}</tr>
               <tr><th scope="row">{t('Fair value')}</th>{cols.map(c => <td key={c} className="num">{money(v.fair[c])}</td>)}</tr>
-              <tr><th scope="row">{t('Margin')}</th>{cols.map(c => <td key={c} className="num">{pc(v.marginPct[c])}</td>)}</tr>
+              <tr><th scope="row"><Term id="margin">{t('Margin')}</Term></th>{cols.map(c => <td key={c} className="num">{pc(v.marginPct[c])}</td>)}</tr>
               <tr><th scope="row">{t('Implied %/year')}</th>{cols.map(c => <td key={c} className="num">{pc(v.annualPct[c])}</td>)}</tr>
             </tbody>
           </table>
@@ -138,7 +139,7 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
           <div className="table-scroll">
             <table className="lt-tri lt-sens">
               <caption>{t('Sensitivity to r (±{n} point) at exit P/E {pe}', { n: 1, pe: num2(v.multiple[criteria.value.checkAt], 1) })}</caption>
-              <thead><tr><th scope="col">{t('r (WACC)')}</th><th scope="col" className="num">{t('Fair value')}</th><th scope="col" className="num">{t('Margin')}</th></tr></thead>
+              <thead><tr><th scope="col"><Term id="wacc">{t('r (WACC)')}</Term></th><th scope="col" className="num">{t('Fair value')}</th><th scope="col" className="num">{t('Margin')}</th></tr></thead>
               <tbody>
                 {waccSensitivity(v, price, min, criteria.value.checkAt).map(r => (
                   <tr key={r.waccPct} className={r.base ? 'base' : ''}>
@@ -152,6 +153,7 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
             <p className="hint">{t('The exit P/E is held. When rates rise the exit P/E usually falls too, so the real effect is larger (Damodaran). Information only: the calculator uses the r above.')}</p>
           </div>
         )}
+        <p className="lt-g-line"><Term id="g">{t('Growth (g)')}</Term>: <b dir="ltr">{signedPct(v.g, 2)}</b></p>
         <p className="lt-formula" dir="ltr">
           {num2(v.eps)} × (1 + {num2(v.g * 100, 2)}%)^{v.years} × {num2(v.multiple.mid, 1)} ÷ (1 + {num2(v.wacc * 100, 2)}%)^{v.years} = {money(v.fair.mid)}{price != null ? ` · ${money(price)}` : ''}
         </p>
