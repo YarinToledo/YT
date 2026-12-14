@@ -683,6 +683,26 @@ class BlockedDataTests(unittest.TestCase):
         p = worker.heartbeat_row(worker.usable(FakeIB([])), self.day(), at(DAY, self.now))["payload"]
         self.assertEqual((p["connected"], p["blocked"]), (True, False))
 
+    def test_the_heartbeat_drops_blocked_when_tws_is_down(self):
+        worker.on_ib_error(1, 162, BLOCKED)  # BLOCK stays set: no SPY bars, no new connection
+        p = worker.heartbeat_row(False, self.day(), at(DAY, self.now), tws=False)["payload"]
+        self.assertEqual((p["connected"], p["blocked"]), (False, False))
+        worker.unblock("test")
+
+    def test_the_heartbeat_marks_a_refused_live_session(self):
+        ib = mock.Mock()
+        ib.isConnected.return_value = False
+        ib.connectAsync = mock.AsyncMock()
+        ib.client.getAccounts.return_value = ["U1234567"]
+        with self.assertLogs("worker", "ERROR"):
+            run(worker.ensure_connected(ib, worker.Backoff()))
+        p = worker.heartbeat_row(False, self.day(), at(DAY, self.now), tws=False)["payload"]
+        self.assertEqual((p["connected"], p["blocked"], p["live_account"]), (False, False, True))
+        ib.client.getAccounts.return_value = ["DU1234567"]
+        self.assertTrue(run(worker.ensure_connected(ib, worker.Backoff())))
+        p = worker.heartbeat_row(True, self.day(), at(DAY, self.now))["payload"]
+        self.assertFalse(p["live_account"])
+
     def test_the_opening_bars_are_caught_up_without_the_open_message(self):
         ib, d = FakeIB(m5(DAY, "10:10"), refuse=True), self.day()
         with mock.patch.object(worker, "load_daily_symbols", return_value=["SPY", "AAPL"]):

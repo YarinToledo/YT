@@ -202,6 +202,7 @@ LINK = {"ok": True}  # False after TWS reports it lost its connection to IBKR (1
 # on: IBKR refuses data because the same user is logged in from another address (the paper login shares the live one's
 # data). TWS itself stays connected, so nothing else tells. Cleared by a probe that brings bars, or by a new connection.
 BLOCK: dict = {"on": False, "since": None}
+LIVE = {"why": ""}  # set while the worker refuses the TWS session as not paper (not_paper), cleared on a paper connect
 
 
 def wall_et() -> datetime:
@@ -745,13 +746,16 @@ def on_ib_error(req_id: int, code: int, message: str, contract=None) -> None:
         log.info("TWS connection to IBKR restored (%d)", code)
 
 
-def heartbeat_row(connected: bool, d: Day, now: datetime) -> dict:
+def heartbeat_row(connected: bool, d: Day, now: datetime, tws: bool = True) -> dict:
+    """`tws`: the worker is connected to TWS. `blocked` is reported only then: BLOCK clears on SPY bars or a new
+    connection, so with TWS down it could still be set, and the screen would say "open on another device" instead of
+    "TWS disconnected". `live_account`: the worker refused the TWS session because it is not paper."""
     s, jt = d.session, d.times
     polling_until = None if jt is None else (jt.final_at if CFG.day_plan else jt.hot[1])
     stale = bool(connected and polling_until is not None and now <= polling_until
                  and d.clock.stale(now, s.open_at, s.close_at))
     payload = {
-        "v": 2, "connected": connected, "blocked": bool(BLOCK["on"]), "at": wall_et().isoformat(), "phase": phase_at(now, s),
+        "v": 2, "connected": connected, "blocked": bool(BLOCK["on"] and tws), "live_account": bool(LIVE["why"]), "at": wall_et().isoformat(), "phase": phase_at(now, s),
         "lag_s": d.clock.lag_s, "delayed": is_delayed(d.clock.lag_s),
         "as_of": d.clock.as_of.strftime("%H:%M") if d.clock.as_of else None, "stale": stale,
         # copies: the row is serialized in another thread while jobs keep running
@@ -1701,10 +1705,12 @@ async def ensure_connected(ib: IB, backoff: Backoff | None = None) -> bool:
     refused = not_paper(ib.client.getAccounts())
     if refused:
         ib.disconnect()
+        LIVE["why"] = refused
         if backoff is None or backoff.failed(loop.time(), refused):
             log.error("%s; disconnected. Log TWS in with the paper username (paper account ids start with D).", refused)
         return False
     LINK["ok"] = True
+    LIVE["why"] = ""
     unblock("new connection")
     failures = backoff.succeeded() if backoff is not None else 0
     log.info("connected to IB Gateway at %s:%s%s", IB_HOST, IB_PORT,
@@ -1766,7 +1772,7 @@ async def main() -> None:
     d: Day | None = None
     saved_done: set[str] = set()
     last_beat = datetime.min
-    last_ok: bool | None = None
+    last_state: tuple | None = None
     last_probe = datetime.min
 
     while True:
@@ -1781,10 +1787,12 @@ async def main() -> None:
         connected = await ensure_connected(ib, backoff)
 
         ok = connected and usable(ib)
+        tws = ib.isConnected()
+        state = (ok, bool(BLOCK["on"] and tws), bool(LIVE["why"]))
         # a change is reported at once, so the screen and the Telegram alert do not wait for the next 15 minutes
-        if now - last_beat >= timedelta(minutes=15) or ok != last_ok:
-            await push([heartbeat_row(ok, d, now)])
-            last_beat, last_ok = now, ok
+        if now - last_beat >= timedelta(minutes=15) or state != last_state:
+            await push([heartbeat_row(ok, d, now, tws)])
+            last_beat, last_state = now, state
         note_outage(d, now, ok)
 
         if connected and BLOCK["on"]:
@@ -1808,7 +1816,7 @@ async def main() -> None:
 async def run_job(name: str, ib: IB, d: Day, now: datetime) -> None:
     await JOB_FUNCS[name](ib, d, now)
     if name in ("cycle", "final") or (name == "gap" and "gap" in d.done):  # heartbeat v2 after each cycle (spec §2)
-        await push([heartbeat_row(usable(ib), d, now_et())])
+        await push([heartbeat_row(usable(ib), d, now_et(), ib.isConnected())])
 
 
 async def daily_once() -> None:
