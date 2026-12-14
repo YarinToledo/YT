@@ -209,7 +209,7 @@ export const LONGTERM_HE: Record<string, string> = {
   'With buybacks counted as payout too: {b}': 'כשגם הרכישות החוזרות נספרות כחלוקה: {b}',
   'The g entered ({g}) is above the growth the company can fund from its earnings at a steady ROE ({s}). It can fit if ROE rises or buybacks shrink the share count (Damodaran, V-s8).': 'ה־g שהוזן ({g}) גבוה מהצמיחה שהחברה יכולה לממן מהרווחים בהנחת ROE קבוע ({s}). זה יכול להתאים אם ה־ROE עולה, או אם רכישות חוזרות מקטינות את מספר המניות (Damodaran, ‏V-s8).',
   'Information only: no rule reads it.': 'מידע בלבד: אף כלל לא משתמש בזה.',
-  'No equity on the balance sheet: not computed.': 'חסר הון עצמי במאזן: לא חושב.',
+  'Missing equity data for the period: not computed.': 'חסר נתון הון לתקופה: לא חושב.',
   'Not defined: earnings or equity are not positive.': 'לא מוגדר: הרווח או ההון העצמי לא חיוביים.',
   'The dividend for the latest year is missing.': 'חסר נתון דיבידנד לשנה האחרונה.',
   'The dividend stopped in FY{y} (reported 0).': 'הדיבידנד הופסק ב־FY{y} (דווח 0).',

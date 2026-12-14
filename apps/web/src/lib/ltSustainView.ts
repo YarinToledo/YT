@@ -2,13 +2,19 @@
  * that explain where gSust comes from or why it is missing. Site only (ltSustainable.ts, synced to Deno, computes it).
  * The fiscal year is passed in when known; without it the text says "the latest fiscal year" and never guesses one. */
 import type { LtSustain } from './ltTypes'
+import { fiscalYearOf } from './ltValidity'
+
+/** ValueCard's sustain prop from m.gs: the fiscal year named for gs.fyEnd (FY0's end, #65), or null. */
+export function sustainProp(gs: LtSustain | null | undefined): { gs: LtSustain; fyYear: string | null } | null {
+  return gs ? { gs, fyYear: fiscalYearOf(gs.fyEnd) } : null
+}
 
 export interface SustainNoteText { key: string; vars?: Record<string, string> }
 
 export function sustainNotes(gs: LtSustain, fyYear: string | null): SustainNoteText[] {
   const out: SustainNoteText[] = []
   const fy = (withYear: string, without: string): SustainNoteText => (fyYear ? { key: withYear, vars: { y: fyYear } } : { key: without })
-  if (gs.why === 'missing_equity') out.push({ key: 'No equity on the balance sheet: not computed.' })
+  if (gs.why === 'missing_equity') out.push({ key: 'Missing equity data for the period: not computed.' })
   else if (gs.why === 'non_positive') out.push({ key: 'Not defined: earnings or equity are not positive.' })
   else if (gs.why === 'missing_div') out.push({ key: 'The dividend for the latest year is missing.' })
   else if (gs.why === 'no_div_tag') out.push({ key: 'Dividend unknown (no tag in the SEC filings): checked against an upper bound, ROE.' })
@@ -39,7 +45,7 @@ export const SUSTAIN_KEYS: readonly string[] = [
   'With buybacks counted as payout too: {b}',
   'The g entered ({g}) is above the growth the company can fund from its earnings at a steady ROE ({s}). It can fit if ROE rises or buybacks shrink the share count (Damodaran, V-s8).',
   'Information only: no rule reads it.',
-  'No equity on the balance sheet: not computed.',
+  'Missing equity data for the period: not computed.',
   'Not defined: earnings or equity are not positive.',
   'The dividend for the latest year is missing.',
   'The dividend stopped in FY{y} (reported 0).',

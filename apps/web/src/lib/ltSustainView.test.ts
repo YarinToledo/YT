@@ -5,11 +5,11 @@ import { LangProvider, translate } from './i18n'
 import { LT_CRITERIA_V2 } from './ltCriteria'
 import { demoInputs, demoMetrics } from './ltDemo'
 import { screenAll } from './ltRules'
-import { SUSTAIN_KEYS, sustainNotes } from './ltSustainView'
+import { SUSTAIN_KEYS, sustainNotes, sustainProp } from './ltSustainView'
 import type { LtSustain } from './ltTypes'
 import SustainNote from '../components/longterm/SustainNote'
 
-const gs = (o: Partial<LtSustain>): LtSustain => ({ v: 1, roe: 0.2, roeBasis: 'start', payout: 0.4, gSust: 0.12, gSustBB: 0.08, gSustMax: null, div: 'reported', divBasis: 'ttm', why: null, ...o })
+const gs = (o: Partial<LtSustain>): LtSustain => ({ v: 1, roe: 0.2, roeBasis: 'start', payout: 0.4, gSust: 0.12, gSustBB: 0.08, gSustMax: null, div: 'reported', divBasis: 'ttm', fyEnd: null, why: null, ...o })
 const keys = (s: LtSustain, y: string | null = null) => sustainNotes(s, y).map(n => n.key)
 
 describe('sustainNotes: why the number is what it is (damodaran-additions-spec §א)', () => {
@@ -41,7 +41,7 @@ describe('sustainNotes: why the number is what it is (damodaran-additions-spec �
     expect(keys(gs({ divBasis: 'fy0' }))).toContain('By the latest fiscal year: the TTM has no full dividend line.')
   })
   it('missing equity, non-positive earnings or equity, missing dividend: each says why there is no number', () => {
-    expect(keys(gs({ why: 'missing_equity', roe: null, payout: null, gSust: null, gSustBB: null }))).toContain('No equity on the balance sheet: not computed.')
+    expect(keys(gs({ why: 'missing_equity', roe: null, payout: null, gSust: null, gSustBB: null }))).toContain('Missing equity data for the period: not computed.')
     expect(keys(gs({ why: 'non_positive', roe: null, payout: null, gSust: null, gSustBB: null }))).toContain('Not defined: earnings or equity are not positive.')
     expect(keys(gs({ why: 'missing_div', div: 'missing', payout: null, gSust: null, gSustBB: null }))).toContain('The dividend for the latest year is missing.')
   })
@@ -57,6 +57,24 @@ describe('sustainNotes: why the number is what it is (damodaran-additions-spec �
   })
   it('a plain TTM row needs no note', () => {
     expect(sustainNotes(gs({}), null)).toEqual([])
+  })
+})
+
+describe('sustainProp: the fiscal year from gs.fyEnd (#65)', () => {
+  it('FY0 ending 2025-12-31 is FY2025; a 52/53-week year ending 2026-01-03 is FY2025 too', () => {
+    expect(sustainProp(gs({ div: 'stopped', divBasis: 'fy0', fyEnd: '2025-12-31' }))).toEqual({ gs: expect.anything(), fyYear: '2025' })
+    expect(sustainProp(gs({ divBasis: 'fy0', fyEnd: '2026-01-03' }))?.fyYear).toBe('2025')
+  })
+  it('no fyEnd: no year; no gs: nothing', () => {
+    expect(sustainProp(gs({}))?.fyYear).toBeNull()
+    expect(sustainProp(undefined)).toBeNull()
+  })
+  it('the stopped-on-FY0 text gets the year end to end', () => {
+    const p = sustainProp(gs({ div: 'stopped', divBasis: 'fy0', payout: 0, fyEnd: '2025-12-31' }))!
+    expect(sustainNotes(p.gs, p.fyYear)).toContainEqual({ key: 'The dividend stopped in FY{y} (reported 0).', vars: { y: '2025' } })
+  })
+  it('missing equity reads as a gap in the data, in Hebrew too', () => {
+    expect(translate('he', 'Missing equity data for the period: not computed.')).toBe('חסר נתון הון לתקופה: לא חושב.')
   })
 })
 
@@ -91,7 +109,7 @@ describe('SustainNote', () => {
   })
   it('missing equity: no number, the reason instead', () => {
     const h = html(gs({ why: 'missing_equity', roe: null, payout: null, gSust: null, gSustBB: null }), 0.3)
-    expect(h).toContain('No equity on the balance sheet: not computed.')
+    expect(h).toContain('Missing equity data for the period: not computed.')
     expect(h).not.toContain('lt-sust-warn')
   })
   it('no gs (rows stored before #56): nothing', () => {
