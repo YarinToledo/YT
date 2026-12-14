@@ -9,7 +9,7 @@ import { SUSTAIN_KEYS, sustainNotes } from './ltSustainView'
 import type { LtSustain } from './ltTypes'
 import SustainNote from '../components/longterm/SustainNote'
 
-const gs = (o: Partial<LtSustain>): LtSustain => ({ v: 1, roe: 0.2, roeBasis: 'start', payout: 0.4, gSust: 0.12, gSustBB: 0.08, div: 'reported', divBasis: 'ttm', why: null, ...o })
+const gs = (o: Partial<LtSustain>): LtSustain => ({ v: 1, roe: 0.2, roeBasis: 'start', payout: 0.4, gSust: 0.12, gSustBB: 0.08, gSustMax: null, div: 'reported', divBasis: 'ttm', why: null, ...o })
 const keys = (s: LtSustain, y: string | null = null) => sustainNotes(s, y).map(n => n.key)
 
 describe('sustainNotes: why the number is what it is (damodaran-additions-spec §א)', () => {
@@ -21,9 +21,18 @@ describe('sustainNotes: why the number is what it is (damodaran-additions-spec �
     expect(keys(gs({ div: 'stopped', divBasis: 'fy0', payout: 0 }))).toContain('The dividend stopped in the latest fiscal year (reported 0).')
   })
   it('no dividend line in the last two years but an older one paid: "stopped?", 0 assumed (not "reported 0")', () => {
-    const k = keys(gs({ div: 'stopped', divBasis: null, payout: 0 }), '2025')
+    const k = keys(gs({ div: 'stopped', divBasis: null, payout: 0 }))
     expect(k).toContain('No dividend in the last two years (stopped?); 0 assumed.')
     expect(k.join()).not.toContain('reported 0')
+  })
+  it('no dividend in FY0 and FY−1, an older year paid: with the year, "no dividend since FY{y−1} at least", never "stopped in FY"', () => {
+    const n = sustainNotes(gs({ div: 'stopped', divBasis: null, payout: 0 }), '2025')
+    expect(n).toContainEqual({ key: 'No dividend since FY{y} at least (paid before); 0 assumed.', vars: { y: '2024' } })
+    expect(n.map(x => x.key).join()).not.toContain('stopped in')
+  })
+  it('the TTM reported 0 after a paying year: "stopped (reported 0)", with no year even when one is known', () => {
+    const n = sustainNotes(gs({ div: 'stopped', divBasis: 'ttm', payout: 0 }), '2025')
+    expect(n).toEqual([{ key: 'The dividend stopped (reported 0).' }])
   })
   it('divBasis fy0 with a paid dividend: "by FY{y}", the TTM has no full dividend line', () => {
     expect(sustainNotes(gs({ divBasis: 'fy0' }), '2025')).toContainEqual({ key: 'By FY{y}: the TTM has no full dividend line.', vars: { y: '2025' } })
@@ -33,6 +42,13 @@ describe('sustainNotes: why the number is what it is (damodaran-additions-spec �
     expect(keys(gs({ why: 'missing_equity', roe: null, payout: null, gSust: null, gSustBB: null }))).toContain('No equity on the balance sheet: not computed.')
     expect(keys(gs({ why: 'non_positive', roe: null, payout: null, gSust: null, gSustBB: null }))).toContain('Not defined: earnings or equity are not positive.')
     expect(keys(gs({ why: 'missing_div', div: 'missing', payout: null, gSust: null, gSustBB: null }))).toContain('The dividend for the latest year is missing.')
+  })
+  it('every reported value is 0: "reported 0 dividend"', () => {
+    expect(keys(gs({ div: 'reported_zero', payout: 0, gSust: 0.2 }))).toContain('Reported 0 dividend.')
+  })
+  it('no dividend tag at all: not assumed 0, the check uses ROE as an upper bound', () => {
+    expect(keys(gs({ div: 'missing', why: 'no_div_tag', payout: null, gSust: null, gSustBB: null, gSustMax: 0.2 })))
+      .toContain('Dividend unknown (no tag in the SEC filings): checked against an upper bound, ROE.')
   })
   it('ROE on end-of-period equity is marked', () => {
     expect(keys(gs({ roeBasis: 'end' }))).toContain('ROE on end-of-period equity.')
@@ -54,6 +70,13 @@ describe('SustainNote', () => {
   it('g above gSust + 2 points: the warning; 13.9% is still within', () => {
     expect(html(gs({}), 0.15)).toContain('lt-sust-warn')
     expect(html(gs({}), 0.139)).not.toContain('lt-sust-warn')
+  })
+  it('no dividend tag: the bound line, and the warning only above ROE + 2 points', () => {
+    const s = gs({ div: 'missing', why: 'no_div_tag', payout: null, gSust: null, gSustBB: null, gSustMax: 0.2 })
+    expect(html(s, 0.21)).toContain('at most 20.0% (upper bound: ROE)')
+    expect(html(s, 0.21)).not.toContain('lt-sust-warn')
+    expect(html(s, 0.23)).toContain('lt-sust-warn')
+    expect(html(s, 0.23)).toContain('upper bound')
   })
   it('stopped in FY0 shows the year', () => {
     expect(html(gs({ div: 'stopped', divBasis: 'fy0', payout: 0, gSust: 0.2, gSustBB: 0.2 }), 0.1, '2025')).toContain('The dividend stopped in FY2025 (reported 0).')

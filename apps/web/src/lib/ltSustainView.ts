@@ -11,12 +11,21 @@ export function sustainNotes(gs: LtSustain, fyYear: string | null): SustainNoteT
   if (gs.why === 'missing_equity') out.push({ key: 'No equity on the balance sheet: not computed.' })
   else if (gs.why === 'non_positive') out.push({ key: 'Not defined: earnings or equity are not positive.' })
   else if (gs.why === 'missing_div') out.push({ key: 'The dividend for the latest year is missing.' })
+  else if (gs.why === 'no_div_tag') out.push({ key: 'Dividend unknown (no tag in the SEC filings): checked against an upper bound, ROE.' })
   if (gs.div === 'stopped') {
-    out.push(gs.divBasis === 'fy0'
-      ? fy('The dividend stopped in FY{y} (reported 0).', 'The dividend stopped in the latest fiscal year (reported 0).')
-      : { key: 'No dividend in the last two years (stopped?); 0 assumed.' })
+    // Three cases (backend): FY0 reported 0 → stopped in FY0; the TTM reported 0 → stopped, with no year; FY0 and FY−1
+    // have no dividend but an older year paid → the year is the latest unpaid one, not the year it stopped, so the text
+    // says "since FY{y−1} at least" and never "stopped in".
+    if (gs.divBasis === 'fy0') out.push(fy('The dividend stopped in FY{y} (reported 0).', 'The dividend stopped in the latest fiscal year (reported 0).'))
+    else if (gs.divBasis === 'ttm') out.push({ key: 'The dividend stopped (reported 0).' })
+    else {
+      const prev = fyYear && /^\d{4}$/.test(fyYear) ? String(Number(fyYear) - 1) : null
+      out.push(prev ? { key: 'No dividend since FY{y} at least (paid before); 0 assumed.', vars: { y: prev } } : { key: 'No dividend in the last two years (stopped?); 0 assumed.' })
+    }
   } else if (gs.divBasis === 'fy0') {
     out.push(fy('By FY{y}: the TTM has no full dividend line.', 'By the latest fiscal year: the TTM has no full dividend line.'))
+  } else if (gs.div === 'reported_zero') {
+    out.push({ key: 'Reported 0 dividend.' })
   } else if (gs.div === 'assumed_zero' && gs.why == null) {
     out.push({ key: 'No year paid a dividend: 0 assumed.' })
   }
@@ -36,8 +45,14 @@ export const SUSTAIN_KEYS: readonly string[] = [
   'The dividend stopped in FY{y} (reported 0).',
   'The dividend stopped in the latest fiscal year (reported 0).',
   'No dividend in the last two years (stopped?); 0 assumed.',
+  'No dividend since FY{y} at least (paid before); 0 assumed.',
+  'The dividend stopped (reported 0).',
   'By FY{y}: the TTM has no full dividend line.',
   'By the latest fiscal year: the TTM has no full dividend line.',
   'No year paid a dividend: 0 assumed.',
   'ROE on end-of-period equity.',
+  'Reported 0 dividend.',
+  'Dividend unknown (no tag in the SEC filings): checked against an upper bound, ROE.',
+  'at most {r} (upper bound: ROE)',
+  'The g entered ({g}) is above the upper bound of the growth the company can fund, its ROE ({s}), even with no dividend. Damodaran, V-s8.',
 ]
