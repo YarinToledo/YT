@@ -44,3 +44,9 @@ end $$;
 
 alter table public.trades drop constraint if exists trades_checklist_shape;
 alter table public.trades add constraint trades_checklist_shape check (public.trades_checklist_ok(checklist));
+
+-- Size cap (qa): a checklist object stays small; the tag arrays are capped above by their id lists (10 and 8).
+alter table public.trades drop constraint if exists trades_checklist_size;
+alter table public.trades add constraint trades_checklist_size check (
+  checklist is null or (jsonb_typeof(checklist) = 'object' and pg_column_size(checklist) < 2000)
+);
