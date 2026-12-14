@@ -114,11 +114,11 @@ describe('session bars and heartbeat', () => {
   it('parses heartbeat v1 and v2', () => {
     expect(parseHeartbeat({ connected: true, at: '2026-12-02T15:00:00Z' })).toMatchObject({ v: 1, at: '2026-12-02T15:00:00Z', connected: true, phase: null, focus: {} })
     const v2 = parseHeartbeat({
-      v: 2, connected: true, at: '2026-12-02T10:20:21-05:00', phase: 'open', lag_s: 915, delayed: true, focus: { ABC: 5, BAD: 'x' },
+      v: 2, connected: true, at: '2026-12-02T10:20:21-05:00', phase: 'open', lag_s: 915, delayed: true, as_of: '10:05', stale: false, focus: { ABC: 5, BAD: 'x' },
       budget: { used_10m: 31, cap_10m: 54, deferred: ['XYZ', 3] }, jobs: { gap: { at: '09:36', n: 7 } }, errors: ['162 pacing', { code: '1100' }, 5],
     }, '2026-12-02T15:20:30Z')!
     expect(v2).toEqual({
-      v: 2, at: '2026-12-02T15:20:30Z', workerAt: '2026-12-02T10:20:21-05:00', connected: true, phase: 'open', lagS: 915, delayed: true, focus: { ABC: 5 },
+      v: 2, at: '2026-12-02T15:20:30Z', workerAt: '2026-12-02T10:20:21-05:00', connected: true, phase: 'open', lagS: 915, delayed: true, asOf: '10:05', stale: false, focus: { ABC: 5 },
       budget: { used10m: 31, cap10m: 54, deferred: ['XYZ'] }, jobs: { gap: { at: '09:36', n: 7 } }, errors: ['162 pacing', '1100'],
     })
     expect(parseHeartbeat({ connected: true })).toBeNull()
@@ -338,9 +338,24 @@ describe('page states', () => {
     expect(ids(planState({ source: 'live', day: DAY, now: at('11:05'), heartbeat: fresh, asOf: '10:45', delayed: true, plans: 3 }))).toEqual(['delayed'])
     const delayed = planState({ source: 'live', day: DAY, now: at('11:05'), heartbeat: fresh, asOf: '10:45', delayed: true, plans: 3 })[0]
     expect([delayed.key, delayed.vars]).toEqual(['IBKR data {min} min delayed · as of {et} NY / {israel} Israel', { et: '10:45', israel: '17:45', min: 15 }])
-    // no new bar for lag + 10 min
-    const noBars = planState({ source: 'live', day: DAY, now: at('11:20'), heartbeat: hb({ connected: true, lag_s: 900 }, '11:15'), asOf: '10:50', plans: 3 })
-    expect(noBars.find(b => b.id === 'stale')!.vars).toEqual({ min: 30 })
+    // no new bar for lag + 20 min, while the heartbeat is fresh and connected (the plan symbols got no bars)
+    const noBars = planState({ source: 'live', day: DAY, now: at('11:20'), heartbeat: hb({ connected: true, lag_s: 900 }, '11:15'), asOf: '10:40', plans: 3 })
+    expect(noBars.find(b => b.id === 'stale')!.vars).toEqual({ min: 40 })
+    // a normal 10-minute poll gap is not stale: lag 20 min, the next poll's rows not in yet a minute after it was due
+    const gap = hb({ connected: true, lag_s: 1220 }, '12:20')
+    expect(ids(planState({ source: 'live', day: DAY, now: at('12:31'), heartbeat: gap, asOf: '12:00', plans: 3 }))).toEqual([])
+    expect(ids(planState({ source: 'live', day: DAY, now: at('12:41'), heartbeat: hb({ connected: true, lag_s: 1220 }, '12:35'), asOf: '12:00', plans: 3 }))).toEqual(['stale'])
+    // the plan's clock is the rows with an open plan: a fresh worker clock (other symbols' bars) does not hide a frozen plan
+    const busy = hb({ connected: true, lag_s: 900, as_of: '11:05', stale: false }, '11:15')
+    expect(planState({ source: 'live', day: DAY, now: at('11:20'), heartbeat: busy, asOf: '11:05', trackedAsOf: '10:40', plans: 3 })
+      .find(b => b.id === 'stale')!.vars).toEqual({ min: 40 })
+    // no open plan left (stopped, near misses): their rows are not polled any more, so the worker's own check decides
+    expect(ids(planState({ source: 'live', day: DAY, now: at('11:20'), heartbeat: busy, asOf: '10:40', trackedAsOf: null, plans: 3 }))).toEqual([])
+    const frozen = hb({ connected: true, lag_s: 900, as_of: '10:35', stale: true }, '11:15')
+    expect(planState({ source: 'live', day: DAY, now: at('11:20'), heartbeat: frozen, asOf: '10:40', trackedAsOf: null, plans: 3 })
+      .find(b => b.id === 'stale')!.vars).toEqual({ min: 45 })
+    expect(parseHeartbeat({ as_of: '10:35', stale: true }, '2026-12-02T16:15:00Z')).toMatchObject({ asOf: '10:35', stale: true })
+    expect(parseHeartbeat({ as_of: 'soon', stale: 'yes' }, '2026-12-02T16:15:00Z')).toMatchObject({ asOf: null, stale: null })
     // heartbeat older than 20 min
     const old = planState({ source: 'live', day: DAY, now: at('11:30'), heartbeat: hb({ connected: true }, '11:00'), asOf: '11:25', plans: 3 })
     expect(old.find(b => b.id === 'stale')!.vars).toEqual({ min: 30 })
@@ -361,6 +376,23 @@ describe('loadPlanView', () => {
     expect(v.sections.every(s => s.items.length > 0)).toBe(true)
     expect(from).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('live: the stale check reads only rows with an open plan, else the worker\'s own check', async () => {
+    const view = async (status: string, stale: boolean) => {
+      const base = examplePayload()
+      const row = { ...base, plans: [{ ...base.plans[0], status }] }  // as_of 10:05, no new bar since
+      const { db } = routeDb(calls => {
+        const kind = kindOf(calls)
+        if (kind === 'heartbeat') return ok([{ payload: { connected: true, lag_s: 900, as_of: stale ? '10:05' : '10:50', stale }, created_at: '2026-12-02T15:55:00Z' }])
+        if (kind === 'day_plan') return ok([{ symbol: 'ABC', payload: row, updated_at: '2026-12-02T15:06:00Z' }])
+        return fail
+      })
+      return (await loadPlanView({ now: at('11:00'), settings: S, db, demo: false })).banners.map(b => b.id)
+    }
+    expect(await view('waiting', false)).toContain('stale')    // an open plan whose bars stopped: frozen
+    expect(await view('stopped', false)).not.toContain('stale') // closed: its row is not polled any more
+    expect(await view('stopped', true)).toContain('stale')     // …but the worker itself has no new bars
   })
 
   it('live: day_plan rows, then incremental polls merged by updated_at', async () => {

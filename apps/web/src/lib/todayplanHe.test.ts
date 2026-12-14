@@ -77,7 +77,7 @@ function runtimeLibKeys(): Set<string> {
 
   // Banners: every source, heartbeat state and calendar case
   const hb = (over: Partial<Heartbeat>, at: number): Heartbeat => ({ v: 2, at: new Date(at).toISOString(), workerAt: null, connected: true, phase: 'open', lagS: 900,
-    delayed: true, focus: {}, budget: null, jobs: {}, errors: [], ...over })
+    delayed: true, asOf: null, stale: null, focus: {}, budget: null, jobs: {}, errors: [], ...over })
   const cases: { day: string; now: number }[] = [
     { day: '2026-12-01', now: etInstant('2026-12-01', '11:00') },     // open
     { day: '2026-12-28', now: etInstant('2026-12-25', '11:00') },     // Christmas
