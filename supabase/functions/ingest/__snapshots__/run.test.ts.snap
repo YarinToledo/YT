@@ -1,0 +1,97 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`ingest handler > snapshot: a mixed batch, its writes (upsert first) and the prunes 1`] = `
+{
+  "prunes": [
+    {
+      "before": "2026-12-12",
+      "kinds": [
+        "hot_snapshot",
+        "heartbeat",
+      ],
+    },
+    {
+      "before": "2026-12-10",
+      "kinds": [
+        "session_bars",
+      ],
+    },
+    {
+      "before": "2026-12-05",
+      "kinds": [
+        "daily_scan",
+        "opening_bars",
+        "orb",
+      ],
+    },
+    {
+      "before": "2026-11-15",
+      "kinds": [
+        "day_plan",
+      ],
+    },
+  ],
+  "res": {
+    "body": {
+      "inserted": 5,
+      "ok": true,
+    },
+    "status": 200,
+  },
+  "writes": [
+    {
+      "rows": [
+        {
+          "kind": "orb",
+          "payload": {
+            "level": 1,
+          },
+          "symbol": "AAPL",
+          "trading_day": "2026-12-15",
+          "updated_at": "2026-12-15T15:00:00.000Z",
+        },
+        {
+          "kind": "daily_scan",
+          "payload": {
+            "bars": [],
+          },
+          "symbol": "BRK.B",
+          "trading_day": "2026-12-14",
+          "updated_at": "2026-12-15T15:00:00.000Z",
+        },
+        {
+          "kind": "session_bars",
+          "payload": {
+            "ok": true,
+          },
+          "symbol": "MSFT",
+          "trading_day": "2026-12-15",
+          "updated_at": "2026-12-15T15:00:00.000Z",
+        },
+      ],
+      "upsert": true,
+    },
+    {
+      "rows": [
+        {
+          "kind": "heartbeat",
+          "payload": {
+            "ok": true,
+          },
+          "symbol": null,
+          "trading_day": "2026-12-15",
+          "updated_at": "2026-12-15T15:00:00.000Z",
+        },
+        {
+          "kind": "hot_snapshot",
+          "payload": {},
+          "symbol": null,
+          "trading_day": "2026-12-15",
+          "updated_at": "2026-12-15T15:00:00.000Z",
+        },
+      ],
+      "upsert": false,
+    },
+  ],
+}
+`;
