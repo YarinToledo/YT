@@ -11,24 +11,31 @@ import type { LtMetrics, Series, Vals } from './ltTypes'
 const TODAY = '2026-12-14'
 
 describe('finTag: bank / insurance / financial-other (sub_industry first, else SIC; LB-10)', () => {
-  it('sub_industry', () => {
+  it('sub_industry: exact match against closed lists (spec fix after #58)', () => {
     expect(finTag('Financials', 'Diversified Banks', null)).toBe('bank')
     expect(finTag('Financials', 'Regional Banks', null)).toBe('bank')
+    expect(finTag('Financials', 'Commercial & Residential Mortgage Finance', null)).toBe('bank')
     expect(finTag('Financials', 'Thrifts & Mortgage Finance', null)).toBe('bank')
     expect(finTag('Financials', 'Consumer Finance', null)).toBe('bank')
+    expect(finTag('Financials', 'Life & Health Insurance', null)).toBe('insurance')
+    expect(finTag('Financials', 'Multi-line Insurance', null)).toBe('insurance')
     expect(finTag('Financials', 'Property & Casualty Insurance', null)).toBe('insurance')
     expect(finTag('Financials', 'Reinsurance', null)).toBe('insurance')
-    // the spec matches by "contains": Custody Banks contains Banks (flagged to research); Banking is not Banks
-    expect(finTag('Financials', 'Asset Management & Custody Banks', null)).toBe('bank')
-    expect(finTag('Financials', 'Investment Banking & Brokerage', null)).toBe('financial-other')
-    expect(finTag('Financials', 'Financial Exchanges & Data', null)).toBe('financial-other')
   })
-  it('SIC when there is no sub_industry', () => {
+  it('the three cases research named → financial-other (no "contains" match)', () => {
+    expect(finTag('Financials', 'Asset Management & Custody Banks', null)).toBe('financial-other')
+    expect(finTag('Financials', 'Insurance Brokers', null)).toBe('financial-other')
+    expect(finTag('Financials', 'Transaction & Payment Processing Services', null)).toBe('financial-other')
+    expect(finTag('Financials', 'Investment Banking & Brokerage', null)).toBe('financial-other')
+  })
+  it('SIC only when there is no sub_industry; insurance 6300–6399', () => {
     expect(finTag(null, null, 6021)).toBe('bank')
     expect(finTag(null, null, 6311)).toBe('insurance')
-    expect(finTag(null, null, 6411)).toBe('insurance')
+    expect(finTag(null, null, 6399)).toBe('insurance')
+    expect(finTag(null, null, 6411)).toBe('financial-other') // insurance agents and brokers
     expect(finTag(null, null, 6211)).toBe('financial-other')
     expect(finTag(null, null, 6798)).toBeNull() // REIT: not financial, as today
+    expect(finTag('Financials', 'Financial Exchanges & Data', 6021)).toBe('financial-other') // sub_industry set: SIC not read
   })
   it('not financial → null', () => {
     expect(finTag('Information Technology', 'Semiconductors', 3674)).toBeNull()

@@ -5,24 +5,28 @@
 import type { LtIndustry, LtMetrics, Num, Series } from './ltTypes.ts'
 import { isFinancial } from './ltMetrics.ts'
 
-/** GICS sub-industry names (substring match) and SIC ranges for each tag (A). */
-export const BANK_SUBS = ['Banks', 'Thrifts', 'Consumer Finance'] as const
-export const INSURANCE_SUBS = ['Insurance', 'Reinsurance'] as const
+/** GICS sub-industries for bank / insurance: exact names, a closed list (A). Everything else in Financials is
+ * 'financial-other' (Asset Management & Custody Banks, Insurance Brokers, Transaction & Payment Processing ...). */
+export const BANK_SUBS = ['Diversified Banks', 'Regional Banks', 'Commercial & Residential Mortgage Finance', 'Thrifts & Mortgage Finance', 'Consumer Finance'] as const
+export const INSURANCE_SUBS = ['Life & Health Insurance', 'Multi-line Insurance', 'Property & Casualty Insurance', 'Reinsurance'] as const
+/** Cyclical: GICS sectors, and sub-industries by substring match (A). */
 export const CYCLICAL_SECTORS = ['Energy', 'Materials'] as const
 export const CYCLICAL_SUBS = ['Semiconductors', 'Automobile Manufacturers', 'Airlines', 'Homebuilding', 'Steel', 'Construction Machinery', 'Marine Transportation'] as const
 const BANK_SIC: [number, number][] = [[6000, 6199]]
-const INSURANCE_SIC: [number, number][] = [[6300, 6411]]
+// 6300–6399 carry insurance risk; 6411 (agents and brokers) does not, so it is 'financial-other'.
+const INSURANCE_SIC: [number, number][] = [[6300, 6399]]
 const CYCLICAL_SIC: [number, number][] = [[1000, 1499], [2900, 2999], [3310, 3399], [3674, 3674], [3711, 3716], [4400, 4499], [4512, 4512], [1500, 1799]]
 
 const ok = (x: Num | undefined): x is number => typeof x === 'number' && Number.isFinite(x)
 const inRanges = (sic: number | null | undefined, rs: [number, number][]) => typeof sic === 'number' && rs.some(([a, b]) => sic >= a && sic <= b)
 const has = (sub: string, names: readonly string[]) => names.some(n => sub.includes(n))
+const isOneOf = (sub: string, names: readonly string[]) => names.includes(sub.trim())
 
-/** 'bank' | 'insurance' by sub_industry, else by SIC; 'financial-other' for the rest of isFinancial; null otherwise. */
+/** 'bank' | 'insurance' by exact sub_industry, else (no sub_industry) by SIC; 'financial-other' for the rest of isFinancial; null otherwise. */
 export function finTag(sector: string | null, subIndustry: string | null | undefined, sic: number | null | undefined): LtIndustry['fin'] {
   if (subIndustry) {
-    if (has(subIndustry, BANK_SUBS)) return 'bank'
-    if (has(subIndustry, INSURANCE_SUBS)) return 'insurance'
+    if (isOneOf(subIndustry, BANK_SUBS)) return 'bank'
+    if (isOneOf(subIndustry, INSURANCE_SUBS)) return 'insurance'
   } else {
     if (inRanges(sic, BANK_SIC)) return 'bank'
     if (inRanges(sic, INSURANCE_SIC)) return 'insurance'
