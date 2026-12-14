@@ -11,6 +11,7 @@ import { evaluateSession, scanStockType, sessionRowsFromScan, type ScanCandidate
 import { parsePlanSettings, strategyHorizon, takenKey } from '../_shared/scan/planRisk.ts'
 import { parseDayPlan } from '../_shared/scan/planRows.ts'
 import { isClosedStatus, type DayPlanRow, type Plan, type PlanSettings } from '../_shared/scan/planTypes.ts'
+import { blockForLoss, lossBlocked, type LossState } from './loss.ts'
 
 export type Mode = 'preopen' | 'live' | 'eod' | 'test'
 export const MODES: readonly Mode[] = ['preopen', 'live', 'eod', 'test']
@@ -163,6 +164,8 @@ export interface RunResult {
   watch: WatchHint[]
   /** How messages show sizes and the app link (from the settings row). */
   msg: MessageContext
+  /** live: today's daily loss state (loss.ts), for the 75% / 100% alerts; absent when not checked. */
+  loss?: LossState | null
 }
 
 const EMPTY = (reply: Record<string, unknown>, msg: MessageContext): RunResult => ({ day: null, upserts: [], events: [], extraAlerts: [], fixedMessages: [], reply, watch: [], msg })
@@ -326,6 +329,8 @@ export interface LiveInput {
   sent: readonly SentAlert[]
   trades: readonly TradeRow[] | null
   ctx: RunContext
+  /** Today's daily loss state (loss.ts); null or absent: not checked, nothing is blocked for it. */
+  loss?: LossState | null
 }
 
 /** live / eod: evaluate today's session bars, upsert the changed rows of the evaluated symbols, and the events.
@@ -355,9 +360,11 @@ export function runLive(i: LiveInput): RunResult {
   const trades = tradesOn(i.trades, day)
   const res = evaluateSession({ day, now: i.now, rows, spy, carried, settings: i.ctx.settings, tradesToday: trades.n, takenToday: trades.taken, final: eod })
   const evaluated = new Set(rows.map(r => r.symbol))
-  const next = res.rows.filter(r => evaluated.has(r.symbol) || !todayRows.has(r.symbol))
+  // The daily loss limit blocks today's unfilled orders (loss.ts); the loss alert says why, not a per-plan 'limit'.
+  const loss = i.loss && i.loss.day === day ? i.loss : null
+  const next = res.rows.filter(r => evaluated.has(r.symbol) || !todayRows.has(r.symbol)).map(r => (loss?.locked ? { ...r, plans: blockForLoss(r.plans, loss) } : r))
   const prev = next.map(r => todayRows.get(r.symbol)).filter((r): r is DayPlanRow => r != null)
-  const events = diffEvents(prev, next, { day, now: i.now, settings: i.ctx.settings, sent: i.sent })
+  const events = diffEvents(prev, next, { day, now: i.now, settings: i.ctx.settings, sent: i.sent }).filter(e => !(e.kind === 'limit' && lossBlocked(e.plan)))
   const upserts = changedRows(next, i.todayStored, day)
   if (eod) {
     // The summary covers every row of the day: the fresh ones and the stored rows of symbols not evaluated now.
@@ -370,7 +377,8 @@ export function runLive(i: LiveInput): RunResult {
   }
   return {
     day, upserts, events, extraAlerts: [], fixedMessages: [],
-    reply: { ok: true, asOf: res.asOf, evaluated: rows.length, upserted: upserts.length, watch: res.watch }, watch: res.watch, msg: i.ctx.msg,
+    reply: { ok: true, asOf: res.asOf, evaluated: rows.length, upserted: upserts.length, watch: res.watch, ...(loss ? { lossUsed: Math.round(loss.used * 100) / 100 } : {}) },
+    watch: res.watch, msg: i.ctx.msg, loss,
   }
 }
 

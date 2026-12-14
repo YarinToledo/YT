@@ -8,11 +8,14 @@
 // I/O only: the logic is in run.ts and the app's synced engine (_shared/scan). Outbound calls: PostgREST on
 // SUPABASE_URL with the service role, and the fixed Telegram sendMessage URL. It never places or changes orders.
 // Every plan and message is a rule check from the course lessons, not a recommendation.
+// live also checks today's daily loss limit (loss.ts): Telegram at 75% and 100% of account_settings.daily_loss_limit_pct,
+// and at 100% today's unfilled orders are blocked. It reads account_settings, closed trades and cash_flows of the single user.
 // Secrets: INGEST_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, optional APP_URL. SUPABASE_URL and
 // SUPABASE_SERVICE_ROLE_KEY are provided by Supabase. Needs the migration 20261202020000_day_plan.sql.
 import { nextSessionDay, sessionInfo, etDay } from '../_shared/scan/marketClock.ts'
 import { TEST_MESSAGE } from '../_shared/scan/planAlerts.ts'
 import { sendTelegram } from '../_shared/telegram.ts'
+import { LOSS_FLOWS_LIMIT, LOSS_TRADES_LIMIT, lossAlertRows, lossMessages, lossPaths, lossState, type CashFlowRow, type ClosedTradeRow, type LossSettingsRow, type LossState } from './loss.ts'
 import {
   alertRowsAfterHead, contextFrom, daysBefore, etMidnightIso, eventMessages, freeMsgSlots, KEEP_DAYS, parseRequest, readHoldings, runLive, runPreopen, SCAN_READ_LIMIT,
   SENT_LOOKBACK_DAYS, splitUpserts, upsertBatches, type AlertRow, type RunResult, type SettingsRow, type SignalRow, type StoredAlert,
@@ -69,6 +72,25 @@ const dayRows = (kind: string, day: string, extra = '', limit = 1000) =>
 async function earlier(day: string): Promise<{ earlierDay: string | null; earlierStored: SignalRow[] }> {
   const earlierDay = await latestDay('day_plan', 'lt', day)
   return { earlierDay, earlierStored: earlierDay ? await dayRows('day_plan', earlierDay) : [] }
+}
+
+/** Today's daily loss state for the single user (loss.ts). Any failed or capped read skips the check (null): the alert
+ * is a convenience, it never stops the plan run. */
+async function loadLoss(userId: string | null, day: string): Promise<LossState | null> {
+  if (!userId) return null
+  try {
+    const p = lossPaths(userId)
+    const [settings, trades, flows] = await Promise.all([select<LossSettingsRow>(p.settings), select<ClosedTradeRow>(p.trades), select<CashFlowRow>(p.flows)])
+    if (settings.length !== 1) return null
+    if (trades.length >= LOSS_TRADES_LIMIT || flows.length >= LOSS_FLOWS_LIMIT) {
+      console.warn('day-plan: loss check skipped, a read hit its row limit')
+      return null
+    }
+    return lossState({ settings: settings[0], trades, flows }, day)
+  } catch (e) {
+    console.error(`day-plan: loss check skipped: ${(e as Error).message}`)
+    return null
+  }
 }
 
 const loadSent = (today: string) =>
@@ -134,13 +156,14 @@ async function load(mode: 'preopen' | 'live' | 'eod', symbols: string[] | null, 
   const want = symbols ? [...new Set([...symbols, 'SPY'])] : null
   const tradePath = `trades?select=symbol,direction,status,opened_at,investment_horizon&status=in.(OPEN,CLOSED)&opened_at=gte.${q(etMidnightIso(today))}`
     + (ctx.userId ? `&user_id=eq.${q(ctx.userId)}` : '') + '&limit=500'
-  const [bars, todayStored, prev, trades] = await Promise.all([
+  const [bars, todayStored, prev, trades, loss] = await Promise.all([
     dayRows('session_bars', today, want ? `&symbol=in.${inList(want)}` : '', want ? want.length : 100),
     dayRows('day_plan', today),
     earlier(today),
     select<TradeRow>(tradePath),
+    mode === 'live' ? loadLoss(ctx.userId, today) : Promise.resolve(null),
   ])
-  return { res: runLive({ mode, now, bars, symbols, todayStored, ...prev, sent, trades, ctx }), sent }
+  return { res: runLive({ mode, now, bars, symbols, todayStored, ...prev, sent, trades, ctx, loss }), sent }
 }
 
 // ------------------------------------------------------------------------------------------------ handler
@@ -187,15 +210,20 @@ Deno.serve(async (req: Request) => {
       const fresh: AlertRow[] = []
       let slots: AlertRow[] = []
       let fixed: string[] = []
+      let lossRows: AlertRow[] = []
+      let lossMsgs: string[] = []
       try {
         const head = res.extraAlerts[0]
         const headNew = head ? (await insertAlerts([head])).length > 0 : false
         if (headNew) fresh.push(head)
         fresh.push(...await insertAlerts(alertRowsAfterHead(res, headNew)))
+        lossRows = await insertAlerts(lossAlertRows(res.loss ?? null))
+        fresh.push(...lossRows)
         const isNew = new Set(fresh.map(a => `${a.plan_key}\u0000${a.event}`))
         kept = res.events.filter(e => isNew.has(`${e.key}\u0000${e.event}`))
         fixed = headNew ? res.fixedMessages : []
-        const messages = [...fixed, ...eventMessages(kept, res.day, res.msg)]
+        lossMsgs = lossMessages(res.loss ?? null, lossRows)
+        const messages = [...fixed, ...lossMsgs, ...eventMessages(kept, res.day, res.msg)]
         // A: once the daily cap is reached the rest of this run's messages are dropped (their events stay recorded)
         slots = await reserveSlots(free, messages.length, res.day)
         for (const m of messages.slice(0, slots.length)) {
@@ -207,10 +235,11 @@ Deno.serve(async (req: Request) => {
         // the slots of messages not sent, and the alert rows: all of them, or only the events' once the evening
         // message or summary is out (so it is not sent twice)
         const keepFixed = fixed.length > 0 && messagesSent >= fixed.length
-        await deleteAlerts([
-          ...slots.slice(messagesSent),
-          ...(keepFixed ? fresh.filter(a => !res.extraAlerts.some(x => x.plan_key === a.plan_key && x.event === a.event)) : fresh),
-        ])
+        // the loss alert is kept once its message is out (it follows the fixed messages), so it is not sent twice
+        const keepLoss = lossMsgs.length > 0 && messagesSent >= fixed.length + lossMsgs.length
+        const keepRow = (a: AlertRow) => (keepFixed && res.extraAlerts.some(x => x.plan_key === a.plan_key && x.event === a.event))
+          || (keepLoss && lossRows.some(x => x.plan_key === a.plan_key && x.event === a.event))
+        await deleteAlerts([...slots.slice(messagesSent), ...fresh.filter(a => !keepRow(a))])
         throw e
       }
       await deleteAlerts(slots.slice(messagesSent))
