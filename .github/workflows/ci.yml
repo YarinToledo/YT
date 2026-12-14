@@ -38,6 +38,32 @@ jobs:
       - name: Build
         run: npx vite build
 
+  edge:
+    name: Edge functions · deno check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      # Every supabase/functions/<name>/index.ts, found by glob: a new function is checked without editing this file.
+      # _shared and the generated _shared/scan copies are checked through the functions that import them.
+      - name: Type check every function
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(supabase/functions/*/index.ts)
+          [ ${#files[@]} -gt 0 ] || { echo "no edge functions found"; exit 1; }
+          failed=0
+          for f in "${files[@]}"; do
+            echo "::group::deno check $f"
+            if deno check "$f"; then echo "ok $f"; else echo "::error file=$f::deno check failed"; failed=1; fi
+            echo "::endgroup::"
+          done
+          echo "checked ${#files[@]} functions"
+          exit $failed
+
   worker:
     name: IBKR worker · unit tests
     runs-on: ubuntu-latest
