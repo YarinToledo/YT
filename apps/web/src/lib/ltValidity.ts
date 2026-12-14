@@ -127,9 +127,6 @@ export const roicTaxPct = () => pctOf(LC_TAX)
 
 export interface TrapNote { key: string; level: 'warn' | 'check'; vars?: Record<string, number | string> }
 
-/** VT5's note from the basis the backend used (lc.vt5Basis): the slope over six fiscal years or the drop from an
- * earlier year, named by its fiscal year (the year vt5FromEnd falls in) and how many years back (vt5Years). An lc
- * stored before these fields existed, or with them null, gets a general note without a year. */
 /** The fiscal year a period ending on `end` (YYYY-MM-DD) is named for: its calendar year, except a 52/53-week year
  * that ends in the first week of January (2021-01-02), which is named for the year before (FY2020). */
 export function fiscalYearOf(end: string | null | undefined): string | null {
@@ -142,6 +139,9 @@ export function fiscalYearOf(end: string | null | undefined): string | null {
 /** English singular at 1 point ("1 point", not "1 points"); lifecycle-he.ts carries both forms. */
 const pointKey = (key: string, n: number) => (n === 1 ? key.replace('{n} points', '{n} point') : key)
 
+/** VT5's note from the basis the backend used (lc.vt5Basis): the slope over six fiscal years or the drop from an
+ * earlier year, named by its fiscal year (fiscalYearOf(vt5FromEnd)) and how many years back (vt5Years). An lc
+ * stored before these fields existed, or with them null, gets a general note without a year. */
 export function vt5Note(lc: LtLifeCycle): TrapNote {
   const k = lc.vt5Years ?? null
   const y = fiscalYearOf(lc.vt5FromEnd)
