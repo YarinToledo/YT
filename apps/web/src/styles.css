@@ -1529,3 +1529,4 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
 .lt-scenarios th,.lt-scenarios td{padding:6px 4px}
 .lt-scenarios thead th{white-space:normal;font-size:11px;vertical-align:bottom}
 .lt-scenarios .scn-base th,.lt-scenarios .scn-base td{font-weight:700}
+.lt-scenarios .scn-sust{display:block;font-size:11px;font-weight:400;color:#e7c98c;white-space:normal}

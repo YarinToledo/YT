@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -7,6 +8,7 @@ import { demoInputs, demoMetrics } from '../lib/ltDemo'
 import { screenAll } from '../lib/ltRules'
 import { annualPctOf, courseValue, fairValue } from '../lib/ltValue'
 import { G_GAP_PTS, SCENARIO_KEYS, scenarios } from '../lib/ltScenarios'
+import type { LtSustain } from '../lib/ltTypes'
 import Scenarios from './longterm/Scenarios'
 
 const today = '2026-12-21'
@@ -15,62 +17,94 @@ const o = courseValue({ price: m.price, eps: m.eps, inputs: demoInputs(today).OR
 if (!o.ok) throw new Error('demo ORBITL should compute')
 const v = o.value
 const price = m.price as number
+const base = (g: number) => ({ ...v, g })
 const hist = (g: number | null, basis: '5y' | '3y' | '1y' | null = '5y') => ({ gUse: g, gBasis: basis })
-const wrap = (h: { gUse: number | null; gBasis: '5y' | '3y' | '1y' | null } | null) =>
-  renderToStaticMarkup(createElement(LangProvider, null, createElement(Scenarios, { value: v, price, hist: h })))
+const gs = (gSust: number) => ({ gSust } as unknown as LtSustain)
+const wrap = (h: { gUse: number | null; gBasis: '5y' | '3y' | '1y' | null } | null, extra: Partial<{ g: number; sust: LtSustain | null }> = {}) =>
+  renderToStaticMarkup(createElement(LangProvider, null, createElement(Scenarios, { value: extra.g == null ? v : base(extra.g), price, hist: h, bearDelta: 5, sust: extra.sust ?? null })))
+const gsOf = (g: number, h: number | null) => scenarios(base(g), price, hist(h), { bearDelta: 5 }).rows.map(r => +r.g.toFixed(6))
 
-describe('scenarios (site goal 4: information only)', () => {
-  it('base is the calculator itself: entered g, middle multiple, same fair value and %/year', () => {
-    const s = scenarios(v, price, hist(v.g - 0.1))
-    expect(s.rows[1]).toMatchObject({ key: 'base', g: v.g, multiple: v.multiple.mid })
-    expect(s.rows[1].fair).toBeCloseTo(v.fair.mid, 9)
-    expect(s.rows[1].annualPct).toBeCloseTo(v.annualPct.mid, 9)
+describe('scenarios (site goal 4, research spec: information only)', () => {
+  it('research’s cases: g 20 / history 20 → bear 15, bull 25', () => {
+    expect(gsOf(0.20, 0.20)).toEqual([0.15, 0.20, 0.25])
   })
-  it('history below the entered g: bear takes the history and the low multiple, bull the entered g and the high one', () => {
-    const h = v.g - 0.1
-    const s = scenarios(v, price, hist(h))
-    const lo = Math.min(v.multiple.low, v.multiple.high), hi = Math.max(v.multiple.low, v.multiple.high)
-    expect(s.rows[0]).toMatchObject({ key: 'bear', g: h, gFrom: 'history', multiple: lo })
-    expect(s.rows[2]).toMatchObject({ key: 'bull', g: v.g, gFrom: 'entered', multiple: hi })
-    expect(s.rows[0].fair).toBeCloseTo(fairValue(v.eps, h, v.wacc, lo, v.years), 9)
-    expect(s.rows[0].annualPct).toBeCloseTo(annualPctOf(v.eps, h, lo, price, v.years), 9)
-    expect(s.rows[0].marginPct).toBeCloseTo((s.rows[0].fair / price - 1) * 100, 9)
+  it('g 10 / history 40 → bull capped at g + 10 = 20', () => {
+    expect(gsOf(0.10, 0.40)[2]).toBe(0.20)
   })
-  it('history above the entered g: bull takes the history', () => {
-    const s = scenarios(v, price, hist(v.g + 0.05))
-    expect(s.rows[0]).toMatchObject({ g: v.g, gFrom: 'entered' })
-    expect(s.rows[2]).toMatchObject({ g: v.g + 0.05, gFrom: 'history' })
+  it('g 10 / history −2 → bear −2, and the warning shows', () => {
+    expect(gsOf(0.10, -0.02)[0]).toBe(-0.02)
+    expect(scenarios(base(0.10), price, hist(-0.02), { bearDelta: 5 }).gAbove).toBe(true)
   })
-  it('no history: bear and bull vary only the multiple, and say so', () => {
-    const s = scenarios(v, price, hist(null, null))
-    expect(s.rows.map(r => r.g)).toEqual([v.g, v.g, v.g])
-    expect(s.hist).toBeNull()
-    expect(wrap(null)).toContain('No revenue history: only the exit multiple varies.')
+  it('no history → g ± 5 points, labeled', () => {
+    expect(gsOf(0.10, null)).toEqual([0.05, 0.10, 0.15])
+    expect(wrap(null)).toContain('No revenue history')
   })
-  it('warns when the entered g is more than G_GAP_PTS points above the revenue history, not at the edge', () => {
+  it('each row says where its g comes from', () => {
+    const from = (g: number, h: number | null) => scenarios(base(g), price, hist(h), { bearDelta: 5 }).rows.map(r => r.gFrom)
+    expect(from(0.20, 0.20)).toEqual(['down', 'entered', 'up'])
+    expect(from(0.20, 0.10)).toEqual(['history', 'entered', 'up'])
+    expect(from(0.10, 0.17)).toEqual(['down', 'entered', 'history'])
+    expect(from(0.10, 0.40)).toEqual(['down', 'entered', 'cap'])
+  })
+  it('bull between g + 5 and g + 10 takes the history; below g + 5 takes g + 5', () => {
+    expect(gsOf(0.10, 0.17)[2]).toBe(0.17)
+    expect(gsOf(0.10, 0.12)[2]).toBe(0.15)
+  })
+  it('bear takes the history only when it is below g − 5', () => {
+    expect(gsOf(0.20, 0.10)[0]).toBe(0.10)
+    expect(gsOf(0.20, 0.18)[0]).toBe(0.15)
+  })
+  it('multiples: bear at the exit P/E − 5 (the first conservative delta), base and bull at the exit P/E; r, EPS, years fixed', () => {
+    const s = scenarios(v, price, hist(0.18), { bearDelta: 5 })
+    expect(s.rows.map(r => r.multiple)).toEqual([v.multiple.mid - 5, v.multiple.mid, v.multiple.mid])
+    const r = s.rows[0]
+    expect(r.fair).toBeCloseTo(fairValue(v.eps, r.g, v.wacc, r.multiple, v.years), 9)
+    expect(r.annualPct).toBeCloseTo(annualPctOf(v.eps, r.g, r.multiple, price, v.years), 9)
+    expect(r.marginPct).toBeCloseTo((r.fair / price - 1) * 100, 9)
+  })
+  it('base is the calculator itself', () => {
+    const b = scenarios(v, price, hist(0.18), { bearDelta: 5 }).rows[1]
+    expect(b.g).toBe(v.g)
+    expect(b.fair).toBeCloseTo(v.fair.mid, 9)
+    expect(b.annualPct).toBeCloseTo(v.annualPct.mid, 9)
+  })
+  it('the g warning: more than 5 points above the history, not at 5; always when the history is ≤ 0 and g > 0', () => {
     expect(G_GAP_PTS).toBe(5)
-    expect(scenarios(v, price, hist(v.g - 0.0501)).gAbove).toBe(true)
-    expect(scenarios(v, price, hist(v.g - 0.05)).gAbove).toBe(false)
-    expect(scenarios(v, price, hist(v.g + 0.2)).gAbove).toBe(false)
-    expect(scenarios(v, price, hist(null)).gAbove).toBe(false)
+    expect(scenarios(base(0.20), price, hist(0.1499), { bearDelta: 5 }).gAbove).toBe(true)
+    expect(scenarios(base(0.20), price, hist(0.15), { bearDelta: 5 }).gAbove).toBe(false)
+    expect(scenarios(base(0.03), price, hist(0), { bearDelta: 5 }).gAbove).toBe(true)
+    expect(scenarios(base(0), price, hist(0), { bearDelta: 5 }).gAbove).toBe(false)
+    expect(scenarios(base(0), price, hist(-0.1), { bearDelta: 5 }).gAbove).toBe(true)
+    expect(scenarios(base(0.20), price, hist(null), { bearDelta: 5 }).gAbove).toBe(false)
   })
-  it('names the basis of the history: 5, 3 or 1 year', () => {
-    expect(wrap(hist(0.04, '5y'))).toContain('by revenue growth over 5 fiscal years')
-    expect(wrap(hist(0.04, '3y'))).toContain('by revenue growth over 3 fiscal years')
-    expect(wrap(hist(0.04, '1y'))).toContain('by revenue growth over the last 12 months')
+  it('the warning’s wording: points above, the basis, the assumption it makes; never "wrong"', () => {
+    const h = wrap(hist(0.10, '5y'), { g: 0.20 })
+    expect(h).toContain('The g is 10.0 points above revenue growth (by revenue growth over 5 fiscal years): it assumes margin expansion or buybacks.')
+    expect(h.toLowerCase()).not.toContain('wrong')
+    expect(wrap(hist(0.10, '1y'), { g: 0.20 })).toContain('(one year, less stable)')
+    expect(wrap(hist(0.10, '5y'), { g: 0.20 })).not.toContain('(one year, less stable)')
   })
-  it('renders three rows, bear, base, bull, with the warning when g is above the history', () => {
-    const h = wrap(hist(v.g - 0.1))
-    expect(h.indexOf('Bear')).toBeLessThan(h.indexOf('Base'))
-    expect(h.indexOf('Base')).toBeLessThan(h.indexOf('Bull'))
-    expect(h).toContain('class="warning"')
-    expect(wrap(hist(v.g))).not.toContain('class="warning"')
+  it('bull above the growth the company can fund gets a ⚠️; not when within it or when unknown', () => {
+    expect(wrap(hist(0.18), { sust: gs(0.20) })).toMatch(/scn-bull[^]*⚠️[^]*Above the growth the company can fund/)
+    expect(wrap(hist(0.18), { sust: gs(0.40) })).not.toContain('⚠️')
+    expect(wrap(hist(0.18))).not.toContain('⚠️')
   })
-  it('says it is information only, not a forecast and not a rule', () => {
-    expect(wrap(hist(0.04))).toContain('Information only')
+  it('renders three rows, bear, base, bull, and says it is information only', () => {
+    const h = wrap(hist(0.18))
+    expect(h.indexOf('scn-bear')).toBeLessThan(h.indexOf('scn-base'))
+    expect(h.indexOf('scn-base')).toBeLessThan(h.indexOf('scn-bull'))
+    expect(h).toContain('Information only')
   })
   it('every text has Hebrew', () => {
     for (const k of SCENARIO_KEYS) expect(translate('he', k), k).not.toBe(translate('en', k))
+  })
+})
+
+describe('StockTab shows the implied %/year headline (qa survivor on #75)', () => {
+  it('StockTab renders <ImpliedHeadline outcome={outcome} />', () => {
+    const src = readFileSync(new URL('./longterm/StockTab.tsx', import.meta.url), 'utf8')
+    expect(src).toMatch(/import ImpliedHeadline from '\.\/ImpliedHeadline'/)
+    expect(src).toContain('<ImpliedHeadline outcome={outcome} />')
   })
 })
 
