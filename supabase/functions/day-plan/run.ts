@@ -12,6 +12,7 @@ import { parsePlanSettings, strategyHorizon, takenKey } from '../_shared/scan/pl
 import { parseDayPlan } from '../_shared/scan/planRows.ts'
 import { isClosedStatus, type DayPlanRow, type Plan, type PlanSettings } from '../_shared/scan/planTypes.ts'
 import { blockForLoss, lossBlocked, type LossState } from './loss.ts'
+import { earningsAlert, earningsMessage, reportsIn, withEarnings, type Calendar } from './earnings.ts'
 
 export type Mode = 'preopen' | 'live' | 'eod' | 'test'
 export const MODES: readonly Mode[] = ['preopen', 'live', 'eod', 'test']
@@ -166,6 +167,9 @@ export interface RunResult {
   msg: MessageContext
   /** live: today's daily loss state (loss.ts), for the 75% / 100% alerts; absent when not checked. */
   loss?: LossState | null
+  /** live: symbol → report date for the open plans with an earnings note (earnings.ts); index.ts warns once per symbol
+   * and day, for the symbols of the setups it sends. */
+  reports?: Map<string, string>
 }
 
 const EMPTY = (reply: Record<string, unknown>, msg: MessageContext): RunResult => ({ day: null, upserts: [], events: [], extraAlerts: [], fixedMessages: [], reply, watch: [], msg })
@@ -185,6 +189,8 @@ export interface PreopenInput {
    * worker's evening scan fetches their daily bars even when no plan holds them (the portfolio's price fallback).
    * null or missing: plan-only keep (for example when the trades read failed). */
   holdings?: readonly string[] | null
+  /** The earnings calendar (earnings.ts); null or absent: no earnings notes. */
+  earnings?: Calendar | null
 }
 
 /** The worker's symbol pattern (worker.py SYMBOL): a symbol it would drop from `keep` is not sent. */
@@ -260,7 +266,9 @@ export function runPreopen(i: PreopenInput): RunResult {
   const planned = new Set(carried.map(p => p.symbol))
   const rows = sessionRowsFromScan(scanCandidates(i.scan, i.scanDay).filter(c => !holdingOnlyRow(c, held, planned)), null, nextDay)
   const res = evaluateSession({ day: nextDay, now: i.now, rows, carried, settings: i.ctx.settings, tradesToday: 0 })
-  const listed = listedPlans(res.rows)
+  // Earnings notes on the next session's open plans; the evening message is followed by one warning listing them.
+  const planRows = withEarnings(res.rows, nextDay, i.earnings ?? null)
+  const listed = listedPlans(planRows)
   // The worker polls these symbols the next session: open plans first (5 for SCR/SCM, else 10), A: at most 14 kept by
   // the worker (PLAN_CAP), so order matters.
   const symbols = nextSessionSymbols(listed.map(({ p }) => p))
@@ -270,12 +278,15 @@ export function runPreopen(i: PreopenInput): RunResult {
   // The evening message is the setup of each order it lists: live runs do not alert them again.
   const setups: AlertRow[] = listed.filter(({ p }) => (p.status === 'waiting' || p.status === 'triggered') && p.quality != null && p.stop != null)
     .map(({ p }) => ({ plan_key: p.key, event: 'setup', trading_day: nextDay }))
+  const evening = preopenMessages(planRows, { scanDay: i.scanDay, nextDay, ctx: i.ctx.msg })
   return {
     day: nextDay,
-    upserts: changedRows(res.rows, i.nextStored, nextDay),
+    upserts: changedRows(planRows, i.nextStored, nextDay),
     events: [],
-    extraAlerts: [{ plan_key: `preopen:${nextDay}`, event: 'plan', trading_day: nextDay }, ...setups],
-    fixedMessages: preopenMessages(res.rows, { scanDay: i.scanDay, nextDay, ctx: i.ctx.msg }),
+    // the evening warning covers the next session: live does not warn again for these symbols
+    extraAlerts: [{ plan_key: `preopen:${nextDay}`, event: 'plan', trading_day: nextDay }, ...setups,
+      ...(evening.length ? [...reportsIn(planRows).keys()].map(s => earningsAlert(nextDay, s)) : [])],
+    fixedMessages: evening.length ? [...evening, ...earningsMessage(reportsIn(planRows))] : [],
     reply: { ok: true, scanDay: i.scanDay, nextDay, plans: listed.length, symbols, keep },
     watch: [],
     msg: i.ctx.msg,
@@ -331,6 +342,8 @@ export interface LiveInput {
   ctx: RunContext
   /** Today's daily loss state (loss.ts); null or absent: not checked, nothing is blocked for it. */
   loss?: LossState | null
+  /** The earnings calendar (earnings.ts); null or absent: no earnings notes. */
+  earnings?: Calendar | null
 }
 
 /** live / eod: evaluate today's session bars, upsert the changed rows of the evaluated symbols, and the events.
@@ -362,7 +375,8 @@ export function runLive(i: LiveInput): RunResult {
   const evaluated = new Set(rows.map(r => r.symbol))
   // The daily loss limit blocks today's unfilled orders (loss.ts); the loss alert says why, not a per-plan 'limit'.
   const loss = i.loss && i.loss.day === day ? i.loss : null
-  const next = res.rows.filter(r => evaluated.has(r.symbol) || !todayRows.has(r.symbol)).map(r => (loss?.locked ? { ...r, plans: blockForLoss(r.plans, loss) } : r))
+  const next = withEarnings(res.rows.filter(r => evaluated.has(r.symbol) || !todayRows.has(r.symbol)), day, i.earnings ?? null)
+    .map(r => (loss?.locked ? { ...r, plans: blockForLoss(r.plans, loss) } : r))
   const prev = next.map(r => todayRows.get(r.symbol)).filter((r): r is DayPlanRow => r != null)
   const events = diffEvents(prev, next, { day, now: i.now, settings: i.ctx.settings, sent: i.sent }).filter(e => !(e.kind === 'limit' && lossBlocked(e.plan)))
   const upserts = changedRows(next, i.todayStored, day)
@@ -379,6 +393,7 @@ export function runLive(i: LiveInput): RunResult {
     day, upserts, events, extraAlerts: [], fixedMessages: [],
     reply: { ok: true, asOf: res.asOf, evaluated: rows.length, upserted: upserts.length, watch: res.watch, ...(loss ? { lossUsed: Math.round(loss.used * 100) / 100 } : {}) },
     watch: res.watch, msg: i.ctx.msg, loss,
+    reports: reportsIn(next),
   }
 }
 

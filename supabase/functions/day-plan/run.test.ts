@@ -6,6 +6,7 @@ import {
 } from './run.ts'
 import type { Plan } from '../_shared/scan/planTypes.ts'
 import { LOSS_NOTE_KEY, lossState } from './loss.ts'
+import { NOTE_KEY as EARN_NOTE } from './earnings.ts'
 
 const DAY = '2026-12-02'
 const PREV = addSessions(DAY, -1)
@@ -82,6 +83,17 @@ describe('runLive', () => {
     expect(r.reply.lossUsed).toBeGreaterThanOrEqual(1)
     // a state for another day is ignored
     expect(runLive(live({ loss: { ...loss!, day: PREV } })).events.map(e => e.event)).toEqual(['setup'])
+  })
+
+  it('earnings: the gap plan gets the report note and the run reports it; no calendar, no note', () => {
+    const r = runLive(live({ earnings: { GAPUP: [DAY] } }))
+    const gap = r.upserts.find(u => u.symbol === 'GAPUP')!.payload.plans.find(p => p.strategy === 'gap')!
+    expect(gap.notes).toContainEqual({ key: EARN_NOTE, vars: { date: DAY } })
+    expect(r.reports?.get('GAPUP')).toBe(DAY)
+    expect(r.events.map(e => e.event)).toEqual(['setup'])
+    const none = runLive(live({}))
+    expect(none.upserts.find(u => u.symbol === 'GAPUP')!.payload.plans.find(p => p.strategy === 'gap')!.notes.map(n => n.key)).not.toContain(EARN_NOTE)
+    expect(none.reports?.size).toBe(0)
   })
 
   it('reply has the watch hints the worker reads ({s, every, score}), SPY every 10 minutes', () => {

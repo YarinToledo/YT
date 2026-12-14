@@ -6,16 +6,18 @@
 //   { mode: 'test' }                    a Telegram test message
 // `send: false` evaluates (and writes rows) without sending or recording alerts.
 // I/O only: the logic is in run.ts and the app's synced engine (_shared/scan). Outbound calls: PostgREST on
-// SUPABASE_URL with the service role, and the fixed Telegram sendMessage URL. It never places or changes orders.
+// SUPABASE_URL with the service role, the fixed Telegram sendMessage URL and, with FMP_API_KEY set, the fixed FMP earnings
+// calendar URL (once a day, cached in lt_reference 'earnings_cal'; earnings.ts). It never places or changes orders.
 // Every plan and message is a rule check from the course lessons, not a recommendation.
 // live also checks today's daily loss limit (loss.ts): Telegram at 75% and 100% of account_settings.daily_loss_limit_pct,
 // and at 100% today's unfilled orders are blocked. It reads account_settings, closed trades and cash_flows of the single user.
-// Secrets: INGEST_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, optional APP_URL. SUPABASE_URL and
+// Secrets: INGEST_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, optional APP_URL and FMP_API_KEY (earnings notes). SUPABASE_URL and
 // SUPABASE_SERVICE_ROLE_KEY are provided by Supabase. Needs the migration 20261202020000_day_plan.sql.
 import { nextSessionDay, sessionInfo, etDay } from '../_shared/scan/marketClock.ts'
 import { TEST_MESSAGE } from '../_shared/scan/planAlerts.ts'
 import { sendTelegram } from '../_shared/telegram.ts'
 import { LOSS_FLOWS_LIMIT, LOSS_TRADES_LIMIT, lossPaths, lossState, sendLossAlert, type CashFlowRow, type ClosedTradeRow, type LossSettingsRow, type LossState } from './loss.ts'
+import { cacheUsable, EARNINGS_KEY, earningsAlert, earningsMessage, fetchRange, FMP_EARNINGS, parseCached, parseFmpEarnings, type Calendar } from './earnings.ts'
 import {
   alertRowsAfterHead, contextFrom, daysBefore, etMidnightIso, eventMessages, freeMsgSlots, KEEP_DAYS, parseRequest, readHoldings, runLive, runPreopen, SCAN_READ_LIMIT,
   SENT_LOOKBACK_DAYS, splitUpserts, upsertBatches, type AlertRow, type RunResult, type SettingsRow, type SignalRow, type StoredAlert,
@@ -93,6 +95,32 @@ async function loadLoss(userId: string | null, day: string): Promise<LossState |
   }
 }
 
+/** The earnings calendar for plans of `day`: the lt_reference cache when usable, else one FMP call whose result (or
+ * failure) is cached. null without FMP_API_KEY or on any error: the plans then carry no earnings note. */
+async function loadCalendar(day: string, today: string, now: number): Promise<Calendar | null> {
+  const key = Deno.env.get('FMP_API_KEY')
+  if (!key) return null
+  try {
+    const cached = parseCached((await select<{ data: unknown }>(`lt_reference?select=data&key=eq.${EARNINGS_KEY}`))[0]?.data)
+    if (cacheUsable(cached, day, today, now)) return cached!.ok ? cached!.cal : null
+    const { from, to } = fetchRange(day)
+    let cal: Calendar | null = null
+    try {
+      const r = await fetch(`${FMP_EARNINGS}?from=${from}&to=${to}&apikey=${encodeURIComponent(key)}`, { redirect: 'error', signal: AbortSignal.timeout(10_000) })
+      if (r.ok) cal = parseFmpEarnings(await r.json())
+      else console.error(`day-plan: earnings calendar HTTP ${r.status}`)
+    } catch (e) {
+      console.error(`day-plan: earnings calendar: ${(e as Error).name}`)
+    }
+    const data = { from, to, fetched_at: now, ok: cal != null, cal: cal ?? {} }
+    await check(await db('lt_reference?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: [{ key: EARNINGS_KEY, as_of: today, data }] }))
+    return cal
+  } catch (e) {
+    console.error(`day-plan: earnings skipped: ${(e as Error).message}`)
+    return null
+  }
+}
+
 const loadSent = (today: string) =>
   select<StoredAlert>(`plan_alerts?select=plan_key,event,trading_day&trading_day=gte.${daysBefore(today, SENT_LOOKBACK_DAYS)}&limit=10000`)
 
@@ -145,10 +173,10 @@ async function load(mode: 'preopen' | 'live' | 'eod', symbols: string[] | null, 
     const scanDay = await latestDay('daily_scan', 'lte', today)
     const ok = scanDay != null && sessionInfo(scanDay).open
     const nextDay = ok ? nextSessionDay(scanDay!) : null
-    const [scan, nextStored, prev, holdings] = ok && nextDay! >= today
-      ? await Promise.all([scanRows(scanDay!), dayRows('day_plan', nextDay!), earlier(nextDay!), readHoldings(p => select<TradeRow>(p), ctx.userId)])
-      : [[], [], { earlierDay: null, earlierStored: [] }, null]
-    return { res: runPreopen({ now, scanDay, scan, nextStored, ...prev, sent, ctx, holdings }), sent }
+    const [scan, nextStored, prev, holdings, earnings] = ok && nextDay! >= today
+      ? await Promise.all([scanRows(scanDay!), dayRows('day_plan', nextDay!), earlier(nextDay!), readHoldings(p => select<TradeRow>(p), ctx.userId), loadCalendar(nextDay!, today, now)])
+      : [[], [], { earlierDay: null, earlierStored: [] }, null, null]
+    return { res: runPreopen({ now, scanDay, scan, nextStored, ...prev, sent, ctx, holdings, earnings }), sent }
   }
   if (!sessionInfo(today).open) {
     return { res: runLive({ mode, now, bars: [], symbols, todayStored: [], earlierStored: [], earlierDay: null, sent, trades: [], ctx }), sent }
@@ -156,14 +184,15 @@ async function load(mode: 'preopen' | 'live' | 'eod', symbols: string[] | null, 
   const want = symbols ? [...new Set([...symbols, 'SPY'])] : null
   const tradePath = `trades?select=symbol,direction,status,opened_at,investment_horizon&status=in.(OPEN,CLOSED)&opened_at=gte.${q(etMidnightIso(today))}`
     + (ctx.userId ? `&user_id=eq.${q(ctx.userId)}` : '') + '&limit=500'
-  const [bars, todayStored, prev, trades, loss] = await Promise.all([
+  const [bars, todayStored, prev, trades, loss, earnings] = await Promise.all([
     dayRows('session_bars', today, want ? `&symbol=in.${inList(want)}` : '', want ? want.length : 100),
     dayRows('day_plan', today),
     earlier(today),
     select<TradeRow>(tradePath),
     mode === 'live' ? loadLoss(ctx.userId, today) : Promise.resolve(null),
+    loadCalendar(today, today, now),
   ])
-  return { res: runLive({ mode, now, bars, symbols, todayStored, ...prev, sent, trades, ctx, loss }), sent }
+  return { res: runLive({ mode, now, bars, symbols, todayStored, ...prev, sent, trades, ctx, loss, earnings }), sent }
 }
 
 // ------------------------------------------------------------------------------------------------ handler
@@ -227,7 +256,13 @@ Deno.serve(async (req: Request) => {
         const isNew = new Set(fresh.map(a => `${a.plan_key}\u0000${a.event}`))
         kept = res.events.filter(e => isNew.has(`${e.key}\u0000${e.event}`))
         fixed = headNew ? res.fixedMessages : []
-        const messages = [...fixed, ...eventMessages(kept, res.day, res.msg)]
+        // live: one earnings warning for the setups sent now whose plan has a report in its window (once per symbol/day)
+        const reports = res.reports ?? new Map<string, string>()
+        const warn = [...new Set(kept.filter(e => e.kind === 'setup' && reports.has(e.symbol)).map(e => e.symbol))]
+        const earnRows = await insertAlerts(warn.map(s => earningsAlert(res.day!, s)))
+        fresh.push(...earnRows)
+        const earnMsgs = earningsMessage(new Map(earnRows.map(a => { const s = a.plan_key.split(':').pop()!; return [s, reports.get(s)!] })))
+        const messages = [...fixed, ...eventMessages(kept, res.day, res.msg), ...earnMsgs]
         // A: once the daily cap is reached the rest of this run's messages are dropped (their events stay recorded)
         slots = await reserveSlots(free, messages.length, res.day)
         for (const m of messages.slice(0, slots.length)) {
