@@ -169,12 +169,15 @@ export function lifeCycle(i: LifeCycleInput): LtLifeCycle {
   const ys = fy.length >= 6 ? [0, 1, 2, 3, 4, 5].map(omC) : []
   const slope = ys.length === 6 && ys.every(ok) ? marginSlope(ys as number[]) : null
   const vt5 = slope !== null ? slope <= -LC_VT5_SLOPE : ok(om0) && ok(omLast) ? om0 <= omLast - LC_VT5_DROP : null
+  const vt5Basis: LtLifeCycle['vt5Basis'] = slope !== null ? 'slope' : vt5 !== null ? 'drop' : null
+  const vt5Years = vt5Basis === 'slope' ? 5 : vt5Basis === 'drop' ? last : null
+  const vt5FromEnd = vt5Years !== null ? fy[vt5Years]?.end ?? null : null
 
   return {
     v: 1, stage, why,
     near: nearStage(v, stage),
     provisional: gBasis === '1y',
-    gBasis, g5, g3, g1, gUse, om, omTrend, capexInt, reinvest, roic, fcfNi, ocfNiExSbc, intCov, revM,
+    gBasis, vt5Basis, vt5Years, vt5FromEnd, g5, g3, g1, gUse, om, omTrend, capexInt, reinvest, roic, fcfNi, ocfNiExSbc, intCov, revM,
     end: t?.end ?? null, fyEnd: fy[0]?.end ?? null,
     vt: { vt1, vt2, vt3, vt4, vt5, vt6 },
   }
@@ -204,6 +207,9 @@ export function toLifeCycle(x: unknown): LtLifeCycle | undefined {
   return {
     v: 1, stage: o.stage, why: str('why'), near: isStage(o.near) ? o.near : null, provisional: o.provisional === true,
     gBasis: o.gBasis === '5y' || o.gBasis === '3y' || o.gBasis === '1y' ? o.gBasis : null,
+    vt5Basis: o.vt5Basis === 'slope' || o.vt5Basis === 'drop' ? o.vt5Basis : null,
+    vt5Years: Number.isInteger(o.vt5Years) && (o.vt5Years as number) >= 2 && (o.vt5Years as number) <= 5 ? (o.vt5Years as number) : null,
+    vt5FromEnd: typeof o.vt5FromEnd === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.vt5FromEnd) ? o.vt5FromEnd : null,
     g5: n('g5'), reinvest: n('reinvest'), ocfNiExSbc: n('ocfNiExSbc'), intCov: n('intCov'),
     g3: n('g3'), g1: n('g1'), gUse: n('gUse'), om: n('om'), omTrend: n('omTrend'), capexInt: n('capexInt'), roic: n('roic'),
     fcfNi: n('fcfNi'), revM: n('revM'), end: str('end'), fyEnd: str('fyEnd'),

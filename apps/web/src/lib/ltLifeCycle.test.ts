@@ -59,12 +59,22 @@ describe('v2.2: `last` follows the growth window (decline and VT5)', () => {
     expect(at([-10, 5]).stage).toBe('unknown')
     expect(at([-10, 5]).vt.vt5).toBeNull()
   })
+  it('vt5Basis / vt5Years / vt5FromEnd say how VT5 was decided', () => {
+    const full = at([10, 12, 14, 16, 18, 20])
+    expect([full.vt5Basis, full.vt5Years, full.vt5FromEnd]).toEqual(['slope', 5, '2020-12-31'])
+    const four = at([16, 20, 20, 20])
+    expect([four.gBasis, four.vt5Basis, four.vt5Years, four.vt5FromEnd]).toEqual(['3y', 'drop', 3, '2022-12-31'])
+    const two = at([10, 20])
+    expect([two.vt5Basis, two.vt5Years, two.vt5FromEnd]).toEqual([null, null, null])
+  })
   it('VT5 on a 5-year basis without a full slope compares FY0 with FY−5', () => {
     // a missing FY−2 margin (revenue 0) blocks the slope; FY−5 = 20%, FY0 = 16% → on
     const s = series([[1000, 160], [1000, 170], [0, 0], [1000, 200], [1000, 200], [1000, 200]])
     const lc = lifeCycle(input(s, { revY: 0 }))
     expect(lc.gBasis).toBe('5y')
     expect(lc.vt.vt5).toBe(true)
+    // a missing intermediate year: 5-year basis, but VT5 by 'drop', not 'slope' (site must not infer it from gBasis)
+    expect([lc.vt5Basis, lc.vt5Years]).toEqual(['drop', 5])
   })
 })
 

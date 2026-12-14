@@ -54,6 +54,12 @@ export interface LtLifeCycle {
   near: LtStage | null
   provisional: boolean
   gBasis: '5y' | '3y' | '1y' | null
+  /** How VT5 was decided (spec v2.2): 'slope' = least-squares trend over FY0…FY−5, 'drop' = FY0 against the margin
+   * vt5Years back; null when VT5 is null. Absent on lc stored before it. */
+  vt5Basis?: 'slope' | 'drop' | null
+  /** Fiscal years back to the start of VT5's window (5 for 'slope', `last` for 'drop'), and that year's end date. */
+  vt5Years?: number | null
+  vt5FromEnd?: string | null
   /** 5-year revenue CAGR (phase 1b; needs six fiscal years). Absent on lc stored before it. */
   g5?: Num
   g3: Num
