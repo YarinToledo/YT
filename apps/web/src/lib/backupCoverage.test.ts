@@ -27,10 +27,6 @@ function scriptTables(): string[] {
   return m[1].split(/\s+/).filter(Boolean).sort()
 }
 
-/** Tables site still has to add to BACKUP_TABLES. Remove a name here in the PR that adds it (this test then fails
- * if the two drift apart in either direction). */
-const JSON_BACKUP_PENDING_SITE = ['research_theses']
-
 describe('backups cover every user table (qa runbook §5.2)', () => {
   it('reads the user tables from the migrations', () => {
     const t = userTables()
@@ -44,8 +40,8 @@ describe('backups cover every user table (qa runbook §5.2)', () => {
   it('the Mac dump also keeps the day-plan tables', () => {
     expect(scriptTables()).toEqual(expect.arrayContaining(['market_signals', 'plan_alerts']))
   })
-  it('the JSON backup (BACKUP_TABLES) has every user table, apart from the ones pending for site', () => {
+  it('the JSON backup (BACKUP_TABLES) has every user table', () => {
     const missing = userTables().filter(t => !(t in BACKUP_TABLES))
-    expect(missing).toEqual(JSON_BACKUP_PENDING_SITE)
+    expect(missing).toEqual([])
   })
 })
