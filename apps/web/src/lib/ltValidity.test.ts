@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { translate } from './i18n'
 import { LC_INFL, LC_STARTUP_REV, LC_TAX, LC_VT5_DROP, LC_VT5_SLOPE } from './ltLifeCycle'
-import { LIFECYCLE_KEYS, pctOf, roicTaxPct, stageLabel, startupBar, trapNotes, validityOf } from './ltValidity'
+import { LIFECYCLE_KEYS, pctOf, roicTaxPct, stageLabel, startupBar, trapNotes, validityOf, vt5Note } from './ltValidity'
 import type { LtLifeCycle, LtStage } from './ltTypes'
 
 const lc = (stage: LtStage, more: Partial<LtLifeCycle> = {}): LtLifeCycle => ({
@@ -85,7 +85,7 @@ it('every life-cycle key has Hebrew', () => {
 
 describe('numbers in the texts come from the constants', () => {
   it('inflation, the VT5 drop and the ROIC tax', () => {
-    const trap = { v: 1 as const, stage: 'mature stable' as const, why: null, near: null, provisional: false, gBasis: '3y' as const, g3: 0, g1: 0, gUse: 0, om: 0.1, omTrend: 0,
+    const trap = { v: 1 as const, stage: 'mature stable' as const, why: null, near: null, provisional: false, gBasis: '3y' as const, vt5Basis: 'drop' as const, g3: 0, g1: 0, gUse: 0, om: 0.1, omTrend: 0,
       capexInt: null, roic: null, fcfNi: null, revM: null, end: null, fyEnd: null, vt: { vt1: false as const, vt2: null, vt3: null, vt4: true, vt5: true, vt6: null } }
     const notes = trapNotes(trap, false)
     expect(notes.map(n => n.vars)).toEqual([{ p: pctOf(LC_INFL) }, { n: pctOf(LC_VT5_DROP) }])
@@ -106,8 +106,29 @@ describe('phase 1b signs (VT2, VT3, VT6) and the six-year VT5', () => {
   it('null signs (data missing) show nothing', () => {
     expect(trapNotes({ ...base, gBasis: '3y', vt: vt({ vt2: null, vt3: null, vt6: null }) }, false)).toEqual([])
   })
-  it('VT5 names the slope on a five-year basis and the drop otherwise, from the constants', () => {
-    expect(trapNotes({ ...base, gBasis: '5y', vt: vt({ vt5: true }) }, false)[0]).toMatchObject({ key: expect.stringMatching(/a year or more over six/), vars: { n: pctOf(LC_VT5_SLOPE) } })
-    expect(trapNotes({ ...base, gBasis: '3y', vt: vt({ vt5: true }) }, false)[0]).toMatchObject({ key: expect.stringMatching(/below the oldest year kept/), vars: { n: pctOf(LC_VT5_DROP) } })
+  it('VT5 follows vt5Basis, not gBasis (lc stored with a five-year growth basis but a drop)', () => {
+    const n = trapNotes({ ...base, gBasis: '5y', vt5Basis: 'drop', vt5Years: 3, vt5FromEnd: '2023-09-30', vt: vt({ vt5: true }) }, false)[0]
+    expect(n).toMatchObject({ key: expect.stringMatching(/below FY\{y\}/), vars: { n: pctOf(LC_VT5_DROP), y: '2023', k: 3 } })
+  })
+})
+
+describe('vt5Note', () => {
+  const base = { v: 1 as const, stage: 'decline' as const, why: null, near: null, provisional: false, gBasis: '3y' as const, g3: -0.02, g1: -0.02, gUse: -0.02, om: 0.05, omTrend: -0.04,
+    capexInt: null, roic: null, fcfNi: null, revM: null, end: null, fyEnd: null, vt: { vt1: false as const, vt2: null, vt3: null, vt4: true, vt5: true, vt6: null } }
+  it('INTC: slope over 5 years from FY2020', () => {
+    expect(vt5Note({ ...base, vt5Basis: 'slope', vt5Years: 5, vt5FromEnd: '2020-12-26' })).toEqual({
+      key: 'The operating margin trends down by {n} points a year or more since FY{y} ({k} years back).', level: 'check', vars: { n: pctOf(LC_VT5_SLOPE), y: '2020', k: 5 },
+    })
+  })
+  it('AAPL: drop against FY2023, 3 years back', () => {
+    expect(vt5Note({ ...base, vt5Basis: 'drop', vt5Years: 3, vt5FromEnd: '2023-09-30' })).toEqual({
+      key: 'The newest fiscal-year operating margin is {n} points or more below FY{y} ({k} years back).', level: 'check', vars: { n: pctOf(LC_VT5_DROP), y: '2023', k: 3 },
+    })
+  })
+  it('years without a date, a basis without either, and an old lc without the fields', () => {
+    expect(vt5Note({ ...base, vt5Basis: 'drop', vt5Years: 2, vt5FromEnd: null }).vars).toEqual({ n: pctOf(LC_VT5_DROP), k: 2 })
+    expect(vt5Note({ ...base, vt5Basis: 'slope', vt5Years: null, vt5FromEnd: null }).vars).toEqual({ n: pctOf(LC_VT5_SLOPE) })
+    expect(vt5Note(base)).toEqual({ key: 'The operating margin fell over the fiscal years kept.', level: 'check' })
+    expect(vt5Note({ ...base, vt5Basis: null, vt5Years: null, vt5FromEnd: null }).vars).toBeUndefined()
   })
 })
