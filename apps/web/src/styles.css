@@ -1490,3 +1490,8 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
 .wr-range{display:block;font-size:11px;font-weight:400;color:var(--text);opacity:.8;white-space:nowrap}
 .wr-range.small,.wr-range.none{color:var(--muted);opacity:1}
 .expectancy-summary .wr-range{display:inline}
+
+/* Growth the company can fund (components/longterm/SustainNote.tsx): under the course calculator. */
+.lt-sust{margin:8px 0}
+.lt-sust p{margin:4px 0}
+.lt-sust b{white-space:nowrap}

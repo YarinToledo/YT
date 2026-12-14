@@ -1,9 +1,10 @@
 import { useId, useMemo, useState, type ReactElement } from 'react'
 import { useT } from '../../lib/i18n'
-import type { LtLifeCycle, LtMetrics } from '../../lib/ltTypes'
+import type { LtLifeCycle, LtMetrics, LtSustain } from '../../lib/ltTypes'
 import { gCurrencyWarning, gUsd } from '../../lib/ltCurrency'
 import { calculatorValidity } from '../../lib/ltValidity'
 import { ValidityNote } from './LifeCycle'
+import SustainNote from './SustainNote'
 import { money, num2, signedPct } from '../../lib/format'
 import { CRITERIA_SOURCES_V2, type LtCriteria } from '../../lib/ltCriteria'
 import { firstYear, freshSectorMed } from '../../lib/ltRules'
@@ -47,7 +48,7 @@ const SRC_SECOND = 'lesson5-options@1:18:18–1:25:04'
  * margin over the price, the implied %/year, the pass against the minimum margin and the warnings. With `inputs`
  * passed, it adds lesson 5's second way (invest3 §3.2) and the workshops' relative checks (PEG, forward path, GAAP gap,
  * the "P/E under 10" anchor; invest3 §2.6), and labels the method the value rule gates on (value.method). */
-export default function ValueCard({ outcome, criteria, price, epsNote, inputs, eps, asOf, rules, lc, currency }: {
+export default function ValueCard({ outcome, criteria, price, epsNote, inputs, eps, asOf, rules, lc, currency, sustain }: {
   outcome: ValueOutcome
   criteria: LtCriteria
   price: number | null
@@ -65,6 +66,8 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
   lc?: LtLifeCycle | null
   /** The filings' currency and flags (m.cur, m.flags): the g currency warning. Information only. */
   currency?: Pick<LtMetrics, 'cur' | 'flags'> | null
+  /** Growth the company can fund (m.gs) and the fiscal year of FY0 when known: the g check. Information only. */
+  sustain?: { gs?: LtSustain | null; fyYear?: string | null } | null
 }) {
   const t = useT()
   const min = criteria.value.minMarginPct, pref = criteria.value.preferredMarginPct
@@ -83,6 +86,7 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
   const validityLine = validity && <p className="lt-validity-line"><span className="subtle">{t('Validity range')}:</span> <ValidityNote v={validity} /></p>
   const curWarn = gCurrencyWarning(currency)
   const curNote = curWarn && <CurrencyNote cur={curWarn.cur} ltgPct={inputs?.ltgPct ?? null} />
+  const sustNote = sustain?.gs ? <SustainNote gs={sustain.gs} g={inputs?.ltgPct != null ? inputs.ltgPct / 100 : outcome.ok ? outcome.value.g : null} fyYear={sustain.fyYear ?? null} /> : null
 
   let course: ReactElement
   if (!outcome.ok) {
@@ -92,6 +96,7 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
         {extra && gateNote}
         {validityLine}
         {curNote}
+        {sustNote}
         <p className="warning">{t('The calculator needs: {list}', { list: outcome.missing.map(m => t(MISSING_TEXT[m])).join(', ') })}</p>
         <p className="hint">{t('Fair value = EPS × (1 + growth)^5 × P/E ÷ (1 + WACC)^5; margin = fair value ÷ price − 1 (invest-summary@00:19–03:07).')}</p>
       </article>
@@ -109,6 +114,7 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
         {extra && gateNote}
         {validityLine}
         {curNote}
+        {sustNote}
         <div className="lt-tiles">
           <div className="lt-tile"><span>{t('Fair value (middle)')}</span><b dir="ltr">{money(v.fair.mid)}</b></div>
           <div className="lt-tile"><span>{t('Margin over the price')}</span><b dir="ltr" className={v.pass ? 'positive' : 'warn'}>{pc(v.marginPct.mid)}</b></div>
