@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { gAboveSustainable, LT_SUST_TOL, sustainableGrowth, toSustain } from './ltSustainable'
+import { gAboveSustainable, gSustBound, LT_SUST_TOL, sustainableGrowth, toSustain } from './ltSustainable'
 import { toSeries } from './ltFacts'
 import { computeMetrics } from './ltMetrics'
 import { screenAll } from './ltRules'
@@ -50,14 +50,18 @@ describe('sustainableGrowth: (1 − payout) × ROE on start-of-period equity (Da
     expect(g.gSust).toBeNull()
     expect(g.why).toBe('non_positive')
   })
-  it('4. div undefined (series before phase 1b) → null, "missing"; div null (1b, not reported) → computed with 0', () => {
+  it('4. div undefined (series before phase 1b) → null, "missing"; v3: div null in TTM and every year → "missing" with gSustMax = ROE', () => {
     const missing = sustainableGrowth(series({}, 500))!
     expect(missing.gSust).toBeNull()
+    expect(missing.gSustMax).toBeNull()
     expect(missing.div).toBe('missing')
     expect(missing.why).toBe('missing_div')
-    const zero = sustainableGrowth(series({ div: null }, 500))!
-    expect(zero.div).toBe('assumed_zero')
-    expect(zero.gSust).toBeCloseTo(0.2, 9)
+    const none = sustainableGrowth(series({ div: null }, 500))!
+    expect(none.div).toBe('missing')
+    expect(none.why).toBe('no_div_tag')
+    expect(none.gSust).toBeNull()
+    expect(none.payout).toBeNull()
+    expect(none.gSustMax).toBeCloseTo(0.2, 9)
   })
   it('5. buyback 80 on case 1 → gSustBB = (1 − 120/100) × 0.2 = −4%', () => {
     const g = sustainableGrowth(series({ div: 40, buyback: 80 }, 500))!
@@ -127,12 +131,37 @@ describe('dividend source when the TTM line is null (spec §א, research decisio
     expect(g.payout).toBe(0)
     expect(g.gSust).toBeCloseTo(0.2, 9) // TTM ROE
   })
-  it('no div > 0 in any year → assumed zero (TTM ROE)', () => {
+  it('v3: dividend values exist and all are 0 (or below) → "reported_zero", payout 0 (TTM ROE)', () => {
     const s = { ...series({ div: null }, 500), fy: fy({ div: null }, { div: null }, { div: 0 }) }
     const g = sustainableGrowth(s)!
-    expect(g.div).toBe('assumed_zero')
+    expect(g.div).toBe('reported_zero')
     expect(g.divBasis).toBeNull()
+    expect(g.payout).toBe(0)
     expect(g.gSust).toBeCloseTo(0.2, 9)
+    const ttm0 = sustainableGrowth({ ...series({ div: 0 }, 500), fy: fy({ div: 0 }, { div: -3 }) })!
+    expect(ttm0.div).toBe('reported_zero')
+    expect(ttm0.divBasis).toBe('ttm')
+    expect(ttm0.payout).toBe(0)
+    const fy0 = sustainableGrowth({ ...series({ div: null, ni: 100 }, 500), fy: fy({ div: 0, ni: 80 }) })!
+    expect(fy0.div).toBe('reported_zero')
+    expect(fy0.divBasis).toBe('fy0')
+  })
+  it('v3 4ב: no dividend tag at all, ROE 20% → bound gSustMax = ROE: g 21% no flag, g 23% flag marked "max"', () => {
+    const g = sustainableGrowth({ ...series({ div: null }, 500), fy: fy({ div: null }, { div: null }) })!
+    expect(g.gSustMax).toBeCloseTo(0.2, 9)
+    expect(gAboveSustainable(0.21, g)).toBe(false)
+    expect(gAboveSustainable(0.23, g)).toBe(true)
+    expect(gSustBound(g)).toEqual({ v: g.gSustMax, kind: 'max' })
+    const known = sustainableGrowth(series({ div: 40 }, 500))!
+    expect(known.gSustMax).toBeNull()
+    expect(gSustBound(known)).toEqual({ v: known.gSust, kind: 'gSust' })
+    expect(gSustBound(sustainableGrowth(series({ div: 40 }, -5)))).toBeNull()
+  })
+  it('v3 4ב: FY0 reported 0 after a paying FY−1 → payout 0 from FY0, "stopped"', () => {
+    const g = sustainableGrowth({ ...series({ div: null }, 500), fy: fy({ div: 0, ni: 80 }, { div: 50 }) })!
+    expect(g.div).toBe('stopped')
+    expect(g.divBasis).toBe('fy0')
+    expect(g.payout).toBe(0)
   })
   it('TTM dividend reported → divBasis "ttm"', () => {
     expect(sustainableGrowth(series({ div: 40 }, 500))!.divBasis).toBe('ttm')
@@ -182,6 +211,9 @@ describe('dividend source when the TTM line is null (spec §א, research decisio
     expect(toSustain(JSON.parse(JSON.stringify(g)))).toEqual(g)
     expect(toSustain({ ...g, why: 'missing_equity' })!.why).toBe('missing_equity')
     expect(toSustain({ ...g, div: 'stopped' })!.div).toBe('stopped')
+    expect(toSustain({ ...g, div: 'reported_zero' })!.div).toBe('reported_zero')
+    expect(toSustain({ ...g, why: 'no_div_tag', gSustMax: 0.2 })).toMatchObject({ why: 'no_div_tag', gSustMax: 0.2 })
+    expect(toSustain({ ...g, gSustMax: 'x' })!.gSustMax).toBeNull()
     const { divBasis: _drop, ...old } = g
     expect(toSustain(old)!.divBasis).toBeNull()
   })

@@ -173,3 +173,30 @@ describe('ltFacts capex chain', () => {
     expect(s.fy[0].capex).toBe(30)
   })
 })
+
+describe('ltFacts dividend chain: PaymentsOfOrdinaryDividends as a fallback (spec §א v3; GOOGL from its Q2 2026 10-Q)', () => {
+  // GOOGL's own numbers, checked against SEC companyfacts on 14.12.2026: PaymentsOfDividends through Q1 2026, then
+  // PaymentsOfOrdinaryDividends for H1 and 9M 2026 (the same cash line: both tags carry H1/9M 2025 at 4,977M / 7,513M).
+  const q = (start: string, end: string, val: number, filed: string) => fact(start, end, val, filed, '10-Q', '0001652044-26-000001')
+  const facts = (withOrdinary: boolean): CompanyFacts => {
+    const usd = (rows: RawFact[]) => ({ units: { USD: rows } })
+    const ni = [fact('2025-01-01', '2025-12-31', 132170, '2026-02-04'), q('2025-01-01', '2025-09-30', 97000, '2025-10-29'), q('2026-01-01', '2026-09-30', 201239, '2026-10-29')]
+    const rev = [fact('2025-01-01', '2025-12-31', 400000, '2026-02-04'), q('2025-01-01', '2025-09-30', 290000, '2025-10-29'), q('2026-01-01', '2026-09-30', 330000, '2026-10-29')]
+    return { cik: 1652044, entityName: 'G', facts: { 'us-gaap': {
+      Revenues: usd(rev), NetIncomeLoss: usd(ni),
+      PaymentsOfDividends: usd([fact('2025-01-01', '2025-12-31', 10049, '2026-02-04'), q('2025-01-01', '2025-09-30', 7513, '2025-10-29'), q('2026-01-01', '2026-03-31', 2542, '2026-04-30')]),
+      ...(withOrdinary ? { PaymentsOfOrdinaryDividends: usd([q('2025-01-01', '2025-09-30', 7513, '2026-10-29'), q('2026-01-01', '2026-09-30', 8167, '2026-10-29')]) } : {}),
+    } } }
+  }
+  it('without the fallback the TTM dividend is null; with it TTM = FY2025 − 9M 2025 + 9M 2026', () => {
+    expect(toSeries(facts(false), TODAY)!.ttm!.div).toBeNull()
+    const s = toSeries(facts(true), TODAY)!
+    expect(s.ttm!.basis).toBe('ttm')
+    expect(s.ttm!.div).toBe(10049 - 7513 + 8167)
+    expect(s.fy[0].div).toBe(10049)
+  })
+  it('DividendsCommonStockCash (declared, not paid) is not read', () => {
+    expect(TAGS.div).toContain('us-gaap:PaymentsOfOrdinaryDividends')
+    expect(TAGS.div).not.toContain('us-gaap:DividendsCommonStockCash')
+  })
+})

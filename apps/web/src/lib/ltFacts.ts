@@ -28,7 +28,9 @@ export const TAGS = Object.freeze({
   // Depreciation (without amortization, so a little lower; tag order wins over filing date for da, see TAG_ORDER_FIRST), WMT stock pay as AllocatedShareBasedCompensationExpense,
   // GOOGL and WMT interest as InterestExpenseNonoperating / InterestExpenseDebt.
   da: ['us-gaap:DepreciationDepletionAndAmortization', 'us-gaap:DepreciationAndAmortization', 'us-gaap:DepreciationAmortizationAndAccretionNet', 'us-gaap:Depreciation', 'ifrs-full:DepreciationAndAmortisationExpense'],
-  div: ['us-gaap:PaymentsOfDividends', 'us-gaap:PaymentsOfDividendsCommonStock', 'ifrs-full:DividendsPaidClassifiedAsFinancingActivities'],
+  // PaymentsOfOrdinaryDividends: GOOGL's 10-Qs from Q2 2026 (same cash line; checked against SEC 14.12.2026).
+  // DividendsCommonStockCash is left out: it is declared, not paid, and a later filing would win over the paid line.
+  div: ['us-gaap:PaymentsOfDividends', 'us-gaap:PaymentsOfDividendsCommonStock', 'us-gaap:PaymentsOfOrdinaryDividends', 'ifrs-full:DividendsPaidClassifiedAsFinancingActivities'],
   sbc: ['us-gaap:ShareBasedCompensation', 'us-gaap:AllocatedShareBasedCompensationExpense', 'ifrs-full:AdjustmentsForSharebasedPayments'],
   intExp: ['us-gaap:InterestExpense', 'us-gaap:InterestExpenseNonoperating', 'us-gaap:InterestExpenseDebt', 'ifrs-full:FinanceCosts'],
   cash: ['us-gaap:CashAndCashEquivalentsAtCarryingValue', 'ifrs-full:CashAndCashEquivalents'],

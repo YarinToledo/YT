@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { cyclicalAuto, cyclicalShown, epsNormalized, finTag, industry, pbv, pbvJustified, toIndustry } from './ltIndustry'
+import { cyclicalAuto, cyclicalShown, epsNormalized, epsNormShown, finTag, industry, pbv, pbvJustified, toIndustry } from './ltIndustry'
+import { isFinancial } from './ltSector'
 import { toSeries } from './ltFacts'
 import { computeMetrics } from './ltMetrics'
 import { screenAll } from './ltRules'
@@ -85,25 +86,82 @@ function series(fy: [number, number, number][], t: Partial<Vals>, shares = 100):
   }
 }
 
-describe('epsNormalized (cyclicals): average FY operating margin × TTM revenue × current NI/OP ÷ shares', () => {
-  it('spec case: margins 10%, 20%, 30%; revenue 1000; NI/OP 0.75; 100 shares → 1.5', () => {
-    const s = series([[1000, 100, 80], [1000, 200, 150], [1000, 300, 200]], { rev: 1000, op: 200, ni: 150 })
-    const e = epsNormalized(s)!
-    expect(e.omAvg).toBeCloseTo(0.2, 9)
-    expect(e.eps).toBeCloseTo(1.5, 9)
-    expect(e.basis).toBe('om')
+describe('epsNormalized (spec §ב.3 v2): average clamped FY net margin × TTM revenue ÷ shares', () => {
+  it('spec case: net margins 10%, 20%, 30% on equal revenue; TTM revenue 1000; 100 shares → 2.0', () => {
+    const e = epsNormalized(series([[1000, 0, 100], [1000, 0, 200], [1000, 0, 300]], { rev: 1000 }))!
+    expect(e.nmAvg).toBeCloseTo(0.2, 9)
+    expect(e.eps).toBeCloseTo(2.0, 9)
     expect(e.n).toBe(3)
+    expect(e.why).toBeNull()
   })
-  it('an operating loss now → average net margin × revenue ÷ shares', () => {
-    const s = series([[1000, 100, 50], [1000, 200, 100], [1000, 300, 150]], { rev: 1000, op: -20, ni: -30 })
+  it('net margins −5%, −10%, 3% → nmAvg −4%, no EPS shown ("not profitable over the cycle")', () => {
+    const e = epsNormalized(series([[1000, 0, -50], [1000, 0, -100], [1000, 0, 30]], { rev: 1000 }))!
+    expect(e.nmAvg).toBeCloseTo(-0.04, 9)
+    expect(e.eps).toBeNull()
+    expect(e.why).toBe('not_profitable')
+  })
+  it('a year with revenue 1% of FY0 (or ≤ 0) is left out', () => {
+    const e = epsNormalized(series([[1000, 0, 100], [1000, 0, 200], [1000, 0, 300], [10, 0, -50], [0, 0, 5]], { rev: 1000 }))!
+    expect(e.n).toBe(3)
+    expect(e.nmAvg).toBeCloseTo(0.2, 9)
+  })
+  it('a net margin of −500% is clamped to −100%', () => {
+    const e = epsNormalized(series([[1000, 0, -5000], [1000, 0, 200], [1000, 0, 300]], { rev: 1000 }))!
+    expect(e.nmAvg).toBeCloseTo((-1 + 0.2 + 0.3) / 3, 9)
+  })
+  it('fewer than 3 kept years → nmAvg null, "few_years"', () => {
+    const e = epsNormalized(series([[1000, 0, 100], [1000, 0, 200]], { rev: 1000 }))!
+    expect(e.nmAvg).toBeNull()
+    expect(e.eps).toBeNull()
+    expect(e.why).toBe('few_years')
+  })
+  it('op 0 now: no ni ÷ op, the EPS stays finite (was ni/0 = Infinity)', () => {
+    const s = series([[1000, 100, 100], [1000, 200, 200], [1000, 300, 300]], { rev: 1000, op: 0, ni: 150 })
     const e = epsNormalized(s)!
-    expect(e.basis).toBe('nm')
-    expect(e.eps).toBeCloseTo(0.1 * 1000 / 100, 9)
+    expect(e.eps).toBeCloseTo(2.0, 9)
+    const ind = industry(s, { sector: 'Energy', subIndustry: null, sic: null })
+    expect(Number.isFinite(ind.epsNorm)).toBe(true)
+    expect(JSON.parse(JSON.stringify(ind)).epsNorm).toBeCloseTo(2.0, 9)
   })
-  it('no shares, no TTM revenue or no fiscal years → null', () => {
-    expect(epsNormalized({ ...series([[1000, 100, 80]], {}), shares: null })).toBeNull()
-    expect(epsNormalized(series([], {}))).toBeNull()
+  it('no shares or no TTM revenue → null', () => {
+    expect(epsNormalized({ ...series([[1000, 0, 100]], {}), shares: null })).toBeNull()
+    expect(epsNormalized(series([[1000, 0, 100]], { rev: null }))).toBeNull()
     expect(epsNormalized(null)).toBeNull()
+  })
+  it('shown only when the cyclical tag is on (manual mark wins, else auto) and nmAvg > 0', () => {
+    const on = industry(series([[1000, 0, 100], [1000, 0, 200], [1000, 0, 300]], {}), { sector: 'Energy', subIndustry: null, sic: null })
+    const off = industry(series([[1000, 0, 100], [1000, 0, 200], [1000, 0, 300]], {}), { sector: 'Health Care', subIndustry: null, sic: null })
+    expect(epsNormShown(on, undefined)).toBeCloseTo(2.0, 9)
+    expect(epsNormShown(on, false)).toBeNull()    // manual "not cyclical" wins
+    expect(epsNormShown(off, undefined)).toBeNull() // no cyclical tag: nothing shown
+    expect(epsNormShown(off, true)).toBeCloseTo(2.0, 9) // manual mark on a stock the sector misses
+    expect(epsNormShown(undefined, true)).toBeNull()
+  })
+  it('#43 fixtures: JOBY too few years; LCID nmAvg −100%, not shown; INTC nmAvg ≈ 5.3%, EPS positive', () => {
+    const load = (t: string) => toSeries(JSON.parse(readFileSync(new URL(`./__fixtures__/lt/${t}_facts.json`, import.meta.url), 'utf8')), TODAY)
+    const joby = epsNormalized(load('joby'))!
+    expect(joby.nmAvg).toBeNull()
+    expect(joby.why).toBe('few_years')
+    const lcid = epsNormalized(load('lcid'))!
+    expect(lcid.nmAvg).toBeCloseTo(-1, 9)
+    expect(lcid.eps).toBeNull()
+    const intc = epsNormalized(load('intc'))!
+    expect(intc.n).toBe(6)
+    expect(intc.nmAvg!).toBeCloseTo(0.053, 2)
+    expect(intc.eps!).toBeGreaterThan(0)
+  })
+})
+
+describe('isFinancial lives in ltSector (no import cycle between ltIndustry and ltMetrics)', () => {
+  it('GICS Financials, or SIC 6000–6799 except REITs (6798)', () => {
+    expect(isFinancial('Financials')).toBe(true)
+    expect(isFinancial('Energy', 6021)).toBe(false)
+    expect(isFinancial(null, 6021)).toBe(true)
+    expect(isFinancial(null, 6798)).toBe(false)
+  })
+  it('ltIndustry no longer imports ltMetrics', () => {
+    const src = readFileSync(new URL('./ltIndustry.ts', import.meta.url), 'utf8')
+    expect(src).not.toMatch(/from '\.\/ltMetrics'/)
   })
 })
 
