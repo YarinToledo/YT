@@ -19,6 +19,7 @@ import { money, num2, pct, qty, signedPct } from '../../lib/format'
 import { canShowAccountData } from '../../lib/loadState'
 import { AccountDataUnavailable } from '../PortfolioSummary'
 import type { LtCtx } from '../../pages/LongTerm'
+import DeltaExposure from './DeltaExposure'
 
 const TAG_TEXT: Record<SlotTag, string> = {
   pinned: 'Included by you',
@@ -502,7 +503,7 @@ const MODE_TEXT: Partial<Record<RuleMode, string>> = {
 const ST_MARK: Record<RuleStatus, string> = { pass: '✓', fail: '✗', na: '–', unknown: '?' }
 const SW_MISSING: Record<SecondWayMissing, string> = { price: 'a price', eps: 'an estimate year with a positive EPS', years: 'the fiscal year’s end date (within 10 years)', multiple: 'an exit P/E', wacc: 'the WACC' }
 const SCREEN_TO_RULE: Record<ScreenStatus, RuleStatus> = { pass: 'pass', near: 'fail', data: 'unknown', fail: 'fail' }
-const blankCall = { s: '', spot: '', strike: '', premium: '', expiry: '', contracts: '', eps: '', exitPe: '', analysts: '', current: '' }
+const blankCall = { s: '', spot: '', strike: '', premium: '', expiry: '', contracts: '', eps: '', exitPe: '', analysts: '', current: '', delta: '' }
 
 /** The lesson 5 long-dated call: break-even, required move, maximum loss, potential to the future value, stock against
  * call, and every §5.2 check with its citation; the payoff at expiry; and the §5.3 checks for a position already open
@@ -578,6 +579,7 @@ function LongCallCard({ ctx, px, portfolio, optionsPct }: { ctx: LtCtx; px: Reco
         <div className="field"><label htmlFor="lt-call-prem">{t('Premium per share')}</label><input id="lt-call-prem" inputMode="decimal" value={f.premium} onChange={set('premium')} /></div>
         <div className="field"><label htmlFor="lt-call-exp">{t('Expiry')}</label><input id="lt-call-exp" type="date" value={f.expiry} onChange={set('expiry')} /></div>
         <div className="field"><label htmlFor="lt-call-n">{t('Contracts')}</label><input id="lt-call-n" inputMode="numeric" value={f.contracts} onChange={set('contracts')} placeholder={String(o.sizing.contractsDefault)} /></div>
+        <div className="field"><label htmlFor="lt-call-delta">{t('Delta (from the broker, optional)')}</label><input id="lt-call-delta" inputMode="decimal" dir="ltr" value={f.delta} onChange={set('delta')} /></div>
       </div>
       <div className="lt-form-row">
         <div className="field"><label htmlFor="lt-call-eps">{t('EPS of the estimate year')}</label><input id="lt-call-eps" inputMode="decimal" value={f.eps} onChange={set('eps')} /></div>
@@ -609,6 +611,7 @@ function LongCallCard({ ctx, px, portfolio, optionsPct }: { ctx: LtCtx; px: Reco
           {svc && <div className="lt-tile"><span>{t('Stock / call to the future value')}</span><b dir="ltr">{signedPct(svc.stockToFvPct / 100, 1)} · {signedPct(svc.callToFvPct / 100, 1)}</b></div>}
         </div>
       ) : <p className="hint">{t('Example from the lesson: strike 12.5 + premium 3.5 on a price of 10.88 needs +47%.')}</p>}
+      <DeltaExposure x={{ kind, side, delta: n(f.delta), contracts, spot, portfolio }} />
       {K != null && prem != null && <PayoffChart kind={kind} side={side} strike={K} premium={prem} contracts={contracts} spot={spot} fv={fv} />}
       {fv != null && <p className="hint">{t('The future value is not discounted for the option, while the second way discounts it for the stock; both are shown as in the lesson (assumption).')}</p>}
 
