@@ -109,7 +109,8 @@ export interface Check {
  * silent until a beat newer than the last one seen arrives, so a longer limit (the close, the weekend) does not turn the
  * same old beat into a false "back". Disconnected: a fresh beat says connected=false. A disconnected beat raises an alert only in the session window (A: TWS restarts
  * itself every night and IBKR has weekend maintenance); outside it an already-open 'disconnected' stays open, so a quiet
- * evening does not send a false "back". */
+ * evening does not send a false "back". A live-account refusal (worker: paper only) counts in any window: it is the
+ * user's own login, not a nightly restart, and it stays until TWS is logged in again with the paper user. */
 export function classify(beat: Beat | null, prev: WatchState, now: number): Check {
   const window = silenceWindow(now)
   const beatAt = newest(beat?.at ?? null, prev.lastBeatAt)
@@ -118,7 +119,7 @@ export function classify(beat: Beat | null, prev: WatchState, now: number): Chec
   let status: WatchStatus = 'ok'
   const staleSincePrev = prev.status === 'silent' && !newerThan(beatAt, prev.lastBeatAt ?? prev.since)
   if (ageMin == null || ageMin > window.limitMin || staleSincePrev) status = 'silent'
-  else if (fresh && beat!.connected === false && (window.kind === 'session' || prev.status === 'disconnected')) status = 'disconnected'
+  else if (fresh && beat!.connected === false && (window.kind === 'session' || prev.status === 'disconnected' || beat!.liveAccount === true)) status = 'disconnected'
   return { status, window, beatAt, ageMin }
 }
 

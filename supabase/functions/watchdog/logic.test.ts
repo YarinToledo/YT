@@ -258,3 +258,16 @@ describe('TWS logged in to a live account (worker refuses: paper only)', () => {
     expect(back.text).toContain('TWS מחובר שוב')
   })
 })
+
+describe('live account outside the session window', () => {
+  it('alerts at once on a weekend too (a plain disconnect there stays quiet)', () => {
+    const sat = '2026-12-12T15:00:00Z'
+    const live = parseBeat({ v: 2, connected: false, live_account: true }, sat)!
+    const d = decide(live, INITIAL_STATE, at(sat))
+    expect(d.check.window.kind).toBe('closed')
+    expect(d.send).toBe('down')
+    expect(d.text).toContain('חשבון live')
+    expect(decide(beat(sat, false), INITIAL_STATE, at(sat)).send).toBeNull()
+  })
+})
+
