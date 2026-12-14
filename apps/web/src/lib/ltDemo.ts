@@ -63,7 +63,7 @@ export function demoMetrics(today: string): Record<string, LtMetrics> {
 
 /** A fictional life-cycle result (ltLifeCycle) for the demo; the stage follows stageOf on these values. */
 const lcDemo = (stage: LtStage, g3: number, om: number, omTrend: number, more: Partial<LtLifeCycle> = {}): LtLifeCycle => ({
-  v: 1, stage, why: null, near: null, provisional: false, gBasis: '3y', g5: null, g3, g1: g3, gUse: g3, om, omTrend,
+  v: 1, stage, why: null, near: null, provisional: false, gBasis: '3y', vt5Basis: 'drop', vt5Years: 3, vt5FromEnd: '2022-12-31', g5: null, g3, g1: g3, gUse: g3, om, omTrend,
   capexInt: 0.05, reinvest: 0.01, roic: om > 0 ? 0.15 : null, fcfNi: om > 0 ? 1 : null, ocfNiExSbc: om > 0 ? 0.9 : null, intCov: om > 0 ? 12 : null, revM: null, end: '2026-09-30', fyEnd: '2025-12-31',
   vt: { vt1: false, vt2: false, vt3: false, vt4: g3 < 0.03, vt5: false, vt6: false }, ...more,
 })

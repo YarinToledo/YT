@@ -76,7 +76,7 @@ export function stageOf(v: { fin: boolean; revM: Num; om: Num; gUse: Num; omTren
   if (!ok(v.revM) || !ok(v.om) || !ok(v.gUse)) return { stage: 'unknown', why: 'missing_data' }
   const { revM, om, gUse, omTrend, g1, omLast, profPrior = 0, nPrior = 0 } = v
   // v2.1: a loss counts as decline only after mostly profitable years: profPrior ≥ ceil(nPrior / 2) of the fiscal years
-  // before FY0 with a margin had one ≥ 0 (and the oldest kept one too, omLast).
+  // FY−1 … FY−last (v2.3) with a margin had one ≥ 0, and the one at `last` too (omLast).
   const lossAfterProfits = om < 0 && ok(omLast) && omLast >= 0 && nPrior > 0 && profPrior >= Math.ceil(nPrior / 2)
   if (revM < LC_STARTUP_REV && om < LC_STARTUP_OM) return { stage: 'start-up', why: null }
   if (om < 0 && gUse >= LC_YOUNG_G && (om < LC_SCALING_OM || !ok(omTrend) || omTrend <= LC_OM_UP)) return { stage: 'young growth', why: null }
@@ -136,8 +136,9 @@ export function lifeCycle(i: LifeCycleInput): LtLifeCycle {
   const roic = ok(t?.op) && ok(invested) && invested > 0 ? (t!.op * (1 - LC_TAX)) / invested : null
   const fcfNi = ok(i.fcf) && ok(i.ni) && i.ni > 0 ? i.fcf / i.ni : null
 
-  // v2.1: fiscal years before FY0 with an operating margin, and how many of them were profitable (all kept years).
-  const prior = fy.slice(1).map(y => divPos(y.op, y.rev)).filter(ok)
+  // v2.1: fiscal years before FY0 with an operating margin, and how many of them were profitable.
+  // v2.3: counted over the same window as `last` (FY−1 … FY−last), so every decline condition reads one window.
+  const prior = last === null ? [] : fy.slice(1, last + 1).map(y => divPos(y.op, y.rev)).filter(ok)
   const nPrior = prior.length, profPrior = prior.filter(m => m >= 0).length
   const v = { fin: i.fin, revM, om, gUse, omTrend, g1, omLast, profPrior, nPrior }
   const { stage, why } = stageOf(v)
@@ -169,12 +170,15 @@ export function lifeCycle(i: LifeCycleInput): LtLifeCycle {
   const ys = fy.length >= 6 ? [0, 1, 2, 3, 4, 5].map(omC) : []
   const slope = ys.length === 6 && ys.every(ok) ? marginSlope(ys as number[]) : null
   const vt5 = slope !== null ? slope <= -LC_VT5_SLOPE : ok(om0) && ok(omLast) ? om0 <= omLast - LC_VT5_DROP : null
+  const vt5Basis: LtLifeCycle['vt5Basis'] = slope !== null ? 'slope' : vt5 !== null ? 'drop' : null
+  const vt5Years = vt5Basis === 'slope' ? 5 : vt5Basis === 'drop' ? last : null
+  const vt5FromEnd = vt5Years !== null ? fy[vt5Years]?.end ?? null : null
 
   return {
     v: 1, stage, why,
     near: nearStage(v, stage),
     provisional: gBasis === '1y',
-    gBasis, g5, g3, g1, gUse, om, omTrend, capexInt, reinvest, roic, fcfNi, ocfNiExSbc, intCov, revM,
+    gBasis, vt5Basis, vt5Years, vt5FromEnd, g5, g3, g1, gUse, om, omTrend, capexInt, reinvest, roic, fcfNi, ocfNiExSbc, intCov, revM,
     end: t?.end ?? null, fyEnd: fy[0]?.end ?? null,
     vt: { vt1, vt2, vt3, vt4, vt5, vt6 },
   }
@@ -204,6 +208,9 @@ export function toLifeCycle(x: unknown): LtLifeCycle | undefined {
   return {
     v: 1, stage: o.stage, why: str('why'), near: isStage(o.near) ? o.near : null, provisional: o.provisional === true,
     gBasis: o.gBasis === '5y' || o.gBasis === '3y' || o.gBasis === '1y' ? o.gBasis : null,
+    vt5Basis: o.vt5Basis === 'slope' || o.vt5Basis === 'drop' ? o.vt5Basis : null,
+    vt5Years: Number.isInteger(o.vt5Years) && (o.vt5Years as number) >= 2 && (o.vt5Years as number) <= 5 ? (o.vt5Years as number) : null,
+    vt5FromEnd: typeof o.vt5FromEnd === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.vt5FromEnd) ? o.vt5FromEnd : null,
     g5: n('g5'), reinvest: n('reinvest'), ocfNiExSbc: n('ocfNiExSbc'), intCov: n('intCov'),
     g3: n('g3'), g1: n('g1'), gUse: n('gUse'), om: n('om'), omTrend: n('omTrend'), capexInt: n('capexInt'), roic: n('roic'),
     fcfNi: n('fcfNi'), revM: n('revM'), end: str('end'), fyEnd: str('fyEnd'),

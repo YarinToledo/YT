@@ -45,6 +45,14 @@ describe('v2.2: `last` follows the growth window (decline and VT5)', () => {
   it('(c) [−10, −4, −3, +3, −2, −1]: FY−5 negative → unknown (FY−3 alone would not decide it)', () => {
     expect(at([-10, -4, -3, 3, -2, -1]).stage).toBe('unknown')
   })
+  it('v2.3: profPrior / nPrior count only FY−1 … FY−last (6 years, FY−5 revenue 0 → 3-year basis)', () => {
+    // margins FY0…FY−4 = −10, −4, −3, +2, +5; FY−5 revenue 0, so g5 is null and last = FY−3: 1 of 3 profitable
+    const s = series([...[-10, -4, -3, 2, 5].map(m => [1000, 10 * m] as [number, number]), [0, 0]])
+    const lc = lifeCycle(input(s, { revY: 0 }))
+    expect(lc.gBasis).toBe('3y')
+    expect(lc.stage).toBe('unknown')     // counting FY−4 too (2 of 4) would give decline
+    expect(lc.why).toBe('loss_no_growth')
+  })
   it('the case that changes from v2.1: [−10, +1, +2, +3, −1, −2] was decline on FY−3, now unknown on FY−5', () => {
     expect(at([-10, 1, 2, 3, -1, -2]).stage).toBe('unknown')
   })
@@ -59,12 +67,22 @@ describe('v2.2: `last` follows the growth window (decline and VT5)', () => {
     expect(at([-10, 5]).stage).toBe('unknown')
     expect(at([-10, 5]).vt.vt5).toBeNull()
   })
+  it('vt5Basis / vt5Years / vt5FromEnd say how VT5 was decided', () => {
+    const full = at([10, 12, 14, 16, 18, 20])
+    expect([full.vt5Basis, full.vt5Years, full.vt5FromEnd]).toEqual(['slope', 5, '2020-12-31'])
+    const four = at([16, 20, 20, 20])
+    expect([four.gBasis, four.vt5Basis, four.vt5Years, four.vt5FromEnd]).toEqual(['3y', 'drop', 3, '2022-12-31'])
+    const two = at([10, 20])
+    expect([two.vt5Basis, two.vt5Years, two.vt5FromEnd]).toEqual([null, null, null])
+  })
   it('VT5 on a 5-year basis without a full slope compares FY0 with FY−5', () => {
     // a missing FY−2 margin (revenue 0) blocks the slope; FY−5 = 20%, FY0 = 16% → on
     const s = series([[1000, 160], [1000, 170], [0, 0], [1000, 200], [1000, 200], [1000, 200]])
     const lc = lifeCycle(input(s, { revY: 0 }))
     expect(lc.gBasis).toBe('5y')
     expect(lc.vt.vt5).toBe(true)
+    // a missing intermediate year: 5-year basis, but VT5 by 'drop', not 'slope' (site must not infer it from gBasis)
+    expect([lc.vt5Basis, lc.vt5Years]).toEqual(['drop', 5])
   })
 })
 
