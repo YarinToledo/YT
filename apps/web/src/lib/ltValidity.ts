@@ -125,11 +125,31 @@ export const startupBar = () => `$${LC_STARTUP_REV / 1e6}M`
 /** The ROIC row's tax assumption in percent, from LC_TAX. */
 export const roicTaxPct = () => pctOf(LC_TAX)
 
-export interface TrapNote { key: string; level: 'warn' | 'check'; vars?: Record<string, number> }
+export interface TrapNote { key: string; level: 'warn' | 'check'; vars?: Record<string, number | string> }
+
+/** VT5's note from the basis the backend used (lc.vt5Basis): the slope over six fiscal years or the drop from an
+ * earlier year, named by its fiscal year (the year vt5FromEnd falls in) and how many years back (vt5Years). An lc
+ * stored before these fields existed, or with them null, gets a general note without a year. */
+export function vt5Note(lc: LtLifeCycle): TrapNote {
+  const k = lc.vt5Years ?? null
+  const y = lc.vt5FromEnd ? lc.vt5FromEnd.slice(0, 4) : null
+  if (lc.vt5Basis === 'slope') {
+    const n = pctOf(LC_VT5_SLOPE)
+    if (y && k) return { key: 'The operating margin trends down by {n} points a year or more since FY{y} ({k} years back).', level: 'check', vars: { n, y, k } }
+    if (k) return { key: 'The operating margin trends down by {n} points a year or more over the last {k} fiscal years.', level: 'check', vars: { n, k } }
+    return { key: 'The operating margin trends down by {n} points a year or more.', level: 'check', vars: { n } }
+  }
+  if (lc.vt5Basis === 'drop') {
+    const n = pctOf(LC_VT5_DROP)
+    if (y && k) return { key: 'The newest fiscal-year operating margin is {n} points or more below FY{y} ({k} years back).', level: 'check', vars: { n, y, k } }
+    if (k) return { key: 'The newest fiscal-year operating margin is {n} points or more below {k} years back.', level: 'check', vars: { n, k } }
+    return { key: 'The newest fiscal-year operating margin is {n} points or more below an earlier fiscal year.', level: 'check', vars: { n } }
+  }
+  return { key: 'The operating margin fell over the fiscal years kept.', level: 'check' }
+}
 
 /** Value-trap notes (§4), most important first: the combined warning (needs G2's pass from the rule screen), then
- * the cash-return signs (VT1, VT3), then VT2, VT6, VT4 and VT5. A null sign (data missing) shows nothing. VT5 reads the
- * six-year slope when the growth basis is five years (ltLifeCycle), else the drop from the oldest year kept.
+ * the cash-return signs (VT1, VT3), then VT2, VT6, VT4 and VT5 (vt5Note). A null sign (data missing) shows nothing.
  * Information only. */
 export function trapNotes(lc: LtLifeCycle | null | undefined, g2Pass: boolean): TrapNote[] {
   if (!lc) return []
@@ -142,9 +162,7 @@ export function trapNotes(lc: LtLifeCycle | null | undefined, g2Pass: boolean): 
   if (lc.vt.vt2) out.push({ key: 'Buybacks while debt did not fall.', level: 'check' })
   if (lc.vt.vt6) out.push({ key: 'Buybacks while the diluted share count did not fall: they may only offset dilution.', level: 'check' })
   if (lc.vt.vt4) out.push({ key: 'Revenue grows slower than inflation ({p}%, an assumption).', level: 'check', vars: { p: pctOf(LC_INFL) } })
-  if (lc.vt.vt5) out.push(lc.gBasis === '5y'
-    ? { key: 'The operating margin trends down by {n} points a year or more over six fiscal years.', level: 'check', vars: { n: pctOf(LC_VT5_SLOPE) } }
-    : { key: 'The newest fiscal-year operating margin is {n} points or more below the oldest year kept.', level: 'check', vars: { n: pctOf(LC_VT5_DROP) } })
+  if (lc.vt.vt5) out.push(vt5Note(lc))
   return out
 }
 
@@ -160,9 +178,8 @@ export const LIFECYCLE_KEYS: readonly string[] = Object.freeze([
   'Buybacks above profit or free cash flow, over the last 12 months and over 3 years.',
   'Buybacks above profit or free cash flow over the last 12 months (to check).',
   'Revenue grows slower than inflation ({p}%, an assumption).',
-  'The newest fiscal-year operating margin is {n} points or more below the oldest year kept.',
   'ROIC (approximate, {p}% tax assumed)', '5 fiscal years, per year',
-  'Buybacks while debt did not fall.', 'Dividends above profit, or dividends and buybacks above free cash flow, over the last 12 months (to check).', 'Dividends above profit, or dividends and buybacks above free cash flow, over the last 12 months and over 3 years.', 'Buybacks while the diluted share count did not fall: they may only offset dilution.', 'The operating margin trends down by {n} points a year or more over six fiscal years.',
+  'Buybacks while debt did not fall.', 'Dividends above profit, or dividends and buybacks above free cash flow, over the last 12 months (to check).', 'Dividends above profit, or dividends and buybacks above free cash flow, over the last 12 months and over 3 years.', 'Buybacks while the diluted share count did not fall: they may only offset dilution.', 'The operating margin trends down by {n} points a year or more since FY{y} ({k} years back).', 'The operating margin trends down by {n} points a year or more over the last {k} fiscal years.', 'The operating margin trends down by {n} points a year or more.', 'The newest fiscal-year operating margin is {n} points or more below FY{y} ({k} years back).', 'The newest fiscal-year operating margin is {n} points or more below {k} years back.', 'The newest fiscal-year operating margin is {n} points or more below an earlier fiscal year.', 'The operating margin fell over the fiscal years kept.',
   '(Capex − depreciation) ÷ revenue (net reinvestment)', '(Operating cash flow − stock-based pay) ÷ net income',
   'Operating income ÷ interest expense', 'Without stock-based pay: {x}',
 ])

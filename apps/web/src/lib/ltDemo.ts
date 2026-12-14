@@ -74,7 +74,7 @@ const DEMO_LC: Record<string, LtLifeCycle> = {
   TIDALC: lcDemo('high growth', 0.33, 0.3, 0.03),
   ORBITL: lcDemo('mature growth', 0.18, 0.28, 0.02, { near: 'high growth' }),
   CEDARH: lcDemo('mature stable', 0.07, 0.12, 0, { near: 'mature growth' }),
-  PINNAC: lcDemo('mature stable', 0.02, 0.08, -0.03, { vt: { vt1: 'check', vt2: true, vt3: 'check', vt4: true, vt5: true, vt6: true } }),
+  PINNAC: lcDemo('mature stable', 0.02, 0.08, -0.03, { gBasis: '5y', g5: 0.02, vt5Basis: 'slope', vt5Years: 5, vt5FromEnd: '2020-12-31', vt: { vt1: 'check', vt2: true, vt3: 'check', vt4: true, vt5: true, vt6: true } }),
   SOLACE: lcDemo('unknown', -0.04, -0.01, -0.02, { why: 'loss_no_growth', roic: null }),
   MERIDP: lcDemo('n/a', 0.1, 0.3, 0, { why: 'financial', om: null, omTrend: null, roic: null }),
 }
