@@ -2,8 +2,9 @@
 # Usage on the server:  cp .env.example .env  →  edit .env  →  docker compose up -d --build
 services:
   ib-gateway:
-    # Community image that runs IB Gateway headless with IBC. Pin a version tag after the first successful run.
-    image: ghcr.io/gnzsnz/ib-gateway:stable
+    # Community image that runs IB Gateway headless with IBC. It holds the IBKR login, so it is pinned to a digest:
+    # 10.50.1k = the "stable" tag on 15.12.2026. To update, see README "Updating the IB Gateway image".
+    image: ghcr.io/gnzsnz/ib-gateway:10.50.1k@sha256:18a1f97aece266ac674a25fd863056c337e399ee61b564bad6c97d933e5dce2f
     restart: always
     environment:
       TWS_USERID: ${TWS_USERID}

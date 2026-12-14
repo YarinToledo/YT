@@ -205,9 +205,9 @@ LINK = {"ok": True}  # False after TWS reports it lost its connection to IBKR (1
 # on: IBKR refuses data because the same user is logged in from another address (the paper login shares the live one's
 # data). TWS itself stays connected, so nothing else tells. Cleared by a probe that brings bars, or by a new connection.
 BLOCK: dict = {"on": False, "since": None}
-LIVE = {"why": ""}
-# The backup bar source (BACKUP_SOURCE), set in main(); None = off. last_ok/symbols feed the heartbeat.
-BACKUP: dict = {"src": None, "last_ok": None, "symbols": 0, "failing": False}  # set while the worker refuses the TWS session as not paper (not_paper), cleared on a paper connect
+LIVE = {"why": ""}  # set while the worker refuses the TWS session as not paper (not_paper), cleared on a paper connect
+# The backup bar source (BACKUP_SOURCE), set in main(); None = off. last_ok/symbols/failing feed the heartbeat.
+BACKUP: dict = {"src": None, "last_ok": None, "symbols": 0, "failing": False}
 
 
 def wall_et() -> datetime:

@@ -877,6 +877,25 @@ class BackupSourceTests(unittest.TestCase):
         self.push.assert_not_called()
         self.live.assert_not_called()
 
+    def test_a_failure_then_a_success_clears_failing(self):
+        d, src = self.day(), self.source(fail=TimeoutError("slow"))
+        with self.assertLogs("worker", "WARNING"):
+            run(worker.job_backup(src, d, at(DAY, self.now)))
+        self.assertTrue(worker.BACKUP["failing"])
+        src.fail = None
+        with self.assertLogs("worker", "INFO") as logs:
+            run(worker.job_backup(src, d, at(DAY, "10:25:30")))
+        self.assertFalse(worker.BACKUP["failing"])
+        self.assertTrue(any("answers again" in m for m in logs.output))
+        self.assertEqual(worker.BACKUP["symbols"], 3)
+        worker.BACKUP["src"] = src
+        self.assertFalse(worker.heartbeat_row(False, d, at(DAY, "10:25:30"))["payload"]["backup"]["failing"])
+        # a second failure streak is logged again
+        src.fail = TimeoutError("slow again")
+        with self.assertLogs("worker", "WARNING") as logs:
+            run(worker.job_backup(src, d, at(DAY, "10:30:30")))
+        self.assertTrue(any("slow again" in m for m in logs.output))
+
     def test_when_the_backup_is_due(self):
         d, src = self.day(), self.source()
         now = at(DAY, self.now)
