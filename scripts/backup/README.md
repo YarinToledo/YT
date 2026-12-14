@@ -37,8 +37,15 @@ Setup, once:
    log in `~/Library/Logs/tradepilot-backup.log`). A run missed while the Mac sleeps runs on wake. After an update to
    these scripts (for example the move from weekly to daily), run `install.sh` again.
 
-The `.env` is read as plain `KEY=value` lines, never run as shell, so a password with `$`, `&`, `!`, `#` or a space
-works as is (surrounding quotes are optional and removed).
+The `.env` is read as plain `KEY=value` lines, never run as shell, so `$`, `&`, `!` or a space in the line is not
+expanded by the shell (surrounding quotes are optional and removed). The value is still a URI, though: inside the
+password, percent-encode the characters that have a meaning in a URI, at least `%` → `%25`, `#` → `%23`, `@` → `%40`,
+`/` → `%2F`, `?` → `%3F` and `:` → `%3A`. Otherwise pg_dump reads the URI wrongly (a `#` cuts it short, a bare `%`
+is an invalid percent-encoded token).
+
+The log (`~/Library/Logs/tradepilot-backup.log`) is private (600) and never holds pg_dump's error text, only its class
+(`network`, `auth` or `other`): that text can contain the password. To see the full error, run `pg_dump` by hand in
+Terminal with the same URL (the output stays on your screen).
 
 **Repo under ~/Downloads, ~/Documents or ~/Desktop** (install.sh warns): macOS privacy protection may stop launchd's
 `/bin/bash` from reading the script and `.env` there, so the scheduled run fails with `Operation not permitted` in the

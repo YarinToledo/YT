@@ -20,6 +20,8 @@ esac
 chmod +x "$HERE/backup-db.sh"
 
 mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+# The log is private: readable by this user only (backup-db.sh keeps it 600 too).
+touch "$LOG" && chmod 600 "$LOG"
 sed -e "s#__SCRIPT__#$HERE/backup-db.sh#" -e "s#__LOG__#$LOG#" "$HERE/$LABEL.plist" > "$DEST"
 plutil -lint "$DEST" >/dev/null
 
