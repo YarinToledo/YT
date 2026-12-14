@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filingsMessage, filingUrl, LOOKBACK_DAYS, newFilings, parseRecent, seenCutoff, seenRows, type FoundFiling } from './filings.ts'
+import { secLimited, filingsMessage, filingUrl, LOOKBACK_DAYS, newFilings, parseRecent, seenCutoff, seenRows, type FoundFiling } from './filings.ts'
 import { MODE_CALLERS, parseRequest } from './jobs.ts'
 
 const TODAY = '2026-12-14'
@@ -66,3 +66,14 @@ describe('mode', () => {
     expect(parseRequest({ mode: 'filings', dryRun: 'yes' }).ok).toBe(false)
   })
 })
+
+describe('secLimited', () => {
+  it('429 and 403 stop the run; other failures only skip a company', () => {
+    expect(secLimited(429)).toBe(true)
+    expect(secLimited(403)).toBe(true)
+    expect(secLimited(404)).toBe(false)
+    expect(secLimited(500)).toBe(false)
+    expect(secLimited(200)).toBe(false)
+  })
+})
+
