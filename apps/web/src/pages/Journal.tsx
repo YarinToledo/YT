@@ -11,6 +11,7 @@ import { useTargetR } from '../lib/targetR'
 import { px, qty, rMult, shortDate, signedMoney, tone } from '../lib/format'
 import { useTradeDialog } from '../components/TradeDialog'
 import { downloadTradesCsv } from './Settings'
+import JournalReview, { ReviewTags } from '../components/JournalReview'
 
 const FILTERS: ('ALL' | TradeStatus)[] = ['ALL', 'CLOSED', 'OPEN', 'PLANNED', 'CANCELLED']
 
@@ -100,6 +101,7 @@ export default function Journal() {
             <p className="journal-caution">{label('Reaching a level is not a fill. The order of stop and target is unknown; this is not a backtest.', 'הגעה לרמה אינה ביצוע. לא ידוע מה קרה קודם, סטופ או יעד; זו לא בדיקת עבר.')}</p>
           </section>
         </div>
+        <JournalReview trades={matching} />
       </>}
       {hasData && long && <>
         <div className="journal-metrics journal-long-metrics">
@@ -176,7 +178,7 @@ export default function Journal() {
                     <td className="num"><bdi>{rMult(rAt(t, t.eod_price))}</bdi></td>
                     {(() => { const x = targetR(t, target); return <td className={`num ${tone(x ?? 0)}`}>{rMult(x)}</td> })()}</>}
                     <td><span className={`pill ${t.status}`}>{tr(t.status)}</span></td>
-                    <td title={t.notes ?? ''} style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.notes ?? '—'}</td>
+                    <td title={t.notes ?? ''} style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.notes ?? (t.mistakes?.length || t.emotions?.length ? '' : '—')}<ReviewTags trade={t} /></td>
                     <td>
                       <div className="row-actions">
                         {t.status === 'OPEN' && <button className="btn sm" onClick={() => openDialog(t, 'close')}>{tr('Close')}</button>}

@@ -1475,3 +1475,21 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
 .lt-validity.inline{display:inline;margin-inline-start:6px}
 .lt-validity .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .lt-sbc{display:block;font-size:12px;color:var(--muted)}
+
+/* Trade review in the trade dialog: rules checklist, mistake and emotion chips. */
+.review{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.review summary{cursor:pointer;font-weight:650;min-height:32px;padding:4px 0;line-height:24px}
+.review-count{color:var(--muted);font-weight:400;font-size:.875rem}
+.review-group{border:0;margin:12px 0 0;padding:0;min-width:0}
+.review-group legend{font-size:.875rem;color:var(--muted);margin-bottom:6px;padding:0}
+.review-rules{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.review .review-rules label{display:flex;gap:10px;align-items:center;line-height:1.4;cursor:pointer;font-size:.9375rem;color:var(--text);margin:0;min-height:32px}
+.review .review-rules input{width:20px;height:20px;min-height:0;flex:none;margin:0;padding:0;accent-color:var(--gold)}
+.review-chips{display:flex;flex-wrap:wrap;gap:6px}
+.review-chip{min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--text);font-size:.875rem}
+.review-chip.on{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 18%,transparent);color:var(--text)}
+.review-chip:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.link-btn{background:none;border:0;padding:0;color:var(--gold);text-decoration:underline;font:inherit;cursor:pointer}
+.review-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.review-tag{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.review-tag.mistake{border-color:#e2767655;color:var(--red)}

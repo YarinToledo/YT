@@ -1,3 +1,4 @@
+import { parseChecklist, parseTags } from './tradeReview'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { DEFAULT_SETTINGS, type AccountSettings, type CashFlow, type Trade, type TradeInput, type WatchItem } from './types'
 
@@ -60,22 +61,31 @@ export function takeSigningOut(): boolean {
 // ---------------------------------------------------------------------------
 const num = (v: unknown) => (v == null ? null : Number(v))
 
-/**
- * best_price / eod_price come from migration 20261125000000_trade_excursion.sql. Until it is applied the
- * columns don't exist, so retry without them when they are empty and explain when they aren't.
- */
-async function withExcursionFallback(
+/** Columns that come from later migrations. Until one is applied its columns don't exist: the write is retried
+ * without them when they are empty, and explained when they aren't. */
+const OPTIONAL_COLUMNS: readonly { cols: readonly (keyof TradeInput)[]; filled(row: Partial<TradeInput>): boolean; message: string }[] = [
+  // migration 20261125000000_trade_excursion.sql
+  { cols: ['best_price', 'eod_price'], filled: r => r.best_price != null || r.eod_price != null,
+    message: 'Run the trade_excursion migration in Supabase to save the best and end-of-day prices.' },
+  // migration trade_review (backend)
+  { cols: ['mistakes', 'emotions', 'checklist'], filled: r => Boolean(r.mistakes?.length || r.emotions?.length || (r.checklist && Object.keys(r.checklist.items).length)),
+    message: 'Run the trade_review migration in Supabase to save mistakes, emotions and the rules checklist.' },
+]
+
+export async function withExcursionFallback(
   row: Partial<TradeInput>,
   send: (row: Partial<TradeInput>) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
 ): Promise<Record<string, unknown>> {
-  const first = await send(row)
-  if (!first.error) return first.data as Record<string, unknown>
-  if (!/best_price|eod_price/.test(first.error.message)) throw new Error(first.error.message)
-  if (row.best_price != null || row.eod_price != null) throw new Error('Run the trade_excursion migration in Supabase to save the best and end-of-day prices.')
-  const { best_price: _b, eod_price: _e, ...rest } = row
-  const second = await send(rest)
-  if (second.error) throw new Error(second.error.message)
-  return second.data as Record<string, unknown>
+  let current = row
+  for (let attempt = 0; attempt <= OPTIONAL_COLUMNS.length; attempt++) {
+    const res = await send(current)
+    if (!res.error) return res.data as Record<string, unknown>
+    const group = OPTIONAL_COLUMNS.find(g => g.cols.some(c => c in current && new RegExp(`\\b${c}\\b`).test(res.error!.message)))
+    if (!group) throw new Error(res.error.message)
+    if (group.filled(current)) throw new Error(group.message)
+    current = Object.fromEntries(Object.entries(current).filter(([k]) => !(group.cols as readonly string[]).includes(k))) as Partial<TradeInput>
+  }
+  throw new Error('Could not save the trade.')
 }
 
 function toTrade(r: Record<string, unknown>): Trade {
@@ -98,6 +108,10 @@ function toTrade(r: Record<string, unknown>): Trade {
     closed_at: (r.closed_at as string) ?? null,
     setup: (r.setup as string) ?? null,
     notes: (r.notes as string) ?? null,
+    // Only when the columns exist (migration trade_review), so a write never sends columns the database lacks.
+    ...('mistakes' in r ? { mistakes: parseTags(r.mistakes) } : {}),
+    ...('emotions' in r ? { emotions: parseTags(r.emotions) } : {}),
+    ...('checklist' in r ? { checklist: parseChecklist(r.checklist) } : {}),
     created_at: r.created_at as string,
   }
 }
