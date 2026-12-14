@@ -5,8 +5,10 @@
 // its own outage (no network, Mac asleep, process down), so this check runs on Supabase.
 // I/O only: the logic is in logic.ts. Outbound calls: PostgREST on SUPABASE_URL with the service role, and the fixed
 // Telegram sendMessage URL. It never trades.
+// Each message sent is copied to app_alerts for JARVIS (_shared/appAlerts.ts; a failed copy never stops the run).
 // Secrets: LT_CRON_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID. SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided.
 import { sendTelegram } from '../_shared/telegram.ts'
+import { recordAlert, toAppAlert, type AppAlertKind } from '../_shared/appAlerts.ts'
 import { authorize, decide, parseBeat, parseState, scanDecision } from './logic.ts'
 
 /** Telegram must finish within this (A: the Edge Function wall-clock limit is about 150 s). */
@@ -29,6 +31,10 @@ async function db(path: string, init: { method?: string; prefer?: string; body?:
   }
   return r
 }
+
+/** The copy of a sent message for JARVIS; never throws. */
+const record = (kind: AppAlertKind, text: string) =>
+  recordAlert(toAppAlert(kind, text), { url: env('SUPABASE_URL'), serviceKey: env('SUPABASE_SERVICE_ROLE_KEY') })
 
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405)
@@ -57,6 +63,7 @@ Deno.serve(async (req: Request) => {
       try {
         await sendTelegram(scan.text, { token: env('TELEGRAM_BOT_TOKEN'), chatId: env('TELEGRAM_CHAT_ID') }, { deadline: now + SEND_BUDGET_MS })
         scanAlerted = scan.day
+        await record('scan_late', scan.text)
       } catch { /* retried next run */ }
     }
 
@@ -67,6 +74,7 @@ Deno.serve(async (req: Request) => {
         // State is not stored, so the next run (5 minutes) tries the same message again.
         return json({ error: String((e as Error)?.message ?? e).slice(0, 300), status: d.check.status }, 502)
       }
+      await record('watchdog', d.text)
     }
     await db('worker_watchdog?on_conflict=id', {
       method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal',
