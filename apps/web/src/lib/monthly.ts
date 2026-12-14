@@ -1,9 +1,10 @@
 /** Monthly summary of closed trades, as at the top of the trade-journal sheet in the lesson. */
 import { rAt, realizedTrades, rMultiple, targetR, tradePnl } from './calc'
+import { etDay } from './marketClock'
 import type { Trade } from './types'
 
 export interface MonthRow {
-  key: string              // YYYY-MM (local time of closing)
+  key: string              // YYYY-MM of the New York day of closing (as the daily P&L calendar)
   trades: number
   winRate: number | null
   /** Theoretical average R with a fixed target; only trades that have a best price recorded. */
@@ -16,7 +17,9 @@ export interface MonthRow {
   net: number
 }
 
-const monthKey = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
+/** The New York trading month of a close, not the browser's: an after-hours exit on the last day of a month (17:30 NY is
+ * 00:30 in Israel) stays in that month, as in the daily P&L calendar (timeStats). */
+const monthKey = (iso: string) => etDay(Date.parse(iso)).slice(0, 7)
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
 
 function summarize(key: string, ts: Trade[], target: number): MonthRow {
@@ -36,7 +39,7 @@ function summarize(key: string, ts: Trade[], target: number): MonthRow {
 
 /** Newest month first, plus a total row. Closed trades without an exit price are left out (unknown result). */
 export function monthlySummary(trades: Trade[], target: number): { months: MonthRow[]; total: MonthRow } {
-  const closed = realizedTrades(trades).filter(t => t.closed_at)
+  const closed = realizedTrades(trades).filter(t => t.closed_at && Number.isFinite(Date.parse(t.closed_at)))
   const by = new Map<string, Trade[]>()
   for (const t of closed) { const k = monthKey(t.closed_at!); by.set(k, [...(by.get(k) ?? []), t]) }
   const months = [...by.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([k, ts]) => summarize(k, ts, target))
