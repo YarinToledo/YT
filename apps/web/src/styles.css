@@ -1495,3 +1495,11 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
 .lt-sust{margin:8px 0}
 .lt-sust p{margin:4px 0}
 .lt-sust b{white-space:nowrap}
+
+/* Warnings by severity (components/WarnList.tsx): high first; the level is a word as well as a color. */
+.warn-list{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
+.warn-item{font-size:12px;line-height:1.5;padding:8px 11px;border-radius:8px;border:1px solid;border-inline-start-width:4px}
+.warn-item.sev-high{border-color:#8a3a3a;background:#e0595912;color:#f0b4b4}
+.warn-item.sev-medium{border-color:#6b5a2f;background:#e0b25a12;color:#e7c98c}
+.warn-item.sev-low{border-color:#36506b;background:#5a9be012;color:#b9d3ee}
+.sev-tag{display:inline-block;margin-inline-end:8px;padding:0 6px;border-radius:4px;font-size:10px;font-weight:700;background:#ffffff14}
