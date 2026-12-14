@@ -20,8 +20,20 @@ export const TAGS = Object.freeze({
   ni: ['us-gaap:NetIncomeLoss', 'us-gaap:ProfitLoss', 'ifrs-full:ProfitLossAttributableToOwnersOfParent', 'ifrs-full:ProfitLoss'],
   eps: ['us-gaap:EarningsPerShareDiluted', 'ifrs-full:DilutedEarningsLossPerShare'],
   ocf: ['us-gaap:NetCashProvidedByUsedInOperatingActivities', 'ifrs-full:CashFlowsFromUsedInOperatingActivities'],
+  // ProductiveAssets: filers that moved off the PP&E line (NVDA from FY2026); the PP&E tag still wins a tie.
   capex: ['us-gaap:PaymentsToAcquirePropertyPlantAndEquipment', 'ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'],
+  // CapEx for the life-cycle measures only (ltLifeCycle): also PaymentsToAcquireProductiveAssets (NVDA). `capex` above
+  // stays as it is because fcf / fcfY, which the rules read, come from it.
+  capexAll: ['us-gaap:PaymentsToAcquirePropertyPlantAndEquipment', 'us-gaap:PaymentsToAcquireProductiveAssets', 'ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'],
   buyback: ['us-gaap:PaymentsForRepurchaseOfCommonStock', 'ifrs-full:PaymentsToAcquireOrRedeemEntitysShares'],
+  // Life-cycle data (life-cycle-stage-spec §1.1): D&A, dividends paid, stock-based compensation, interest expense.
+  // Later tags are fallbacks seen in the test filers: WMT reports DepreciationAmortizationAndAccretionNet, GOOGL only
+  // Depreciation (without amortization, so a little lower; tag order wins over filing date for da, see TAG_ORDER_FIRST), WMT stock pay as AllocatedShareBasedCompensationExpense,
+  // GOOGL and WMT interest as InterestExpenseNonoperating / InterestExpenseDebt.
+  da: ['us-gaap:DepreciationDepletionAndAmortization', 'us-gaap:DepreciationAndAmortization', 'us-gaap:DepreciationAmortizationAndAccretionNet', 'us-gaap:Depreciation', 'ifrs-full:DepreciationAndAmortisationExpense'],
+  div: ['us-gaap:PaymentsOfDividends', 'us-gaap:PaymentsOfDividendsCommonStock', 'ifrs-full:DividendsPaidClassifiedAsFinancingActivities'],
+  sbc: ['us-gaap:ShareBasedCompensation', 'us-gaap:AllocatedShareBasedCompensationExpense', 'ifrs-full:AdjustmentsForSharebasedPayments'],
+  intExp: ['us-gaap:InterestExpense', 'us-gaap:InterestExpenseNonoperating', 'us-gaap:InterestExpenseDebt', 'ifrs-full:FinanceCosts'],
   cash: ['us-gaap:CashAndCashEquivalentsAtCarryingValue', 'ifrs-full:CashAndCashEquivalents'],
   bankCash: ['us-gaap:CashAndDueFromBanks'],
   bankDeposits: ['us-gaap:InterestBearingDepositsInBanks'],
@@ -72,9 +84,22 @@ const ACCN_RE = /^\d{10}-\d{2}-\d{6}$/
 const DAY = 86_400_000
 const PER_SHARE = new Set<TagField>(['eps'])
 const SHARE_COUNT = new Set<TagField>(['sharesDei', 'sharesBal', 'sharesDil'])
-const VAL_KEYS = ['rev', 'gp', 'op', 'ni', 'eps', 'ocf', 'capex', 'buyback'] as const
+const VAL_KEYS = ['rev', 'gp', 'op', 'ni', 'eps', 'ocf', 'capex', 'buyback', 'capexAll', 'da', 'div', 'sbc', 'intExp'] as const
 /** Sums of per-share values keep 4 decimals, so FY − 9M EPS reads 2.1, not 2.1000000000000005. */
 const tidy = (k: keyof Vals, x: number) => (k === 'eps' ? Math.round(x * 1e4) / 1e4 : x)
+
+/** Fiscal years kept in Series.fy. */
+export const FY_YEARS = 6
+
+/** Balance-sheet debt from one instant's values: long-term (total, else non-current + current part) + short-term
+ * borrowings + commercial paper; null when none of them is tagged. */
+function debtAt(val: (f: TagField) => Num): Num {
+  const lt = val('debtLt')
+  const nonCur = val('debtNonCur'), curPart = val('debtCur'), short = val('debtShort'), cp = val('cp')
+  const longPart = lt ?? (nonCur === null && curPart === null ? null : (nonCur ?? 0) + (curPart ?? 0))
+  if (longPart === null && short === null && cp === null) return null
+  return (longPart ?? 0) + (short ?? 0) + (cp ?? 0)
+}
 
 const ms = (d: string) => Date.parse(`${d}T00:00:00Z`)
 const near = (a: string, b: number, tolDays = 10) => Math.abs(ms(a) - b) <= tolDays * DAY
@@ -84,7 +109,12 @@ export interface Pick { val: number; start: string | null; end: string; filed: s
 type Meta = Series['src'][string]
 const metaOf = (p: Pick): Meta => ({ end: p.end, filed: p.filed, form: p.form, accn: p.accn })
 
-/** Valid facts of one field, per currency and period key ('start/end' or 'end'): latest filing wins, then tag order. */
+/** Fields where an earlier tag wins over a later filing of a later tag: D&A prefers a tag that includes amortization
+ * over plain Depreciation, whatever was filed last. */
+const TAG_ORDER_FIRST: ReadonlySet<TagField> = new Set<TagField>(['da'])
+
+/** Valid facts of one field, per currency and period key ('start/end' or 'end'): latest filing wins, then tag order
+ * (tag order first for TAG_ORDER_FIRST). */
 function collect(facts: CompanyFacts, field: TagField, taxonomy: string, today: string): Map<string, Map<string, Pick>> {
   const out = new Map<string, Map<string, Pick>>()
   TAGS[field].forEach((ref, prio) => {
@@ -107,7 +137,10 @@ function collect(facts: CompanyFacts, field: TagField, taxonomy: string, today: 
         const key = start ? `${start}/${f.end}` : f.end!
         const bucket = out.get(cur) ?? new Map<string, Pick>()
         const prior = bucket.get(key)
-        if (!prior || f.filed! > prior.filed || (f.filed === prior.filed && prio < prior.prio)) {
+        const better = !prior ? true : TAG_ORDER_FIRST.has(field)
+          ? prio < prior.prio || (prio === prior.prio && f.filed! > prior.filed)
+          : f.filed! > prior.filed || (f.filed === prior.filed && prio < prior.prio)
+        if (better) {
           bucket.set(key, { val: f.val, start, end: f.end!, filed: f.filed!, form: f.form!, accn: f.accn!, prio, cur })
         }
         out.set(cur, bucket)
@@ -177,7 +210,7 @@ export function toSeries(raw: unknown, today: string): Series | null {
     const k = keyOf(p)
     const picks: Partial<Record<keyof Vals, Pick>> = {}
     const get = (f: TagField): Num => pick[f].get(k)?.val ?? null
-    for (const f of ['rev', 'op', 'ni', 'eps', 'ocf', 'capex', 'buyback'] as const) { const x = pick[f].get(k); if (x) picks[f] = x }
+    for (const f of ['rev', 'op', 'ni', 'eps', 'ocf', 'capex', 'buyback', 'capexAll', 'da', 'div', 'sbc', 'intExp'] as const) { const x = pick[f].get(k); if (x) picks[f] = x }
     const gpPick = pick.gp.get(k)
     let gp: Num = gpPick?.val ?? null
     if (gpPick) picks.gp = gpPick
@@ -186,21 +219,22 @@ export function toSeries(raw: unknown, today: string): Series | null {
       if (rev !== null && cogs !== null) { gp = rev - cogs; picks.gp = pick.cogs.get(k) }
     }
     return {
-      vals: { rev: get('rev'), gp, op: get('op'), ni: get('ni'), eps: get('eps'), ocf: get('ocf'), capex: get('capex'), buyback: get('buyback') },
+      vals: { rev: get('rev'), gp, op: get('op'), ni: get('ni'), eps: get('eps'), ocf: get('ocf'), capex: get('capex'), buyback: get('buyback'),
+        capexAll: get('capexAll'), da: get('da'), div: get('div'), sbc: get('sbc'), intExp: get('intExp') },
       picks,
     }
   }
   const combine = (a: Vals, b: Vals, c: Vals): Vals => {
     const out = {} as Vals
     for (const k of VAL_KEYS) {
-      const x = a[k], y = b[k], z = c[k]
+      const x = a[k] ?? null, y = b[k] ?? null, z = c[k] ?? null
       out[k] = x === null || y === null || z === null ? null : tidy(k, x + y - z)
     }
     return out
   }
   const minus = (a: Vals, b: Vals): Vals => {
     const out = {} as Vals
-    for (const k of VAL_KEYS) { const x = a[k], y = b[k]; out[k] = x === null || y === null ? null : tidy(k, x - y) }
+    for (const k of VAL_KEYS) { const x = a[k] ?? null, y = b[k] ?? null; out[k] = x === null || y === null ? null : tidy(k, x - y) }
     return out
   }
   const remember = (picks: Partial<Record<keyof Vals, Pick>>) => {
@@ -208,14 +242,16 @@ export function toSeries(raw: unknown, today: string): Series | null {
   }
 
   // Fiscal years: FY0 is the newest 12-month period, each earlier one ends the day before the next starts (±10 d).
+  // FY_YEARS of them (6 since the life-cycle phase 1b; the rules read FY0…FY−3 only).
   const annual = periods.filter(p => p.months === 12)
   const fyPeriods: Period[] = []
   for (const a of annual) {
-    if (fyPeriods.length >= 4) break
+    if (fyPeriods.length >= FY_YEARS) break
     const prev = fyPeriods[fyPeriods.length - 1]
     if (!prev || (a.end < prev.start && near(a.end, ms(prev.start) - DAY))) fyPeriods.push(a)
   }
-  const fy = fyPeriods.map(p => ({ ...valsAt(p).vals, start: p.start, end: p.end }))
+  // Diluted weighted-average shares of each fiscal year (not part of Vals: a share count does not add across periods).
+  const fy = fyPeriods.map(p => ({ ...valsAt(p).vals, start: p.start, end: p.end, sharesDil: pick.sharesDil.get(keyOf(p))?.val ?? null }))
   if (!fy.length) flags.add('no_fy')
 
   const quarterly = periods.filter(p => p.months < 12)
@@ -282,17 +318,16 @@ export function toSeries(raw: unknown, today: string): Series | null {
       const a = val('bankCash'), b = val('bankDeposits')
       cash = a === null && b === null ? null : (a ?? 0) + (b ?? 0)
     }
-    const lt = val('debtLt')
-    const nonCur = val('debtNonCur'), curPart = val('debtCur'), short = val('debtShort'), cp = val('cp')
-    const longPart = lt ?? (nonCur === null && curPart === null ? null : (nonCur ?? 0) + (curPart ?? 0))
-    let debt: Num = null
-    if (longPart === null && short === null && cp === null) flags.add('debt_unknown')
-    else debt = (longPart ?? 0) + (short ?? 0) + (cp ?? 0)
+    const debt = debtAt(val)
+    if (debt === null) flags.add('debt_unknown')
     bal = { end, cash, sti: val('sti'), debt, assets: val('assets'), liab: val('liab'), assetsCur: val('assetsCur'), liabCur: val('liabCur'),
       inventory: val('inventory'), equity: val('equity') }
     const prevTarget = ms(end) - 365 * DAY
     const prevEnd = assetEnds.filter(e => e < end && near(e, prevTarget, 20)).sort((a, b) => Math.abs(ms(a) - prevTarget) - Math.abs(ms(b) - prevTarget))[0]
-    if (prevEnd) balPrev = { end: prevEnd, assets: at('assets', prevEnd)?.val ?? null, liab: at('liab', prevEnd)?.val ?? null }
+    if (prevEnd) {
+      const pv = (f: TagField): Num => at(f, prevEnd)?.val ?? null
+      balPrev = { end: prevEnd, assets: pv('assets'), liab: pv('liab'), debt: debtAt(pv), equity: pv('equity') }
+    }
   } else flags.add('no_balance')
 
   // Shares: dei cover-page counts summed over the newest filing (one fact per class), else balance, else diluted.

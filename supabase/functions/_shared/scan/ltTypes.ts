@@ -10,7 +10,12 @@ export type Num = number | null
 export interface Tri { low: number; mid: number; high: number }
 
 /** One period of income and cash-flow values (TTM, a fiscal year or a quarter). */
-export interface Vals { rev: Num; gp: Num; op: Num; ni: Num; eps: Num; ocf: Num; capex: Num; buyback: Num }
+export interface Vals {
+  rev: Num; gp: Num; op: Num; ni: Num; eps: Num; ocf: Num; capex: Num; buyback: Num
+  /** Life-cycle data (phase 1b): CapEx including PaymentsToAcquireProductiveAssets, D&A, dividends paid, stock-based
+   * compensation, interest expense. Absent in series stored before they were read; no rule reads them. */
+  capexAll?: Num; da?: Num; div?: Num; sbc?: Num; intExp?: Num
+}
 
 /** SEC companyfacts reduced to what the rules need (ltFacts.toSeries). */
 export interface Series {
@@ -20,11 +25,12 @@ export interface Series {
   currency: string
   ttm: (Vals & { end: string; basis: 'ttm' | 'fy' }) | null
   ttmPrev: Vals | null
-  /** FY0…FY−3, newest first. */
-  fy: (Vals & { start: string; end: string })[]
+  /** FY0…FY−5, newest first (FY0…FY−3 in series stored before the life-cycle phase 1b). The rules read FY0…FY−3. */
+  fy: (Vals & { start: string; end: string; sharesDil?: Num })[]
   q: { cur: Vals & { end: string; derived: boolean }; yearAgo: Vals | null } | null
   bal: { end: string; cash: Num; sti: Num; debt: Num; assets: Num; liab: Num; assetsCur: Num; liabCur: Num; inventory: Num; equity: Num } | null
-  balPrev: { end: string; assets: Num; liab: Num } | null
+  /** The balance sheet a year before bal; debt and equity are absent in series stored before phase 1b. */
+  balPrev: { end: string; assets: Num; liab: Num; debt?: Num; equity?: Num } | null
   shares: { val: number; end: string; src: 'dei' | 'balance' | 'diluted' } | null
   src: Record<string, { end: string; filed: string; form: string; accn: string }>
   flags: string[]
@@ -36,27 +42,36 @@ export type LtStage = 'n/a' | 'unknown' | 'start-up' | 'young growth' | 'high gr
 
 /** Stage, the measures behind it and the value-trap signs (ltLifeCycle.lifeCycle). Information only: no rule reads it.
  * Fractions like LtMetrics. gBasis '1y' marks a provisional stage; near is the stage across a growth threshold within
- * ±2 points. vt1 is 'check' (TTM) or 'warn' (TTM and the 3-year sum); vt2, vt3 and vt6 stay null until phase 1b. */
+ * ±2 points. vt1 and vt3 are 'check' (TTM) or 'warn' (TTM and the 3-year sum); null means the data is missing (series
+ * stored before phase 1b have no dividends, previous debt or yearly share counts). */
 export interface LtLifeCycle {
   v: 1
   stage: LtStage
   why: string | null
   near: LtStage | null
   provisional: boolean
-  gBasis: '3y' | '1y' | null
+  gBasis: '5y' | '3y' | '1y' | null
+  /** 5-year revenue CAGR (phase 1b; needs six fiscal years). Absent on lc stored before it. */
+  g5?: Num
   g3: Num
   g1: Num
   gUse: Num
   om: Num
   omTrend: Num
   capexInt: Num
+  /** (CapEx − D&A) ÷ revenue, TTM: net reinvestment (phase 1b). */
+  reinvest?: Num
   roic: Num
   fcfNi: Num
+  /** (OCF − SBC) ÷ net income, TTM (phase 1b; shown next to S10). */
+  ocfNiExSbc?: Num
+  /** Operating income ÷ interest expense, TTM (phase 1b; data for a later rule decision, not a rule). */
+  intCov?: Num
   revM: Num
   /** TTM end (om, capexInt, roic, revM) and the newest fiscal-year end (g3, omTrend). */
   end: string | null
   fyEnd: string | null
-  vt: { vt1: 'check' | 'warn' | false | null; vt2: boolean | null; vt3: boolean | null; vt4: boolean | null; vt5: boolean | null; vt6: boolean | null }
+  vt: { vt1: 'check' | 'warn' | false | null; vt2: boolean | null; vt3: 'check' | 'warn' | false | null; vt4: boolean | null; vt5: boolean | null; vt6: boolean | null }
 }
 
 /** Per-company metrics (ltMetrics.computeMetrics). Income values are TTM; margins and growth are fractions. */
