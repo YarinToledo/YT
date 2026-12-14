@@ -6,6 +6,7 @@ import { pct, rMult, signedMoney, tone } from '../lib/format'
 import { useLang, useT } from '../lib/i18n'
 import { useStore } from '../lib/store'
 import { byEntryHour, byEntryWeekday, calendarMonths, dailyPnl, hourLabel, monthGrid, type TimeGroup } from '../lib/timeStats'
+import WinRange from './WinRange'
 
 function TimeTable({ title, col, groups, label, untimed }: { title: string; col: string; groups: TimeGroup[]; label: (k: number) => string; untimed: number }) {
   const t = useT()
@@ -21,7 +22,7 @@ function TimeTable({ title, col, groups, label, untimed }: { title: string; col:
                 <tr key={key}>
                   <td><bdi>{label(key)}</bdi></td>
                   <td className="num">{s.closed}</td>
-                  <td className="num">{pct(s.winRate, 0)}</td>
+                  <td className="num">{pct(s.winRate, 0)}<WinRange p={s.winRate} n={s.wins + s.losses} /></td>
                   <td className={`num ${tone(s.avgR ?? 0)}`}>{rMult(s.avgR)}</td>
                   <td className={`num ${tone(s.net)}`}>{signedMoney(s.net)}</td>
                 </tr>

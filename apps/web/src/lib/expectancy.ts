@@ -22,6 +22,8 @@ export interface JournalR {
   /** Closed trades that have a usable initial risk (entry ≠ stop). */
   trades: number
   winRate: number | null
+  /** Wins + losses: the win rate's denominator (a flat trade is neither). */
+  decided: number
   /** Average R of winning trades — the target you actually realize. */
   avgWinR: number | null
   /** Average R of losing trades (≈ −1 when stops are respected). */
@@ -42,6 +44,7 @@ export function journalR(trades: Trade[], now = Date.now()): JournalR {
   return {
     trades: rs.length,
     winRate: decided ? wins.length / decided : null,
+    decided,
     avgWinR: avg(wins),
     avgLossR: avg(losses),
     avgR: avg(rs),

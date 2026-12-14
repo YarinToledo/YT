@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
@@ -9,6 +10,7 @@ import { backtest, portfolioStress, reviewJournal, type BacktestConfig, type Bac
 import { money, pct, qty, ratio } from '../lib/format'
 import { normalizeSymbol } from '../lib/validate'
 import PortfolioBuilder from '../components/PortfolioBuilder'
+import WinRange from '../components/WinRange'
 
 /** Seven tools. Three of them moved to the primary screens and are links now (the route ?tool=scout|technical|news keeps
  * working and points to the new place): the scout was the Hot Stocks screen (/opportunities), the technical and company
@@ -140,7 +142,7 @@ function StrategyTester() {
       <p>{result.start} — {result.end} · {t('Warmup excluded. The current market date is excluded; the last position is closed at the sample end.')}</p>
       <div className="desk-metrics">
         <Metric label={t('Closed trades')} value={String(result.trades.length)} /><Metric label={t('Net return')} value={pct(result.returnPct)} />
-        <Metric label={t('Win rate')} value={pct(result.winRate)} /><Metric label="Profit Factor" value={result.profitFactor === Infinity ? '∞' : result.profitFactor?.toFixed(2) ?? '—'} />
+        <Metric label={t('Win rate')} value={pct(result.winRate)} foot={<WinRange p={result.winRate} n={result.trades.length} />} /><Metric label="Profit Factor" value={result.profitFactor === Infinity ? '∞' : result.profitFactor?.toFixed(2) ?? '—'} />
         <Metric label={t('Maximum EOD drawdown')} value={pct(result.maxDrawdown)} /><Metric label={t('Buy-and-hold return')} value={pct(result.benchmarkReturn)} />
       </div>
       {!result.trades.length && <p className="empty">{t('No trades matched these rules in this sample.')}</p>}
@@ -152,8 +154,8 @@ function StrategyTester() {
   </section>
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
-  return <div className="desk-metric"><span>{label}</span><b dir="ltr">{value}</b></div>
+function Metric({ label, value, foot }: { label: string; value: string; foot?: ReactNode }) {
+  return <div className="desk-metric"><span>{label}</span><b dir="ltr">{value}</b>{foot}</div>
 }
 
 function PortfolioRisk() {

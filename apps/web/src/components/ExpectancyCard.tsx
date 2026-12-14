@@ -6,6 +6,7 @@ import { useT } from '../lib/i18n'
 import { useStore } from '../lib/store'
 import { tradingTrades } from '../lib/calc'
 import { parseNum } from '../lib/validate'
+import WinRange from './WinRange'
 
 const KEY = 'tradepilot-expectancy'
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, string> } catch { return {} } }
@@ -91,6 +92,7 @@ export default function ExpectancyCard() {
           <>
             <p>
               {t('Your journal ({n} trades): win rate {w}, average win {aw}, average loss {al}.', { n: j.trades, w: pct(j.winRate, 0), aw: rMult(j.avgWinR), al: rMult(j.avgLossR) })}
+              {' '}<WinRange p={j.winRate} n={j.decided} />
             </p>
             <p>
               {t('Actual average per trade: {r}', { r: rMult(j.avgR) })}
