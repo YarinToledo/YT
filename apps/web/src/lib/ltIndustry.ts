@@ -1,8 +1,9 @@
 /** Industry tags and the measures shown for them (damodaran-additions-spec §ב): bank / insurance (LB-10) and an
- * automatic cyclical tag with a normalized EPS (LB-11). Information only: no rule reads them, and the user's manual
+ * automatic cyclical tag with a normalized EPS (LB-11, spec §ב.3 v2). Information only: no rule reads them, and the user's manual
  * `cyclical` mark stays the only input of riskFlags. Pure (synced to Deno). Every list below is an assumption (A). */
 import type { LtIndustry, LtMetrics, Num, Series } from './ltTypes'
-import { isFinancial } from './ltMetrics'
+import { isFinancial } from './ltSector'
+import { LC_OM_CLAMP, LC_TREND_BASE } from './ltLifeCycle'
 
 /** GICS sub-industries for bank / insurance: exact names, a closed list (A). Everything else in Financials is
  * 'financial-other' (Asset Management & Custody Banks, Insurance Brokers, Transaction & Payment Processing ...). */
@@ -45,23 +46,31 @@ export function cyclicalShown(manual: boolean | null | undefined, auto: boolean)
   return typeof manual === 'boolean' ? { cyclical: manual, src: 'manual' } : { cyclical: auto, src: 'auto' }
 }
 
-/** Normalized EPS: avg FY operating margin (all kept years, up to 6) × TTM revenue × TTM NI/OP ÷ shares; with an
- * operating loss now (op ≤ 0), avg FY net margin × TTM revenue ÷ shares. Filing currency. */
-export function epsNormalized(s: Series | null | undefined): { eps: number; omAvg: Num; basis: 'om' | 'nm'; n: number } | null {
+/** Years needed for a normalized EPS (spec §ב.3). */
+export const EPS_NORM_MIN_YEARS = 3
+
+/** Normalized EPS (spec §ב.3 v2): the average FY net margin, each clamped to ±LC_OM_CLAMP, over the fiscal years (up
+ * to 6) with revenue > 0 and ≥ LC_TREND_BASE × FY0 revenue, × TTM revenue ÷ shares. Net margin only (v1's
+ * om × NI/OP is gone: it bent when NI and OP had opposite signs, and divided by OP). Needs EPS_NORM_MIN_YEARS years
+ * ('few_years'); the EPS is null unless nmAvg > 0 ('not_profitable'). Null without TTM revenue or shares. */
+export function epsNormalized(s: Series | null | undefined): { eps: Num; nmAvg: Num; n: number; why: 'few_years' | 'not_profitable' | null } | null {
   const t = s?.ttm
   const shares = s?.shares?.val
   if (!s || !t || !ok(t.rev) || t.rev <= 0 || !ok(shares) || shares <= 0) return null
-  const margin = (k: 'op' | 'ni') => s.fy.map(y => (ok(y[k]) && ok(y.rev) && y.rev > 0 ? y[k]! / y.rev : null)).filter(ok)
-  const avg = (xs: number[]) => xs.reduce((a, x) => a + x, 0) / xs.length
-  if (ok(t.op) && t.op > 0 && ok(t.ni)) {
-    const om = margin('op')
-    if (!om.length) return null
-    const omAvg = avg(om)
-    return { eps: (omAvg * t.rev * (t.ni / t.op)) / shares, omAvg, basis: 'om', n: om.length }
-  }
-  const nm = margin('ni')
-  if (!nm.length) return null
-  return { eps: (avg(nm) * t.rev) / shares, omAvg: null, basis: 'nm', n: nm.length }
+  const rev0 = s.fy[0]?.rev
+  const nm = s.fy.slice(0, 6)
+    .filter(y => ok(y.rev) && y.rev > 0 && ok(rev0) && y.rev >= LC_TREND_BASE * rev0 && ok(y.ni))
+    .map(y => Math.max(-LC_OM_CLAMP, Math.min(LC_OM_CLAMP, y.ni! / y.rev!)))
+  if (nm.length < EPS_NORM_MIN_YEARS) return { eps: null, nmAvg: null, n: nm.length, why: 'few_years' }
+  const nmAvg = nm.reduce((a, x) => a + x, 0) / nm.length
+  return nmAvg > 0 ? { eps: (nmAvg * t.rev) / shares, nmAvg, n: nm.length, why: null } : { eps: null, nmAvg, n: nm.length, why: 'not_profitable' }
+}
+
+/** The normalized EPS to show: only when the cyclical tag is on (the manual mark wins, else the automatic one) and
+ * nmAvg > 0. ind stores it for every stock because the manual mark lives in the user's checklist, not on the server. */
+export function epsNormShown(ind: LtIndustry | null | undefined, manual: boolean | null | undefined): Num {
+  if (!ind || !cyclicalShown(manual, ind.cycAuto).cyclical) return null
+  return ok(ind.epsNorm) ? ind.epsNorm : null
 }
 
 /** Tags and measures for lt_metrics.m.ind. ROE: TTM NI ÷ equity a year earlier (else now). roeAvg: the mean of
@@ -81,7 +90,7 @@ export function industry(s: Series | null | undefined, c: { sector: string | nul
     roeAvg: roes.length ? roes.reduce((a, x) => a + x, 0) / roes.length : null,
     roeAvgN: roes.length,
     equity: ok(b?.equity) ? b!.equity! : null,
-    epsNorm: e?.eps ?? null, epsNormBasis: e?.basis ?? null, omAvg: e?.omAvg ?? null, epsNormN: e?.n ?? 0,
+    epsNorm: e?.eps ?? null, nmAvg: e?.nmAvg ?? null, epsNormN: e?.n ?? 0, epsNormWhy: e ? e.why : 'no_data',
   }
 }
 
@@ -108,6 +117,7 @@ export function toIndustry(x: unknown): LtIndustry | undefined {
     fin: o.fin === 'bank' || o.fin === 'insurance' || o.fin === 'financial-other' ? o.fin : null,
     cycAuto: o.cycAuto === true,
     roe: n('roe'), roeAvg: n('roeAvg'), roeAvgN: int('roeAvgN'), equity: n('equity'),
-    epsNorm: n('epsNorm'), epsNormBasis: o.epsNormBasis === 'om' || o.epsNormBasis === 'nm' ? o.epsNormBasis : null, omAvg: n('omAvg'), epsNormN: int('epsNormN'),
+    epsNorm: n('epsNorm'), nmAvg: n('nmAvg'), epsNormN: int('epsNormN'),
+    epsNormWhy: o.epsNormWhy === 'few_years' || o.epsNormWhy === 'not_profitable' || o.epsNormWhy === 'no_data' ? o.epsNormWhy : null,
   }
 }

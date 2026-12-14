@@ -5,6 +5,7 @@ import type { LtMetrics, Num, Series } from './ltTypes'
 import { lifeCycle } from './ltLifeCycle'
 import { industry } from './ltIndustry'
 import { sustainableGrowth } from './ltSustainable'
+import { isFinancial } from './ltSector'
 
 /** |price/EPS − cap/NI| above this share of price/EPS marks mixed share classes (A). It cannot catch an ADR ratio: a
  * per-ADS price against per-ordinary-share EPS and share count skews both sides alike. Foreign filers (20-F/40-F) are
@@ -25,11 +26,7 @@ export interface MetricsInput {
   subIndustry?: string | null
 }
 
-/** GICS Financials, or SIC 6000–6799 except 6798 (REITs). */
-export function isFinancial(sector: string | null, sic?: number | null): boolean {
-  if (sector) return sector === 'Financials'
-  return typeof sic === 'number' && sic >= 6000 && sic <= 6799 && sic !== 6798
-}
+export { isFinancial }
 
 const ok = (x: Num | undefined): x is number => typeof x === 'number' && Number.isFinite(x)
 const div = (a: Num | undefined, b: Num | undefined): Num => (ok(a) && ok(b) && b !== 0 ? a / b : null)
