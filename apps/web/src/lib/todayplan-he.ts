@@ -333,7 +333,7 @@ export const TODAYPLAN_HE: Record<string, string> = {
   'Breakout before 15:00 ET': 'פריצה לפני 15:00 שעון ניו יורק',
 
   // Notes the day-plan function writes (supabase/functions/day-plan, PR #22 daily loss limit and PR #25 earnings)
-  'Daily loss limit reached: {loss} of {limit} lost today': 'הגעת למגבלת ההפסד היומית: היום הפסדת {loss} מתוך {limit}',
+  'Daily loss limit reached: {loss} of {limit} lost today': 'הגעת למגבלת ההפסד היומי: היום הפסדת {loss} מתוך {limit}',
   'No trading capital: equity is zero or negative': 'אין הון למסחר: ההון בחשבון אפס או שלילי',
   'Earnings report on {date}: the hold may include it': 'דוח רבעוני ב־{date}: ייתכן שההחזקה תכלול אותו',
 }

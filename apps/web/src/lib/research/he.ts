@@ -195,7 +195,7 @@ export const RESEARCH_HE: Record<string, string> = {
   'Planned risk per trade (%)': 'סיכון מתוכנן לעסקה (%)',
   'Minimum reward:risk': 'סיכוי:סיכון מינימלי',
   'Trades at the same time': 'עסקאות במקביל',
-  'Daily loss limit (%)': 'מגבלת הפסד יומית (%)',
+  'Daily loss limit (%)': 'מגבלת הפסד יומי (%)',
   'Weekly loss limit (%)': 'מגבלת הפסד שבועית (%)',
   'Saving creates a new version; earlier versions stay attached to the decisions made under them.': 'שמירה יוצרת גרסה חדשה; גרסאות קודמות נשארות מקושרות להחלטות שהתקבלו תחתן.',
   'Check the policy values.': 'בדוק את ערכי המדיניות.',
