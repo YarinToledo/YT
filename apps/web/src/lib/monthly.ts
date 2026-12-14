@@ -7,6 +7,8 @@ export interface MonthRow {
   key: string              // YYYY-MM of the New York day of closing (as the daily P&L calendar)
   trades: number
   winRate: number | null
+  /** Wins + losses: the win rate's denominator. */
+  decided: number
   /** Theoretical average R with a fixed target; only trades that have a best price recorded. */
   avgTargetR: number | null
   targetN: number
@@ -30,7 +32,7 @@ function summarize(key: string, ts: Trade[], target: number): MonthRow {
   const net = pnls.reduce((a, b) => a + b, 0)
   return {
     key, trades: ts.length,
-    winRate: wins + losses ? wins / (wins + losses) : null,
+    winRate: wins + losses ? wins / (wins + losses) : null, decided: wins + losses,
     avgTargetR: avg(trs), targetN: trs.length, avgR: avg(rs),
     avgPnl: ts.length ? net / ts.length : null,
     sumTargetR: trs.reduce((a, b) => a + b, 0), net,

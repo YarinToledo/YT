@@ -6,6 +6,7 @@ import { useStore } from '../lib/store'
 import { tradingTrades } from '../lib/calc'
 import { useTargetR } from '../lib/targetR'
 import Explain from './Explain'
+import WinRange from './WinRange'
 
 /** Per-month results: theoretical (fixed target) vs actual, and how far trades ran — from the trade-journal lesson. */
 export default function MonthlySummary() {
@@ -22,7 +23,7 @@ export default function MonthlySummary() {
     <tr key={m.key} className={isTotal ? 'total-row' : ''}>
       <td>{monthName(m.key)}</td>
       <td className="num">{m.trades}</td>
-      <td className="num">{pct(m.winRate, 0)}</td>
+      <td className="num">{pct(m.winRate, 0)}<WinRange p={m.winRate} n={m.decided} /></td>
       <td className={`num ${tone(m.avgTargetR ?? 0)}`}>{rMult(m.avgTargetR)}{m.targetN < m.trades && m.targetN > 0 ? <small className="subtle"> ({m.targetN})</small> : null}</td>
       <td className={`num ${tone(m.avgR ?? 0)}`}>{rMult(m.avgR)}</td>
       <td className={`num ${tone(m.avgPnl ?? 0)}`}>{m.avgPnl == null ? '—' : signedMoney(m.avgPnl)}</td>

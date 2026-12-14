@@ -5,6 +5,7 @@ import { useT } from '../lib/i18n'
 import { pct, rMult, tone } from '../lib/format'
 import Explain from './Explain'
 import { filterTrades, NO_FILTER, setupsInUse, targetSweep, type SweepFilter } from '../lib/sweep'
+import WinRange from './WinRange'
 
 const MIN_SAMPLE = 20
 
@@ -60,7 +61,7 @@ export default function TargetSweepCard() {
                   <tr key={r.target} className={r.target === s.best ? 'best-row' : ''}>
                     <td>{r.target}R{r.target === s.best && <span className="sweep-best">{t('best')}</span>}</td>
                     <td className="num">{r.reached}/{r.n}</td>
-                    <td className="num">{pct(r.winRate, 0)}</td>
+                    <td className="num">{pct(r.winRate, 0)}<WinRange p={r.winRate} n={r.n} /></td>
                     <td className={`num ${tone(r.avgR ?? 0)}`}>{rMult(r.avgR)}</td>
                     <td className={`num ${tone(r.per100 ?? 0)}`}>{r.per100 == null ? '—' : <span dir="ltr">{r.per100 >= 0 ? '+' : '−'}${Math.abs(r.per100).toFixed(0)}</span>}</td>
                     <td className={`num ${tone(r.totalR)}`}>{rMult(r.totalR)}</td>
