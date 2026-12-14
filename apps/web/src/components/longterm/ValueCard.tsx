@@ -5,6 +5,8 @@ import { gCurrencyWarning, gUsd } from '../../lib/ltCurrency'
 import { calculatorValidity } from '../../lib/ltValidity'
 import { ValidityNote } from './LifeCycle'
 import SustainNote from './SustainNote'
+import WarnList from '../WarnList'
+import { severityOf } from '../../lib/warnSeverity'
 import { money, num2, signedPct } from '../../lib/format'
 import { CRITERIA_SOURCES_V2, type LtCriteria } from '../../lib/ltCriteria'
 import { firstYear, freshSectorMed } from '../../lib/ltRules'
@@ -160,7 +162,7 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
           {(v.conservative ?? []).map(c => <li key={c.multiple}>{t('Conservative multiple {m}: fair value {f}, margin {p}', { m: num2(c.multiple, 1), f: money(c.fair), p: pc(c.marginPct) })} {c.pass ? '✓' : '✗'}</li>)}
         </ul>
         {v.warnings.length > 0 && (
-          <ul className="lt-warnings">{v.warnings.map(w => <li key={w} className="warning">{t(WARN_TEXT[w as ValueWarning] ?? w, { n: criteria.analysts.warnUnder, m: criteria.analysts.cautionUnder, w: criteria.value.fallbackWaccPct ?? '—' })}</li>)}</ul>
+          <WarnList items={v.warnings.map(w => ({ sev: severityOf(w), text: t(WARN_TEXT[w as ValueWarning] ?? w, { n: criteria.analysts.warnUnder, m: criteria.analysts.cautionUnder, w: criteria.value.fallbackWaccPct ?? '—' }) }))} />
         )}
         <p className="hint">{t('Fair value = EPS × (1 + growth)^5 × P/E ÷ (1 + WACC)^5; margin = fair value ÷ price − 1 (invest-summary@00:19–03:07).')} {t('A rule check, not a price target.')}</p>
       </article>
@@ -223,7 +225,7 @@ function SecondWayCard({ criteria, price, eps, inputs, asOf }: { criteria: LtCri
         {num2(v.epsFY)} × {num2(v.exitPe, 1)} = {money(v.futureValue)} ÷ (1 + {num2(v.r * 100, 2)}%)^{num2(v.years, 1)} = {money(v.valueToday)}{price != null ? ` · ${money(price)}` : ''}
       </p>
       {v.warnings.length > 0 && (
-        <ul className="lt-warnings">{v.warnings.map(w => <li key={w} className="warning">{t(WARN_TEXT[w as ValueWarning] ?? w, { n: criteria.analysts.warnUnder, m: criteria.analysts.cautionUnder, w: criteria.value.fallbackWaccPct ?? '—' })}</li>)}</ul>
+        <WarnList items={v.warnings.map(w => ({ sev: severityOf(w), text: t(WARN_TEXT[w as ValueWarning] ?? w, { n: criteria.analysts.warnUnder, m: criteria.analysts.cautionUnder, w: criteria.value.fallbackWaccPct ?? '—' }) }))} />
       )}
       <p className="hint">{formula} {t('The years run to the last day of the fiscal year’s month, rounded to 0.1 (assumption).')} {t('A rule check, not a price target.')}</p>
     </article>
