@@ -1,10 +1,13 @@
 /** How far each lesson rule fits a company's life-cycle stage, the stage label and the value-trap notes, for display
  * only (life-cycle-stage-spec §3–§5). Nothing here changes a rule's pass/fail, score or order: the rules never read it.
  * A description of the filings, not a recommendation. All texts are English i18n keys (Hebrew in lifecycle-he.ts). */
-import { LC_STARTUP_REV, valueTrapWarning } from './ltLifeCycle'
+import { LC_INFL, LC_STARTUP_REV, LC_TAX, LC_VT5_DROP, valueTrapWarning } from './ltLifeCycle'
 import type { LtLifeCycle, LtStage } from './ltTypes'
 
 export type Validity = 'ok' | 'partial' | 'no'
+
+/** A fraction as a whole percent or points for the texts (0.03 → 3, never 3.0000000000000004). */
+export const pctOf = (x: number) => Math.round(x * 1000) / 10
 export interface RuleValidity { mark: Validity; note: string | null; stress?: boolean }
 
 /** The six stages the §5 table covers, in its column order. */
@@ -43,7 +46,7 @@ const T = {
   pegStable: 'Low growth inflates PEG.',
   fwd: 'Forward earnings are not yet stable at this stage.',
   sbcGap: 'In young companies the gap comes mostly from stock-based pay.',
-  debtMature: 'By Damodaran, debt capacity follows EBIT against enterprise value; for a mature company 10% is a strict bar.',
+  debtMature: 'By Damodaran, debt capacity follows EBIT against enterprise value; for a mature company the course’s fixed debt cap is a strict bar.',
   debtDecline: 'Decline and debt together are a double risk.',
   ocfYoung: 'Stock-based pay inflates cash flow in a young company.',
   ocfDecline: 'Cash flow above profit is typical of decline (selling assets), not a sign of quality.',
@@ -105,18 +108,24 @@ export interface StageLabel {
 
 /** The stage label (§3 display rules): provisional on one year, decline on 3 years, possibly cyclical, near a threshold,
  * the reason for unknown / n/a, and a start-up bar read in a currency other than dollars (qa: revM is in the filing's
- * currency, so a yen filer can look tiny against the $50M bar). */
+ * currency, so a yen filer can look tiny against the LC_STARTUP_REV bar). */
 export function stageLabel(lc: LtLifeCycle, o: { cyclical?: boolean; cur?: string | null } = {}): StageLabel {
   const notes: StageLabel['notes'] = []
   if (lc.why && WHY_TEXT[lc.why]) notes.push({ key: WHY_TEXT[lc.why] })
   if (lc.provisional) notes.push({ key: 'one year only, provisional' })
   if (lc.stage === 'decline' && lc.gBasis === '3y') notes.push({ key: '3 years; Damodaran checks 5–10' })
   if (lc.stage === 'decline' && o.cyclical) notes.push({ key: 'may be cyclical, not structural' })
-  if (lc.stage === 'start-up' && o.cur && o.cur !== 'USD') notes.push({ key: 'revenue is in {cur}, but the {bar} start-up bar assumes dollars', vars: { cur: o.cur, bar: `$${LC_STARTUP_REV / 1e6}M` } })
+  if (lc.stage === 'start-up' && o.cur && o.cur !== 'USD') notes.push({ key: 'revenue is in {cur}, but the {bar} start-up bar assumes dollars', vars: { cur: o.cur, bar: startupBar() } })
   return { stage: STAGE_TEXT[lc.stage], near: lc.near && lc.near !== lc.stage ? STAGE_TEXT[lc.near] : null, notes }
 }
 
-export interface TrapNote { key: string; level: 'warn' | 'check' }
+/** The start-up revenue bar as text, from LC_STARTUP_REV. */
+export const startupBar = () => `$${LC_STARTUP_REV / 1e6}M`
+
+/** The ROIC row's tax assumption in percent, from LC_TAX. */
+export const roicTaxPct = () => pctOf(LC_TAX)
+
+export interface TrapNote { key: string; level: 'warn' | 'check'; vars?: Record<string, number> }
 
 /** Value-trap notes (§4), most important first: the combined warning (needs G2's pass from the rule screen), then
  * VT1, VT4 and VT5. VT2, VT3 and VT6 stay null until phase 1b and show nothing. Information only. */
@@ -126,8 +135,8 @@ export function trapNotes(lc: LtLifeCycle | null | undefined, g2Pass: boolean): 
   if (valueTrapWarning(lc, g2Pass)) out.push({ key: 'A high margin of safety in a company whose revenue or margins are falling: possibly a value trap. The calculator assumes the analysts’ EPS growth; check whether that holds.', level: 'warn' })
   if (lc.vt.vt1 === 'warn') out.push({ key: 'Buybacks above profit or free cash flow, over the last 12 months and over 3 years.', level: 'warn' })
   else if (lc.vt.vt1 === 'check') out.push({ key: 'Buybacks above profit or free cash flow over the last 12 months (to check).', level: 'check' })
-  if (lc.vt.vt4) out.push({ key: 'Revenue grows slower than inflation (3%, an assumption).', level: 'check' })
-  if (lc.vt.vt5) out.push({ key: 'Operating margin fell three years in a row.', level: 'check' })
+  if (lc.vt.vt4) out.push({ key: 'Revenue grows slower than inflation ({p}%, an assumption).', level: 'check', vars: { p: pctOf(LC_INFL) } })
+  if (lc.vt.vt5) out.push({ key: 'The newest fiscal-year operating margin is {n} points or more below the oldest year kept.', level: 'check', vars: { n: pctOf(LC_VT5_DROP) } })
   return out
 }
 
@@ -142,6 +151,7 @@ export const LIFECYCLE_KEYS: readonly string[] = Object.freeze([
   'A high margin of safety in a company whose revenue or margins are falling: possibly a value trap. The calculator assumes the analysts’ EPS growth; check whether that holds.',
   'Buybacks above profit or free cash flow, over the last 12 months and over 3 years.',
   'Buybacks above profit or free cash flow over the last 12 months (to check).',
-  'Revenue grows slower than inflation (3%, an assumption).',
-  'Operating margin fell three years in a row.',
+  'Revenue grows slower than inflation ({p}%, an assumption).',
+  'The newest fiscal-year operating margin is {n} points or more below the oldest year kept.',
+  'ROIC (approximate, {p}% tax assumed)', '5 fiscal years, per year',
 ])

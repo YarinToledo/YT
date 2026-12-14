@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { translate } from './i18n'
-import { LIFECYCLE_KEYS, stageLabel, trapNotes, validityOf } from './ltValidity'
+import { LC_INFL, LC_STARTUP_REV, LC_TAX, LC_VT5_DROP } from './ltLifeCycle'
+import { LIFECYCLE_KEYS, pctOf, roicTaxPct, stageLabel, startupBar, trapNotes, validityOf } from './ltValidity'
 import type { LtLifeCycle, LtStage } from './ltTypes'
 
 const lc = (stage: LtStage, more: Partial<LtLifeCycle> = {}): LtLifeCycle => ({
@@ -54,7 +55,8 @@ describe('stageLabel', () => {
     expect(stageLabel(lc('decline'), { cyclical: true }).notes.map(n => n.key)).toEqual(['3 years; Damodaran checks 5–10', 'may be cyclical, not structural'])
   })
   it('a start-up read in another currency says the bar assumes dollars (qa: revM is in the filing currency)', () => {
-    expect(stageLabel(lc('start-up'), { cur: 'JPY' }).notes).toEqual([{ key: 'revenue is in {cur}, but the {bar} start-up bar assumes dollars', vars: { cur: 'JPY', bar: '$50M' } }])
+    expect(stageLabel(lc('start-up'), { cur: 'JPY' }).notes).toEqual([{ key: 'revenue is in {cur}, but the {bar} start-up bar assumes dollars', vars: { cur: 'JPY', bar: startupBar() } }])
+    expect(startupBar()).toBe(`$${LC_STARTUP_REV / 1e6}M`)
     expect(stageLabel(lc('start-up'), { cur: 'USD' }).notes).toEqual([])
     expect(stageLabel(lc('mature stable'), { cur: 'JPY' }).notes).toEqual([])
   })
@@ -79,4 +81,15 @@ describe('trapNotes (spec §4)', () => {
 
 it('every life-cycle key has Hebrew', () => {
   expect(LIFECYCLE_KEYS.filter(k => translate('he', k) === k)).toEqual([])
+})
+
+describe('numbers in the texts come from the constants', () => {
+  it('inflation, the VT5 drop and the ROIC tax', () => {
+    const trap = { v: 1 as const, stage: 'mature stable' as const, why: null, near: null, provisional: false, gBasis: '3y' as const, g3: 0, g1: 0, gUse: 0, om: 0.1, omTrend: 0,
+      capexInt: null, roic: null, fcfNi: null, revM: null, end: null, fyEnd: null, vt: { vt1: false as const, vt2: null, vt3: null, vt4: true, vt5: true, vt6: null } }
+    const notes = trapNotes(trap, false)
+    expect(notes.map(n => n.vars)).toEqual([{ p: pctOf(LC_INFL) }, { n: pctOf(LC_VT5_DROP) }])
+    expect(roicTaxPct()).toBe(pctOf(LC_TAX))
+    expect([pctOf(0.03), pctOf(0.21), pctOf(0.025)]).toEqual([3, 21, 2.5])
+  })
 })

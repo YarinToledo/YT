@@ -1,7 +1,7 @@
 import { num2 } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import type { LtLifeCycle } from '../../lib/ltTypes'
-import { stageLabel, trapNotes, VALIDITY_MARK, VALIDITY_TEXT, type RuleValidity } from '../../lib/ltValidity'
+import { roicTaxPct, stageLabel, trapNotes, VALIDITY_MARK, VALIDITY_TEXT, type RuleValidity } from '../../lib/ltValidity'
 
 const pct = (x: number | null) => (x == null ? '—' : `${num2(x * 100, 1)}%`)
 const pts = (x: number | null) => (x == null ? '—' : `${x > 0 ? '+' : ''}${num2(x * 100, 1)}`)
@@ -47,7 +47,9 @@ export function LifeCycleCard({ lc, cur, filed, cyclical, g2Pass }: {
   if (!lc) return null
   const l = stageLabel(lc, { cur, cyclical })
   const traps = trapNotes(lc, g2Pass)
-  const basis = lc.gBasis === '3y' ? t('3 fiscal years, per year') : lc.gBasis === '1y' ? t('last 12 months against the 12 before') : null
+  // '5y' arrives with the six-year facts (#44); read as a string so a row stored with it already shows its basis.
+  const gBasis = lc.gBasis as string | null
+  const basis = gBasis === '5y' ? t('5 fiscal years, per year') : gBasis === '3y' ? t('3 fiscal years, per year') : gBasis === '1y' ? t('last 12 months against the 12 before') : null
   return (
     <article className="card lt-lifecycle">
       <h3 className="card-title">{t('Life-cycle stage')}</h3>
@@ -61,7 +63,7 @@ export function LifeCycleCard({ lc, cur, filed, cyclical, g2Pass }: {
           <dt>{t('Operating margin')}</dt><dd dir="ltr">{pct(lc.om)}</dd>
           <dt>{t('Operating margin change over 3 fiscal years (points)')}</dt><dd dir="ltr">{pts(lc.omTrend)}</dd>
           <dt>{t('Capex ÷ revenue (approximates reinvestment)')}</dt><dd dir="ltr">{pct(lc.capexInt)}</dd>
-          <dt>{t('ROIC (approximate, 21% tax assumed)')}</dt><dd dir="ltr">{pct(lc.roic)}</dd>
+          <dt>{t('ROIC (approximate, {p}% tax assumed)', { p: roicTaxPct() })}</dt><dd dir="ltr">{pct(lc.roic)}</dd>
           <dt>{t('Free cash flow ÷ net income')}</dt><dd dir="ltr">{lc.fcfNi == null ? '—' : num2(lc.fcfNi)}</dd>
         </dl>
       )}
@@ -69,7 +71,7 @@ export function LifeCycleCard({ lc, cur, filed, cyclical, g2Pass }: {
         {t('Last 12 months to {d}', { d: lc.end ?? '—' })} · {t('fiscal year to {d}', { d: lc.fyEnd ?? '—' })}{filed && <> · {t('filed {d}', { d: filed })}</>}
       </p>
       {traps.length > 0 && (
-        <ul className="lt-traps">{traps.map(x => <li key={x.key} className={x.level === 'warn' ? 'warning' : 'hint'}>{t(x.key)}</li>)}</ul>
+        <ul className="lt-traps">{traps.map(x => <li key={x.key} className={x.level === 'warn' ? 'warning' : 'hint'}>{t(x.key, x.vars)}</li>)}</ul>
       )}
       <p className="hint">{t('A rules check from the lessons, not a recommendation. The label describes the structure of the filings; it does not say whether the stock is good. The stage thresholds are assumptions calibrated from Damodaran’s life-cycle table.')}</p>
     </article>
