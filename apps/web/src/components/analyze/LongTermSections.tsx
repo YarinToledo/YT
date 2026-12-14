@@ -13,6 +13,7 @@ import {
 import { demoScreen } from '../../lib/ltDemo'
 import { companyKey } from '../../lib/shareClass'
 import { marginMissingReason } from '../../lib/analyzeView'
+import { sustainProp } from '../../lib/ltSustainView'
 import { assess, type Draft, type Policy } from '../../lib/research/engine'
 import ValueCard from '../longterm/ValueCard'
 import InputsForm from '../longterm/InputsForm'
@@ -183,7 +184,7 @@ function StockLt({ s, data, today, sections, research, onSaved, snapshotPrice }:
         </div>
       )}
       {snapError && <p className="hint">{t('Company data could not be loaded for: {s}', { s })} ({t(snapError)})</p>}
-      <ValueCard outcome={outcome} criteria={criteria} price={px} epsNote={epsNote} inputs={inputs} eps={eps.eps} asOf={today} rules={row?.rules ?? null} lc={m?.lc} currency={m ?? null} />
+      <ValueCard outcome={outcome} criteria={criteria} price={px} epsNote={epsNote} inputs={inputs} eps={eps.eps} asOf={today} rules={row?.rules ?? null} lc={m?.lc} currency={m ?? null} sustain={sustainProp(m?.gs)} />
       <div id="az-inputs">
         <InputsForm symbol={s} company={m?.name ?? f?.name ?? null} demo={isDemo} saved={saved} today={today} gaapNote={epsNote ?? t('No GAAP EPS loaded yet: the calculator uses the adjusted EPS you type.')} fallbackWaccPct={criteria.value.fallbackWaccPct} onDraft={setDraft} onSaved={onSaved} />
       </div>
