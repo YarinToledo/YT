@@ -26,6 +26,7 @@ const More = lazy(() => import('./pages/More'))
 const TodayPlan = lazy(() => import('./pages/TodayPlan'))
 const LongTerm = lazy(() => import('./pages/LongTerm'))
 const Alerts = lazy(() => import('./pages/Alerts'))
+const Mini = lazy(() => import('./pages/Mini'))
 
 function Lazy({ children }: { children: ReactNode }) {
   const t = useT()
@@ -36,6 +37,8 @@ function Shell({ email }: { email: string | null }) {
   return (
     <StoreProvider>
       <Routes>
+        {/* The JARVIS floating window (docs/team/jarvis-interface.md §11): read-only, no navigation or header. */}
+        <Route path="mini" element={<Lazy><Mini /></Lazy>} />
         <Route element={<Layout email={email} />}>
           <Route index element={<Overview />} />
           {/* /positions merged into the portfolio screen ("More in the portfolio", opened by #open-positions). */}
