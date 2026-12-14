@@ -81,7 +81,8 @@ export interface LtSustain {
   div: 'reported' | 'reported_zero' | 'stopped' | 'missing' | 'assumed_zero'
   /** 'fy0' when the TTM dividend line is null and FY0 reports one (payout, ROE and buyback from FY0); null when neither is used. */
   divBasis: 'ttm' | 'fy0' | null
-  /** FY0's end date (for "FY{year}") when divBasis is 'fy0' or div is 'stopped'; null otherwise and on rows before it. */
+  /** FY0's end date (for "FY{year}") when divBasis is 'fy0', or div is 'stopped' off the TTM basis; null otherwise (a TTM
+   * 'stopped' shows no year, v6) and on rows before it. */
   fyEnd: string | null
   why: 'non_positive' | 'missing_equity' | 'missing_div' | 'no_div_tag' | null
 }

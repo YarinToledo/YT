@@ -11,7 +11,8 @@ const ok = (x: Num | undefined): x is number => typeof x === 'number' && Number.
 const pos = (x: Num | undefined): boolean => ok(x) && x > 0
 
 /** Where the payout comes from (spec §א v3). The 1b series (`ttm.div` not undefined):
- * - TTM reports a dividend: TTM ('reported'; 'reported_zero' when it and every year are ≤ 0).
+ * - TTM reports a dividend: TTM ('reported'; when it is ≤ 0, 'stopped' after a paying FY0…FY−5 (v6, "stopped (reported
+ *   0)", no year), else 'reported_zero').
  * - TTM line null (e.g. GOOGL's 2026 10-Qs moved to another tag): FY0 when it reports one, with payout, ROE and buyback
  *   from FY0 ('reported'; a 0 after a paying year is 'stopped', else 'reported_zero'); 'missing' when FY0 has no line
  *   but FY−1 paid; payout 0 'stopped' when an older year paid.
@@ -21,7 +22,7 @@ function divSource(s: Series): { div: LtSustain['div']; basis: LtSustain['divBas
   const t = s.ttm!
   if (t.div === undefined) return { div: 'missing', basis: null, y: t }
   const paidAny = s.fy.some(y => pos(y.div))
-  if (ok(t.div)) return { div: t.div > 0 || paidAny ? 'reported' : 'reported_zero', basis: 'ttm', y: t }
+  if (ok(t.div)) return { div: t.div > 0 ? 'reported' : paidAny ? 'stopped' : 'reported_zero', basis: 'ttm', y: t }
   const [f0, f1] = s.fy
   const paidOlder = s.fy.slice(1).some(y => pos(y.div))
   if (f0 && ok(f0.div)) return { div: f0.div > 0 ? 'reported' : paidOlder ? 'stopped' : 'reported_zero', basis: 'fy0', y: f0 }
@@ -49,7 +50,7 @@ export function sustainableGrowth(s: Series | null | undefined): LtSustain | nul
   const roeBasis: LtSustain['roeBasis'] = ok(startEq) ? 'start' : 'end'
   const eq = ok(startEq) ? startEq : endEq ?? null
   const ni = src.y.ni
-  const fyEnd = fy0 || src.div === 'stopped' ? s.fy[0]?.end ?? null : null
+  const fyEnd = fy0 || (src.div === 'stopped' && src.basis !== 'ttm') ? s.fy[0]?.end ?? null : null
   const base: LtSustain = { v: 1, roe: null, roeBasis, payout: null, gSust: null, gSustBB: null, gSustMax: null, div: src.div, divBasis: src.basis, fyEnd, why: null }
   if (!ok(eq)) return { ...base, why: 'missing_equity' }
   if (!ok(ni) || ni <= 0 || eq <= 0) return { ...base, why: 'non_positive' }

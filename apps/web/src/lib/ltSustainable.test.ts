@@ -268,11 +268,36 @@ describe('spec v4: the fy0 basis reads equity at the end of FY−1, else FY0; fy
     expect(toSustain(old)!.fyEnd).toBeNull()
     expect(toSustain({ ...g, fyEnd: 'yesterday' })!.fyEnd).toBeNull()
   })
-  it('qa: a negative TTM dividend after paying years counts as 0, never a negative payout', () => {
+  it('qa: a negative TTM dividend after paying years counts as 0, never a negative payout (v6: "stopped")', () => {
     const g = sustainableGrowth({ ...series({ div: -5 }, 500), fy: fy({ div: 30 }) })!
-    expect(g.div).toBe('reported')
+    expect(g.div).toBe('stopped')
     expect(g.payout).toBe(0)
     expect(g.gSust).toBeCloseTo(0.2, 9)
+  })
+})
+
+describe('spec v6 (4ג): TTM dividend reported 0 after a paying year → "stopped"; reported_zero only when every value is 0', () => {
+  it('ttm.div 0, fy[1].div 5B → "stopped", payout 0, basis ttm, fyEnd null ("stopped (reported 0)", no year)', () => {
+    const g = sustainableGrowth({ ...series({ div: 0 }, 500), fy: fy({ div: 0 }, { div: 5e9 }) })!
+    expect(g.div).toBe('stopped')
+    expect(g.divBasis).toBe('ttm')
+    expect(g.payout).toBe(0)
+    expect(g.gSust).toBeCloseTo(0.2, 9)
+    expect(g.fyEnd).toBeNull()
+  })
+  it('a paying year as old as FY−5 counts', () => {
+    const g = sustainableGrowth({ ...series({ div: 0 }, 500), fy: fy({ div: 0 }, { div: 0 }, { div: 0 }, { div: 0 }, { div: 0 }, { div: 7 }) })!
+    expect(g.div).toBe('stopped')
+  })
+  it('ttm.div 0 and every year 0 → "reported_zero"', () => {
+    const g = sustainableGrowth({ ...series({ div: 0 }, 500), fy: fy({ div: 0 }, { div: 0 }, { div: null }) })!
+    expect(g.div).toBe('reported_zero')
+    expect(g.payout).toBe(0)
+    expect(g.fyEnd).toBeNull()
+  })
+  it('ttm.div > 0 is still "reported"; fyEnd stays FY0 for the stopped cases on the FY0 / no basis', () => {
+    expect(sustainableGrowth({ ...series({ div: 40 }, 500), fy: fy({ div: 0 }) })!.div).toBe('reported')
+    expect(sustainableGrowth({ ...series({ div: null }, 500), fy: fy({ div: 0 }, { div: 50 }) })!.fyEnd).toBe('2025-12-31')
   })
 })
 
