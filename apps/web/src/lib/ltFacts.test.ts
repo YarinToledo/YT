@@ -36,7 +36,9 @@ describe('ltFacts.toSeries', () => {
     expect(s.cik).toBe('0000320193')
     // The fixture keeps stale Revenues / SalesRevenueNet facts (≤2018); the chain merges by period, so FY0 comes from
     // RevenueFromContractWithCustomerExcludingAssessedTax in the newest 10-K and the old tags never reach FY0…FY−3.
-    expect(s.fy.map(y => y.end)).toEqual(['2026-09-26', '2025-09-27', '2024-09-28', '2023-09-30'])
+    // FY_YEARS = 6 since the life-cycle phase 1b; this fixture reaches back five years.
+    expect(s.fy.map(y => y.end).slice(0, 4)).toEqual(['2026-09-26', '2025-09-27', '2024-09-28', '2023-09-30'])
+    expect(s.fy.length).toBeLessThanOrEqual(6)
     expect(s.fy[0].rev).toBe(478_834_000_000)
     expect(s.src.rev).toEqual({ end: '2026-09-26', filed: '2026-11-03', form: '10-K', accn: expect.stringMatching(/^0000320193-26-/) })
     expect(s.flags).toEqual([])
@@ -83,7 +85,8 @@ describe('ltFacts.toSeries', () => {
     expect(lt.every(f => (f.end ?? '') < '2015-01-01')).toBe(true)   // JPM stopped tagging LongTermDebt in 2014
     const s = jpm()
     expect(s.src.debtLt?.end).toBe('2026-09-30')
-    expect(s.balPrev).toEqual({ end: '2025-09-30', assets: expect.any(Number), liab: expect.any(Number) })
+    expect(s.balPrev).toMatchObject({ end: '2025-09-30', assets: expect.any(Number), liab: expect.any(Number) })
+    expect(Object.keys(s.balPrev!).sort()).toEqual(['assets', 'debt', 'end', 'equity', 'liab'])
   })
 
   it('OPRA annual_only', () => {

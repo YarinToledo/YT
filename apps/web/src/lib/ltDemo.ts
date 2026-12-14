@@ -63,18 +63,18 @@ export function demoMetrics(today: string): Record<string, LtMetrics> {
 
 /** A fictional life-cycle result (ltLifeCycle) for the demo; the stage follows stageOf on these values. */
 const lcDemo = (stage: LtStage, g3: number, om: number, omTrend: number, more: Partial<LtLifeCycle> = {}): LtLifeCycle => ({
-  v: 1, stage, why: null, near: null, provisional: false, gBasis: '3y', g3, g1: g3, gUse: g3, om, omTrend,
-  capexInt: 0.05, roic: om > 0 ? 0.15 : null, fcfNi: om > 0 ? 1 : null, revM: null, end: '2026-09-30', fyEnd: '2025-12-31',
-  vt: { vt1: false, vt2: null, vt3: null, vt4: g3 < 0.03, vt5: false, vt6: null }, ...more,
+  v: 1, stage, why: null, near: null, provisional: false, gBasis: '3y', g5: null, g3, g1: g3, gUse: g3, om, omTrend,
+  capexInt: 0.05, reinvest: 0.01, roic: om > 0 ? 0.15 : null, fcfNi: om > 0 ? 1 : null, ocfNiExSbc: om > 0 ? 0.9 : null, intCov: om > 0 ? 12 : null, revM: null, end: '2026-09-30', fyEnd: '2025-12-31',
+  vt: { vt1: false, vt2: false, vt3: false, vt4: g3 < 0.03, vt5: false, vt6: false }, ...more,
 })
 
 /** Stages for the display: high growth, mature growth, mature stable near the 8% line, mature stable with the
- * value-trap signs (VT4, VT5 and VT1 'check'), an operating loss without growth, and financials (n/a). */
+ * value-trap signs (all six: VT1 and VT3 'check'), an operating loss without growth, and financials (n/a). */
 const DEMO_LC: Record<string, LtLifeCycle> = {
   TIDALC: lcDemo('high growth', 0.33, 0.3, 0.03),
   ORBITL: lcDemo('mature growth', 0.18, 0.28, 0.02, { near: 'high growth' }),
   CEDARH: lcDemo('mature stable', 0.07, 0.12, 0, { near: 'mature growth' }),
-  PINNAC: lcDemo('mature stable', 0.02, 0.08, -0.03, { vt: { vt1: 'check', vt2: null, vt3: null, vt4: true, vt5: true, vt6: null } }),
+  PINNAC: lcDemo('mature stable', 0.02, 0.08, -0.03, { vt: { vt1: 'check', vt2: true, vt3: 'check', vt4: true, vt5: true, vt6: true } }),
   SOLACE: lcDemo('unknown', -0.04, -0.01, -0.02, { why: 'loss_no_growth', roic: null }),
   MERIDP: lcDemo('n/a', 0.1, 0.3, 0, { why: 'financial', om: null, omTrend: null, roic: null }),
 }

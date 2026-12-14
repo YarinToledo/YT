@@ -90,7 +90,8 @@ export function computeMetrics(i: MetricsInput): LtMetrics {
     gmTrend: fy.length >= 4 ? sub(gmOf(fy[0]), gmOf(fy[3])) : null,
     liabChg: b && s?.balPrev ? sub(divPos(b.liab, b.assets), divPos(s.balPrev.liab, s.balPrev.assets)) : null,
     buyback: t?.buyback ?? null,
-    profYears: fy.length ? fy.filter(y => ok(y.ni) && y.ni > 0).length : null,
+    // FY0…FY−3 only: the series keeps six years for the life-cycle stage, the rule counts four.
+    profYears: fy.length ? fy.slice(0, 4).filter(y => ok(y.ni) && y.ni > 0).length : null,
     lc: lifeCycle({ series: s, fin, revY, om, fcf, ni, buyback: t?.buyback ?? null }),
     basis: t?.basis ?? 'fy', end: t?.end ?? null, filed: s?.src.ni?.filed ?? s?.src.rev?.filed ?? null,
     flags: [...flags].sort(),

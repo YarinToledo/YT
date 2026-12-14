@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { toSeries } from './ltFacts'
 import { computeMetrics } from './ltMetrics'
-import { LC_INFL, lifeCycle, stageOf, toLifeCycle, valueTrapWarning, type LifeCycleInput } from './ltLifeCycle'
+import { LC_INFL, lifeCycle, marginSlope, stageOf, toLifeCycle, valueTrapWarning, type LifeCycleInput } from './ltLifeCycle'
 import type { Series, Vals } from './ltTypes'
 import { demoMetrics } from './ltDemo'
 import { toMetrics } from './ltApi'
@@ -160,16 +160,20 @@ describe('SEC fixtures', () => {
     expect(lc.omTrend!).toBeGreaterThan(0)
     expect(lc.vt.vt1).toBe(false)
   })
-  it('NVDA: high growth', () => {
+  it('NVDA: high growth; CapEx read from PaymentsToAcquireProductiveAssets', () => {
     const lc = lcOf('nvda', 'Information Technology')
     expect(lc.stage).toBe('high growth')
+    expect(lc.capexInt).not.toBeNull()
     expect(lc.g3!).toBeGreaterThan(0.5)
     expect(lc.om!).toBeGreaterThan(0.5)
   })
-  it('KO: mature stable (g3 ≈ 3.7%, not near 8%)', () => {
+  it('KO: mature stable on 5 years (g5 ≈ 7.7%), near mature growth', () => {
     const lc = lcOf('ko', 'Consumer Staples')
     expect(lc.stage).toBe('mature stable')
-    expect(lc.near).toBeNull()
+    expect(lc.gBasis).toBe('5y')
+    expect(lc.g5!).toBeGreaterThan(0.06)
+    expect(lc.g5!).toBeLessThan(0.08)
+    expect(lc.near).toBe('mature growth')
   })
   it('WMT: mature stable with a low but positive margin', () => {
     const lc = lcOf('wmt', 'Consumer Staples')
@@ -222,6 +226,72 @@ describe('toMetrics and lc', () => {
     const lc = lifeCycle(input(series(steady(0.05, 0.2))))
     expect(toMetrics({ symbol: 'AAA', m: { v: 1, s: 'AAA', lc } })!.lc).toEqual(lc)
     expect(JSON.stringify(lc).length).toBeLessThan(600)
+  })
+})
+
+// ------------------------------------------------------------------------------------------------ phase 1b
+
+describe('phase 1b measures and signs', () => {
+  const six = (g: number, m: number, over: Partial<Vals> = {}): [number, number, Partial<Vals>][] =>
+    [0, 1, 2, 3, 4, 5].map(k => { const r = 1000 / (1 + g) ** k; return [r, r * m, over] })
+  it('g5 from six fiscal years is the stage basis', () => {
+    const lc = lifeCycle(input(series(six(0.1, 0.2))))
+    expect(lc.g5).toBeCloseTo(0.1, 6)
+    expect(lc.gBasis).toBe('5y')
+    expect(lc.stage).toBe('mature growth')
+  })
+  it('reinvest (CapEx − D&A) ÷ revenue, OCF − SBC over NI, interest cover', () => {
+    const s = series(six(0.05, 0.2, { da: 30, sbc: 40, intExp: 20 }))
+    const lc = lifeCycle(input(s, { ni: 100 }))
+    expect(lc.reinvest).toBeCloseTo((50 - 30) / 1000, 6)
+    expect(lc.ocfNiExSbc).toBeCloseTo((200 - 40) / 100, 6)
+    expect(lc.intCov).toBeCloseTo(200 / 20, 6)
+  })
+  it('VT2: buybacks while debt did not fall', () => {
+    const s = (prev: number) => ({ ...series(six(0.05, 0.2)), balPrev: { end: '2025-09-30', assets: 1, liab: 1, debt: prev, equity: 1 } })
+    expect(lifeCycle(input(s(150), { buyback: 50 })).vt.vt2).toBe(true)   // debt 200 ≥ 150
+    expect(lifeCycle(input(s(300), { buyback: 50 })).vt.vt2).toBe(false)  // debt fell
+    expect(lifeCycle(input(s(150), { buyback: 0 })).vt.vt2).toBe(false)
+    expect(lifeCycle(input(series(six(0.05, 0.2)), { buyback: 50 })).vt.vt2).toBeNull() // no previous debt
+  })
+  it('VT3: dividends above earnings or dividends + buybacks above FCF; warn when the 3-year sum is over too', () => {
+    expect(lifeCycle(input(series(six(0.05, 0.2, { div: 10 })), { ni: 100, fcf: 100, buyback: 0 })).vt.vt3).toBe(false)
+    expect(lifeCycle(input(series([[1000, 200, { div: 150 }], ...six(0.05, 0.2, { div: 10 }).slice(1)]), { ni: 100, fcf: 300 })).vt.vt3).toBe('check')
+    expect(lifeCycle(input(series(six(0.05, 0.2, { div: 150 })), { ni: 100, fcf: 300 })).vt.vt3).toBe('warn')
+    expect(lifeCycle(input(series(six(0.05, 0.2)))).vt.vt3).toBeNull()
+  })
+  it('VT6: buybacks while the diluted share count did not fall', () => {
+    const withShares = (a: number, b: number) => {
+      const s = series(six(0.05, 0.2))
+      return { ...s, fy: s.fy.map((y, k) => ({ ...y, sharesDil: k === 0 ? a : k === 1 ? b : 100 })) }
+    }
+    expect(lifeCycle(input(withShares(100, 100), { buyback: 50 })).vt.vt6).toBe(true)
+    expect(lifeCycle(input(withShares(95, 100), { buyback: 50 })).vt.vt6).toBe(false)
+    expect(lifeCycle(input(withShares(100, 100), { buyback: null })).vt.vt6).toBeNull()
+  })
+  it('VT5 with six years: least-squares slope of the clamped margins ≤ −1 point a year', () => {
+    expect(marginSlope([0.15, 0.16, 0.17, 0.18, 0.19, 0.2])).toBeCloseTo(-0.01, 9)
+    expect(marginSlope([0.2, 0.2, 0.2, 0.2, 0.2, 0.2])).toBe(0)
+    const m = (ms: number[]) => series(ms.map(x => [1000, 1000 * x] as [number, number]))
+    expect(lifeCycle(input(m([0.15, 0.16, 0.17, 0.18, 0.19, 0.2]))).vt.vt5).toBe(true)
+    // newest 4 points below FY−3 would fire the 4-year rule, but the 6-year slope (≈ −0.6 point a year) does not
+    expect(lifeCycle(input(m([0.16, 0.2, 0.2, 0.2, 0.17, 0.17]))).vt.vt5).toBe(false)
+  })
+  it('a series stored before phase 1b (four years, no new tags) still works: 1b fields are null', () => {
+    const lc = lifeCycle(input(series(steady(0.05, 0.2)), { buyback: 50 }))
+    expect(lc.gBasis).toBe('3y')
+    expect([lc.g5, lc.reinvest, lc.ocfNiExSbc, lc.intCov, lc.vt.vt2, lc.vt.vt3, lc.vt.vt6]).toEqual([null, null, null, null, null, null, null])
+  })
+})
+
+describe('ltFacts phase 1b on SEC fixtures', () => {
+  it('KO: six fiscal years, previous debt and equity, yearly diluted shares, D&A, dividends, SBC, interest', () => {
+    const s = facts('ko')
+    expect(s.fy).toHaveLength(6)
+    expect(s.balPrev?.debt).toBeGreaterThan(0)
+    expect(s.balPrev?.equity).toBeGreaterThan(0)
+    expect(s.fy[0].sharesDil).toBeGreaterThan(0)
+    for (const k of ['da', 'div', 'sbc', 'intExp'] as const) expect(s.fy[0][k]).toBeGreaterThan(0)
   })
 })
 
