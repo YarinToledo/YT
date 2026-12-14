@@ -86,6 +86,9 @@ describe('Term hit area (WCAG 2.5.8)', () => {
     expect(css).toMatch(/\.term-q::after\{content:"";position:absolute;inset:-4px\}/)
     expect(css).toMatch(/\.term-q\{[^}]*border:1px solid/)
   })
+  it('a closed definition is not shown: without this rule its display:block would show every one open', () => {
+    expect(css).toMatch(/\.term-def\[hidden\]\{display:none\}/)
+  })
 })
 
 describe('ValueCard marks its terms', () => {
