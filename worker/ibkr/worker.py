@@ -769,6 +769,9 @@ def heartbeat_row(connected: bool, d: Day, now: datetime, tws: bool = True) -> d
         "day_plan": CFG.day_plan, "orb": CFG.orb,
         "calendar": {"covered": s.covered, "open": s.open, "early": s.early, "name": s.name},
     }
+    if BACKUP["src"] is not None:  # only with BACKUP_SOURCE set: the heartbeat is unchanged otherwise
+        payload["backup"] = {"source": BACKUP["src"].name, "last_ok": BACKUP["last_ok"], "symbols": BACKUP["symbols"],
+                             "failing": BACKUP["failing"]}
     return {"kind": "heartbeat", "trading_day": d.day.isoformat(), "symbol": None, "payload": payload}
 
 

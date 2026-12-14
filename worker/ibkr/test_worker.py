@@ -892,6 +892,17 @@ class BackupSourceTests(unittest.TestCase):
         self.assertFalse(worker.backup_due(now, d, src, usable_now=False))      # once per 5-minute slot
         self.assertTrue(worker.backup_due(at(DAY, "10:25:30"), d, src, usable_now=False))
 
+    def test_the_heartbeat_shows_the_backup_only_when_configured(self):
+        d = self.day()
+        p = worker.heartbeat_row(False, d, at(DAY, self.now))["payload"]
+        self.assertNotIn("backup", p)  # production heartbeat unchanged
+        src = self.source()
+        worker.BACKUP["src"] = src
+        run(worker.job_backup(src, d, at(DAY, self.now)))
+        p = worker.heartbeat_row(False, d, at(DAY, self.now))["payload"]
+        self.assertEqual(p["backup"], {"source": "fake", "last_ok": "2026-12-01T10:20:30-05:00", "symbols": 3,
+                                       "failing": False})
+
     def test_no_backup_on_a_closed_day(self):
         sat = date(2026, 12, 5)
         d = worker.new_day(sat, calendar(), at(sat, "10:20:00"), day_plan_on=False)
