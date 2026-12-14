@@ -8,6 +8,7 @@ import unittest
 from datetime import date, datetime, timedelta
 from unittest import mock
 
+import backup
 import worker
 from nyse import NyseCalendar
 from session import Bar
@@ -810,6 +811,102 @@ class BenignIbErrorsTests(unittest.TestCase):
         self.assertTrue(f.filter(self.rec("Error 322, reqId 9: Error processing request: something else")))
         self.assertTrue(f.filter(self.rec("Error 1100, reqId -1: Connectivity between IBKR and Trader Workstation has been lost.")))
         self.assertTrue(f.filter(self.rec("worker starting")))
+
+
+class BackupSourceTests(unittest.TestCase):
+    """IBKR gives no data during the session: SPY and the plan symbols come from the backup source (flag, fake only)."""
+
+    def setUp(self):
+        self.now = "10:20:30"
+        self.push = mock.AsyncMock(return_value=True)
+        self.live = mock.AsyncMock()
+        self.patches = [mock.patch.object(worker, "CFG", worker.Settings(day_plan=True)),
+                        mock.patch.object(worker, "push", self.push), mock.patch.object(worker, "live_call", self.live),
+                        mock.patch.object(worker, "wall_et", lambda: at(DAY, self.now).replace(tzinfo=worker.ET))]
+        for p in self.patches:
+            p.start()
+        worker.BACKUP.update(src=None, last_ok=None, symbols=0, failing=False)
+        self.addCleanup(worker.BACKUP.update, src=None, last_ok=None, symbols=0, failing=False)
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def day(self) -> worker.Day:
+        d = worker.new_day(DAY, calendar(), at(DAY, self.now), day_plan_on=False)
+        d.plan = ["AAA", "BBB"]
+        return d
+
+    def source(self, **kw) -> backup.FakeSource:
+        bars = {s: m5(DAY, "10:10") for s in ("SPY", "AAA", "BBB")}
+        return backup.FakeSource(bars, fetched_at=at(DAY, "10:20:30").replace(tzinfo=worker.ET), **kw)
+
+    def test_settings_read_backup_source(self):
+        self.assertEqual(worker.settings_from_env({}).backup_source, "")
+        self.assertEqual(worker.settings_from_env({"BACKUP_SOURCE": " fake "}).backup_source, "fake")
+
+    def test_backup_rows_are_marked_and_the_plan_is_evaluated(self):
+        d, src = self.day(), self.source()
+        run(worker.job_backup(src, d, at(DAY, self.now)))
+        rows = self.push.call_args.args[0]
+        self.assertEqual({r["symbol"] for r in rows}, {"SPY", "AAA", "BBB"})
+        self.assertTrue(all(r["kind"] == "session_bars" and r["payload"]["source"] == "backup" for r in rows))
+        self.assertEqual(src.calls[0][0][0], "SPY")  # SPY first, then the plan
+        self.live.assert_awaited_once()
+        self.assertEqual((worker.BACKUP["symbols"], worker.BACKUP["last_ok"] is not None), (3, True))
+
+    def test_ibkr_rows_carry_no_source_field(self):
+        # production payloads stay exactly as before
+        d = self.day()
+        rows = worker.rows_from(d, {"SPY": fetched(DAY, "10:10")})
+        self.assertNotIn("source", rows[0]["payload"])
+
+    def test_a_newer_ibkr_fetch_is_not_replaced_by_an_older_backup_fetch(self):
+        d = self.day()
+        worker.rows_from(d, {"SPY": (m5(DAY, "10:15"), at(DAY, "10:21:00").replace(tzinfo=worker.ET))})
+        run(worker.job_backup(self.source(), d, at(DAY, self.now)))  # backup fetched at 10:20:30
+        self.assertEqual(d.held["SPY"][0][-1].time, at(DAY, "10:15:00"))
+        self.assertNotIn("SPY", {r["symbol"] for r in self.push.call_args.args[0]})
+
+    def test_a_failing_source_logs_once_and_pushes_nothing(self):
+        d, src = self.day(), self.source(fail=TimeoutError("slow"))
+        with self.assertLogs("worker", "WARNING") as logs:
+            run(worker.job_backup(src, d, at(DAY, self.now)))
+            run(worker.job_backup(src, d, at(DAY, "10:25:30")))
+        self.assertEqual(len([m for m in logs.output if "backup" in m]), 1)
+        self.push.assert_not_called()
+        self.live.assert_not_called()
+
+    def test_when_the_backup_is_due(self):
+        d, src = self.day(), self.source()
+        now = at(DAY, self.now)
+        self.assertTrue(worker.backup_due(now, d, src, usable_now=False))
+        self.assertFalse(worker.backup_due(now, d, None, usable_now=False))      # no source configured
+        self.assertFalse(worker.backup_due(now, d, src, usable_now=True))        # IBKR gives data
+        self.assertFalse(worker.backup_due(at(DAY, "09:00:00"), d, src, usable_now=False))  # before the open
+        self.assertFalse(worker.backup_due(at(DAY, "17:00:00"), d, src, usable_now=False))  # after the cycle window
+        self.assertFalse(worker.backup_due(now, d, src, usable_now=False, busy=lambda n: n == "backup"))
+        with mock.patch.object(worker, "CFG", worker.Settings(day_plan=False)):
+            self.assertFalse(worker.backup_due(now, d, src, usable_now=False))  # no session_bars without DAY_PLAN
+        d.backup_slot = worker.cycle_slot(now, d.times)
+        self.assertFalse(worker.backup_due(now, d, src, usable_now=False))      # once per 5-minute slot
+        self.assertTrue(worker.backup_due(at(DAY, "10:25:30"), d, src, usable_now=False))
+
+    def test_the_heartbeat_shows_the_backup_only_when_configured(self):
+        d = self.day()
+        p = worker.heartbeat_row(False, d, at(DAY, self.now))["payload"]
+        self.assertNotIn("backup", p)  # production heartbeat unchanged
+        src = self.source()
+        worker.BACKUP["src"] = src
+        run(worker.job_backup(src, d, at(DAY, self.now)))
+        p = worker.heartbeat_row(False, d, at(DAY, self.now))["payload"]
+        self.assertEqual(p["backup"], {"source": "fake", "last_ok": "2026-12-01T10:20:30-05:00", "symbols": 3,
+                                       "failing": False})
+
+    def test_no_backup_on_a_closed_day(self):
+        sat = date(2026, 12, 5)
+        d = worker.new_day(sat, calendar(), at(sat, "10:20:00"), day_plan_on=False)
+        self.assertFalse(worker.backup_due(at(sat, "10:20:30"), d, self.source(), usable_now=False))
 
 
 if __name__ == "__main__":

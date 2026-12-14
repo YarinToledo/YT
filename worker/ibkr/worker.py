@@ -66,6 +66,7 @@ from zoneinfo import ZoneInfo
 import certifi
 from ib_async import IB, ScannerSubscription, Stock, TagValue
 
+from backup import BarSource, make_source
 from ltprices import Got, LtSettings, Pause, lt_due, lt_settings, run_deadline, run_lt_prices, run_timeout
 from nyse import JobTimes, NyseCalendar, Session, cycle_slot, job_times, phase_at
 from orb import OrbFilters, evaluate_orb, top_signals, track
@@ -105,6 +106,7 @@ class Settings:
     day_plan: bool = False      # DAY_PLAN=1: session_bars, the gap job, the cycle and the day-plan function calls
     hist_cap_10m: int = 54      # HIST_CAP_10M: historical requests per 10 minutes (A: IBKR's limit is 60)
     alerts: bool = True         # ALERTS=0: no Telegram messages
+    backup_source: str = ""     # BACKUP_SOURCE: backup bars while IBKR gives none (backup.py; no provider registered yet)
 
 
 def _flag(env: Mapping[str, str], name: str, default: bool) -> bool:
@@ -123,7 +125,8 @@ def _int(env: Mapping[str, str], name: str, default: int, low: int = 1) -> int:
 
 def settings_from_env(env: Mapping[str, str]) -> Settings:
     return Settings(orb=_flag(env, "ORB", False), day_plan=_flag(env, "DAY_PLAN", False),
-                    hist_cap_10m=_int(env, "HIST_CAP_10M", 54), alerts=env.get("ALERTS", "1").strip() != "0")
+                    hist_cap_10m=_int(env, "HIST_CAP_10M", 54), alerts=env.get("ALERTS", "1").strip() != "0",
+                    backup_source=env.get("BACKUP_SOURCE", "").strip())
 
 
 CFG = settings_from_env(os.environ)
@@ -202,7 +205,9 @@ LINK = {"ok": True}  # False after TWS reports it lost its connection to IBKR (1
 # on: IBKR refuses data because the same user is logged in from another address (the paper login shares the live one's
 # data). TWS itself stays connected, so nothing else tells. Cleared by a probe that brings bars, or by a new connection.
 BLOCK: dict = {"on": False, "since": None}
-LIVE = {"why": ""}  # set while the worker refuses the TWS session as not paper (not_paper), cleared on a paper connect
+LIVE = {"why": ""}
+# The backup bar source (BACKUP_SOURCE), set in main(); None = off. last_ok/symbols feed the heartbeat.
+BACKUP: dict = {"src": None, "last_ok": None, "symbols": 0, "failing": False}  # set while the worker refuses the TWS session as not paper (not_paper), cleared on a paper connect
 
 
 def wall_et() -> datetime:
@@ -670,6 +675,7 @@ class Day:
     opening_pushed: set[str] = field(default_factory=set)
     opening_late: bool = False                                   # no data in the opening window: fetch until final_at
     scan: DailyScan | None = None
+    backup_slot: int | None = None                               # the cycle slot of the last backup fetch
 
 
 CURRENT: dict[str, Day] = {}
@@ -763,6 +769,9 @@ def heartbeat_row(connected: bool, d: Day, now: datetime, tws: bool = True) -> d
         "day_plan": CFG.day_plan, "orb": CFG.orb,
         "calendar": {"covered": s.covered, "open": s.open, "early": s.early, "name": s.name},
     }
+    if BACKUP["src"] is not None:  # only with BACKUP_SOURCE set: the heartbeat is unchanged otherwise
+        payload["backup"] = {"source": BACKUP["src"].name, "last_ok": BACKUP["last_ok"], "symbols": BACKUP["symbols"],
+                             "failing": BACKUP["failing"]}
     return {"kind": "heartbeat", "trading_day": d.day.isoformat(), "symbol": None, "payload": payload}
 
 
@@ -1082,7 +1091,7 @@ def clock_start(got: dict[str, Fetched], day: date) -> datetime | None:
     return max(starts) if starts else None
 
 
-def rows_from(d: Day, got: dict[str, Fetched]) -> list[dict]:
+def rows_from(d: Day, got: dict[str, Fetched], source: str = "ibkr") -> list[dict]:
     """session_bars rows for the fetched symbols; also updates the held bars, the focus fetch times and the clock.
     A symbol fetched again meanwhile (the cycle, while a long opening batch waited for its last slots) is skipped, so
     an older fetch never replaces newer bars."""
@@ -1100,6 +1109,8 @@ def rows_from(d: Day, got: dict[str, Fetched]) -> list[dict]:
                                   prev_close_src=pc[1] if pc else None, prev_first5=d.prev_first5.get(sym),
                                   sources=d.sources.get(sym, ()), stock_type=STOCK_TYPES.get(sym), clock_start=start,
                                   lag_hint=d.clock.lag_s)
+        if source != "ibkr":  # IBKR rows stay exactly as before
+            payload["source"] = source
         rows.append({"kind": "session_bars", "trading_day": d.day.isoformat(), "symbol": sym, "payload": payload})
     return rows
 
@@ -1251,6 +1262,40 @@ async def job_cycle(ib: IB, d: Day, now: datetime) -> None:
     record(d, "cycle", len(rows))
     log.info("cycle: %d of %d symbols fetched%s, data as of %s", len(rows), len(wanted),
              f" ({len(deferred)} without a request slot, next cycle)" if deferred else "",
+             d.clock.as_of.strftime("%H:%M") if d.clock.as_of else "-")
+
+
+def backup_due(now: datetime, d: Day, src: BarSource | None, *, usable_now: bool,
+               busy: Callable[[str], bool] = lambda name: False) -> bool:
+    """A backup fetch now: a source is configured, IBKR gives no data, DAY_PLAN=1, inside the cycle window of a session
+    day, once per 5-minute slot, and not while one is running."""
+    if src is None or usable_now or not CFG.day_plan or d.times is None or busy("backup"):
+        return False
+    slot = cycle_slot(now, d.times)
+    return slot is not None and slot != d.backup_slot
+
+
+async def job_backup(src: BarSource, d: Day, now: datetime) -> None:
+    """IBKR gives no data: SPY and the plan symbols from the backup source → session_bars (source "backup") →
+    `day-plan live`. A failure is logged once per streak; the next slot tries again."""
+    symbols = ranked(d, {"SPY"} | set(d.plan))[:CYCLE_MAX]
+    try:
+        got = await src.bars_5m(symbols, d.day)
+    except Exception as e:
+        if not BACKUP["failing"]:
+            log.warning("backup source %s failed: %s; trying again every 5 minutes", src.name, str(e) or type(e).__name__)
+        BACKUP["failing"] = True
+        return
+    if BACKUP["failing"]:
+        log.info("backup source %s answers again", src.name)
+    BACKUP["failing"] = False
+    rows = rows_from(d, got, "backup")
+    if rows:
+        await push(rows, chunk=10)
+        await live_call(d, "live", ranked(d, {r["symbol"] for r in rows})[:LIVE_SYMBOLS], now)
+    BACKUP.update(last_ok=wall_et().isoformat(timespec="seconds"), symbols=len(rows))
+    record(d, "backup", len(rows))
+    log.info("backup: %d of %d symbols from %s, data as of %s", len(rows), len(symbols), src.name,
              d.clock.as_of.strftime("%H:%M") if d.clock.as_of else "-")
 
 
@@ -1764,6 +1809,9 @@ async def main() -> None:
              CFG.hist_cap_10m, CFG.alerts)
     if LT.on:
         log.info("long-term closes on: LT_PRICE_BUDGET=%d LT_PACE_PER_10MIN=%d", LT.budget, LT.pace_10m)
+    BACKUP["src"] = make_source(CFG.backup_source)
+    if BACKUP["src"] is not None:
+        log.info("backup source on: %s (SPY and the plan symbols while IBKR gives no data)", BACKUP["src"].name)
     cal = NyseCalendar.load()
     ib = IB()
     ib.errorEvent += on_ib_error
@@ -1809,6 +1857,9 @@ async def main() -> None:
             if lt_prices_due(now, d, jobs.busy):
                 d.last_try["lt_prices"] = now
                 jobs.start("lt_prices", job_lt_prices(ib, d), run_timeout(now))
+        if backup_due(now, d, BACKUP["src"], usable_now=ok, busy=jobs.busy):
+            d.backup_slot = cycle_slot(now, d.times)
+            jobs.start("backup", job_backup(BACKUP["src"], d, now), JOB_TIMEOUT)
 
         await asyncio.sleep(TICK_S)
 

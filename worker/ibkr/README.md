@@ -91,6 +91,7 @@ latter with a warning in the log). To run a job again on purpose, delete the fil
 | `ALERTS` | `1` | `0` turns the Telegram messages off (scan-alert, and day-plan's `send`). |
 | `DAILY_EXTRA` | – | Comma-separated symbols always in the after-close scan. |
 | `DAILY_CANDIDATES`, `HOT_ROWS`, `ORB_CANDIDATES` | 40, 15, 40 | Scanner sizes. |
+| `BACKUP_SOURCE` | – | A backup source of 5-minute bars (`backup.py`) for the session hours when IBKR gives no data (another login holds it, TWS lost IBKR, or TWS is down): every 5 minutes SPY and the plan symbols are fetched from it and pushed as `session_bars` with `source: "backup"`, and the heartbeat gains a `backup` field. Needs `DAY_PLAN=1`. **No provider is registered yet**, so any value only logs a warning and changes nothing. |
 | `IB_HOST`, `IB_PORT`, `IB_CLIENT_ID` | `ib-gateway`, `4004`, `17` | Where TWS / IB Gateway listens. Only one process can use a client id. |
 
 ## Data delay
