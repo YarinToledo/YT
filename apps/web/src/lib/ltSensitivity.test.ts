@@ -6,6 +6,8 @@ import { LT_CRITERIA_V2 } from './ltCriteria'
 import type { LtInputs } from './ltTypes'
 import { SENSITIVITY_KEYS, waccSensitivity } from './ltSensitivity'
 import { courseValue } from './ltValue'
+import { demoInputs, demoMetrics } from './ltDemo'
+import { screenAll } from './ltRules'
 import ValueCard from '../components/longterm/ValueCard'
 
 /** invest-summary frame 01-50: NVDA, EPS 11.93, g 35.14%, WACC 10.17%, exit P/E 45, price 762 → 1490.92, +95.66%. */
@@ -54,5 +56,20 @@ describe('ValueCard shows the r sensitivity', () => {
 
   it('every new text has Hebrew', () => {
     for (const k of SENSITIVITY_KEYS) expect(translate('he', k, { n: 1 })).not.toBe(translate('en', k, { n: 1 }))
+  })
+})
+
+describe('information only: the rule screen does not change', () => {
+  it('RuleResult[] for every demo stock is the same before and after the sensitivity is computed', () => {
+    const today = '2026-12-21'
+    const ms = Object.values(demoMetrics(today)), inputs = demoInputs(today)
+    const before = structuredClone(screenAll(ms, LT_CRITERIA_V2, inputs, { today }).map(r => r.rules))
+    for (const m of ms) {
+      const out = courseValue({ price: m.price, eps: m.eps, inputs: inputs[m.s] })
+      if (out.ok) waccSensitivity(out.value, m.price!, LT_CRITERIA_V2.value.minMarginPct)
+    }
+    const after = screenAll(ms, LT_CRITERIA_V2, inputs, { today }).map(r => r.rules)
+    expect(after).toEqual(before)
+    expect(after).toMatchSnapshot()
   })
 })
