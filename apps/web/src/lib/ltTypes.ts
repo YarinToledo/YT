@@ -60,8 +60,10 @@ export interface LtIndustry {
 }
 
 /** Sustainable growth (damodaran-additions-spec §א): gSust = (1 − payout) × ROE, ROE on start-of-period equity
- * (roeBasis 'end' when no previous balance sheet). why: 'non_positive' (net income or equity ≤ 0), 'missing_div'
- * (series stored before dividends were read). div 'assumed_zero': no dividend reported in a series that reads it. */
+ * (roeBasis 'end' when no previous balance sheet). why: 'non_positive' (net income or equity ≤ 0), 'missing_equity' (no
+ * equity on either balance sheet), 'missing_div' (series stored before dividends were read, or FY0 without a dividend
+ * line after a paying FY−1). div: 'assumed_zero' when no year paid; 'stopped' (payout 0, "stopped?") when the latest
+ * years paid nothing but an older one did. divBasis: the year of the payout and ROE ('fy0' when the TTM line is null). */
 export interface LtSustain {
   v: 1
   roe: Num
@@ -70,8 +72,10 @@ export interface LtSustain {
   gSust: Num
   /** Buybacks counted as payout too (stricter; information). */
   gSustBB: Num
-  div: 'reported' | 'assumed_zero' | 'missing'
-  why: 'non_positive' | 'missing_div' | null
+  div: 'reported' | 'assumed_zero' | 'stopped' | 'missing'
+  /** 'fy0' when the TTM dividend line is null and FY0 reports one (payout, ROE and buyback from FY0); null when neither is used. */
+  divBasis: 'ttm' | 'fy0' | null
+  why: 'non_positive' | 'missing_equity' | 'missing_div' | null
 }
 
 /** Stage, the measures behind it and the value-trap signs (ltLifeCycle.lifeCycle). Information only: no rule reads it.

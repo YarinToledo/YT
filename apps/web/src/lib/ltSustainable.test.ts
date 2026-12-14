@@ -87,6 +87,106 @@ describe('sustainableGrowth: (1 − payout) × ROE on start-of-period equity (Da
   })
 })
 
+/** FY rows for series(): newest first; only div, ni and buyback matter here. */
+function fy(...rows: Partial<Vals>[]): Series['fy'] {
+  return rows.map((r, i) => ({ rev: 1000, gp: 400, op: 150, ni: 100, eps: 1, ocf: 150, capex: 50, buyback: 0, ...r, start: `${2025 - i}-01-01`, end: `${2025 - i}-12-31` }))
+}
+
+describe('dividend source when the TTM line is null (spec §א, research decision); boundary; ni 0; missing equity', () => {
+  it('fy0.div > 0 → basis "fy0": payout, ROE and buyback all from FY0', () => {
+    const s = { ...series({ div: null, ni: 100 }, 500), fy: fy({ div: 30, ni: 80, buyback: 10 }, { div: 25 }) }
+    const g = sustainableGrowth(s)!
+    expect(g.div).toBe('reported')
+    expect(g.divBasis).toBe('fy0')
+    expect(g.payout).toBeCloseTo(30 / 80, 9)
+    expect(g.roe).toBeCloseTo(80 / 500, 9) // FY0 net income, not TTM
+    expect(g.gSust).toBeCloseTo((1 - 30 / 80) * 0.16, 9)
+    expect(g.gSustBB).toBeCloseTo((1 - 40 / 80) * 0.16, 9)
+  })
+  it('fy0.div null and fy1.div > 0 → "missing", gSust null (FY−1 is not used)', () => {
+    const s = { ...series({ div: null }, 500), fy: fy({ div: null }, { div: 50, ni: 200 }) }
+    const g = sustainableGrowth(s)!
+    expect(g.div).toBe('missing')
+    expect(g.divBasis).toBeNull()
+    expect(g.gSust).toBeNull()
+    expect(g.why).toBe('missing_div')
+  })
+  it('fy0 reported 0, fy1 > 0 → payout 0 from FY0, marked "stopped"', () => {
+    const s = { ...series({ div: null, ni: 100 }, 500), fy: fy({ div: 0, ni: 80 }, { div: 50 }) }
+    const g = sustainableGrowth(s)!
+    expect(g.div).toBe('stopped')
+    expect(g.divBasis).toBe('fy0')
+    expect(g.payout).toBe(0)
+    expect(g.roe).toBeCloseTo(0.16, 9)
+  })
+  it('div null or 0 in FY0 and FY−1 but > 0 in an older year → payout 0, "stopped"', () => {
+    const s = { ...series({ div: null }, 500), fy: fy({ div: null }, { div: 0 }, { div: null }, { div: 40 }) }
+    const g = sustainableGrowth(s)!
+    expect(g.div).toBe('stopped')
+    expect(g.divBasis).toBeNull()
+    expect(g.payout).toBe(0)
+    expect(g.gSust).toBeCloseTo(0.2, 9) // TTM ROE
+  })
+  it('no div > 0 in any year → assumed zero (TTM ROE)', () => {
+    const s = { ...series({ div: null }, 500), fy: fy({ div: null }, { div: null }, { div: 0 }) }
+    const g = sustainableGrowth(s)!
+    expect(g.div).toBe('assumed_zero')
+    expect(g.divBasis).toBeNull()
+    expect(g.gSust).toBeCloseTo(0.2, 9)
+  })
+  it('TTM dividend reported → divBasis "ttm"', () => {
+    expect(sustainableGrowth(series({ div: 40 }, 500))!.divBasis).toBe('ttm')
+  })
+  it('exact boundary: g = gSust + 2 points is not above (strict >); a hair more is', () => {
+    const g = sustainableGrowth(series({ div: 40 }, 500))!
+    const edge = g.gSust! + LT_SUST_TOL
+    expect(gAboveSustainable(edge, g)).toBe(false)
+    expect(gAboveSustainable(edge + 1e-9, g)).toBe(true)
+  })
+  it('ni 0 → gSust null, why "non_positive", never ±Infinity', () => {
+    const g = sustainableGrowth(series({ ni: 0, div: 40 }, 500))!
+    expect(g.gSust).toBeNull()
+    expect(g.gSustBB).toBeNull()
+    expect(g.payout).toBeNull()
+    expect(g.why).toBe('non_positive')
+  })
+  it('FY0 basis with FY0 ni 0 → gSust null, "non_positive", never ±Infinity', () => {
+    const g = sustainableGrowth({ ...series({ div: null }, 500), fy: fy({ div: 30, ni: 0 }) })!
+    expect(g.gSust).toBeNull()
+    expect(g.payout).toBeNull()
+    expect(g.why).toBe('non_positive')
+  })
+  it('no equity on either balance sheet → why "missing_equity", not "non_positive"', () => {
+    const noBal = { ...series({ div: 40 }, null), bal: null }
+    expect(sustainableGrowth(noBal)!.why).toBe('missing_equity')
+    const pre1b = series({ div: 40 }, 500)
+    const s = { ...pre1b, balPrev: { end: '2025-09-30', assets: 1800, liab: 900 }, bal: { ...pre1b.bal!, equity: null } }
+    expect(sustainableGrowth(s)!.why).toBe('missing_equity')
+    expect(sustainableGrowth(series({ div: 40 }, 0))!.why).toBe('non_positive')
+  })
+  it('GOOGL fixture: TTM dividend line missing after Q1 2026, FY0 paid $10.05B → basis "fy0", payout > 0', () => {
+    const facts = JSON.parse(readFileSync(new URL('./__fixtures__/lt/googl_facts.json', import.meta.url), 'utf8'))
+    const s = toSeries(facts, TODAY)!
+    expect(s.ttm!.div).toBeNull()
+    expect(s.fy[0].div).toBe(10_049_000_000)
+    const g = sustainableGrowth(s)!
+    expect(g.div).toBe('reported')
+    expect(g.divBasis).toBe('fy0')
+    expect(g.payout).toBeCloseTo(10_049_000_000 / s.fy[0].ni!, 9)
+    expect(g.roe).toBeCloseTo(s.fy[0].ni! / s.balPrev!.equity!, 9)
+    expect(g.payout!).toBeGreaterThan(0)
+    expect(g.gSust!).toBeLessThan(g.roe!)
+  })
+  it('toSustain keeps divBasis, "stopped" and missing_equity; an old row without divBasis → null', () => {
+    const g = sustainableGrowth({ ...series({ div: null }, 500), fy: fy({ div: 30 }) })!
+    expect(toSustain(JSON.parse(JSON.stringify(g)))).toEqual(g)
+    expect(toSustain({ ...g, why: 'missing_equity' })!.why).toBe('missing_equity')
+    expect(toSustain({ ...g, div: 'stopped' })!.div).toBe('stopped')
+    const { divBasis: _drop, ...old } = g
+    expect(toSustain(old)!.divBasis).toBeNull()
+  })
+})
+
 describe('computeMetrics carries gs; the rules read nothing of it', () => {
   it('KO fixture: gs from SEC facts (dividends reported, ROE on start equity)', () => {
     const raw = JSON.parse(readFileSync(new URL('./__fixtures__/lt/ko_facts.json', import.meta.url), 'utf8'))
