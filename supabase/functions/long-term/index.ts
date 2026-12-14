@@ -207,9 +207,9 @@ async function runUniverse(c: Ctx) {
 
 // ------------------------------------------------------------------------------------------------ facts (§3.3, §3.4)
 
-type FactsCompany = Pick<LtCompanyRow, 'symbol' | 'cik' | 'name' | 'sector' | 'sector_src' | 'sic' | 'price' | 'price_day' | 'facts_status' | 'facts_attempts'>
+type FactsCompany = Pick<LtCompanyRow, 'symbol' | 'cik' | 'name' | 'sector' | 'sub_industry' | 'sector_src' | 'sic' | 'price' | 'price_day' | 'facts_status' | 'facts_attempts'>
 interface FactsDone { s: string; status: FactsOutcome; ms: number; bytes: number }
-const FACTS_COLS = 'symbol,cik,name,sector,sector_src,sic,price,price_day,facts_status,facts_attempts'
+const FACTS_COLS = 'symbol,cik,name,sector,sub_industry,sector_src,sic,price,price_day,facts_status,facts_attempts'
 
 /** One company: companyfacts (or, too large, the concept files of ltFacts.TAGS) → Series → metrics, both stored. */
 async function factsOne(c: Ctx, co: FactsCompany, budget: { parseMs: number; limited: boolean }): Promise<FactsDone & { metrics: LtMetrics | null }> {
@@ -253,7 +253,7 @@ async function factsOne(c: Ctx, co: FactsCompany, budget: { parseMs: number; lim
   if (!series) return done('missing', bytes)
   const m = computeMetrics({
     s: co.symbol, name: co.name ?? co.symbol, series, price: co.price == null ? null : Number(co.price), day: co.price_day,
-    sector: co.sector, sectorSrc: co.sector_src === 'sic' ? 'sic' : 'gics', sic: co.sic,
+    sector: co.sector, sectorSrc: co.sector_src === 'sic' ? 'sic' : 'gics', sic: co.sic, subIndustry: co.sub_industry,
   })
   const at = isoNow()
   await c.store.upsert('lt_facts', [{ symbol: co.symbol, cik: series.cik, series, fetched_at: at }], 'symbol')

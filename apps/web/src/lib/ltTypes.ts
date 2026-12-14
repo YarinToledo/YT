@@ -46,6 +46,23 @@ export type LtStage = 'n/a' | 'unknown' | 'start-up' | 'young growth' | 'high gr
  * Fractions like LtMetrics. gBasis '1y' marks a provisional stage; near is the stage across a growth threshold within
  * ±2 points. vt1 and vt3 are 'check' (TTM) or 'warn' (TTM and the 3-year sum); null means the data is missing (series
  * stored before phase 1b have no dividends, previous debt or yearly share counts). */
+/** damodaran-additions-spec §ב: bank / insurance / financial-other and an automatic cyclical tag (the manual
+ * checklist mark wins and alone feeds riskFlags), with ROE, a 2-year average ROE, book equity (for P/BV) and a
+ * normalized EPS (average FY operating margin × TTM revenue × NI/OP ÷ shares; 'nm' basis with an operating loss). */
+export interface LtIndustry {
+  v: 1
+  fin: 'bank' | 'insurance' | 'financial-other' | null
+  cycAuto: boolean
+  roe: Num
+  roeAvg: Num
+  roeAvgN: number
+  equity: Num
+  epsNorm: Num
+  epsNormBasis: 'om' | 'nm' | null
+  omAvg: Num
+  epsNormN: number
+}
+
 export interface LtLifeCycle {
   v: 1
   stage: LtStage
@@ -124,6 +141,8 @@ export interface LtMetrics {
   profYears: Num
   /** Life-cycle stage and value-trap signs; absent on metrics stored before it existed. No rule reads it. */
   lc?: LtLifeCycle
+  /** Industry tags and their measures (ltIndustry; information only). Absent on rows stored before it. */
+  ind?: LtIndustry
   basis: 'ttm' | 'fy'
   end: string | null
   filed: string | null
