@@ -46,6 +46,8 @@ describe('scan-alert handler', () => {
     parsed = 0
     const { d, sent } = deps(DB, { latestDay: async () => { reads++; return null } })
     expect((await handleScanAlert(req({ mode: 'close' }, SECRET, 'GET'), d)).status).toBe(405)
+    // qa: the method is checked before the secret (a GET with a wrong secret is 405, not 401).
+    expect((await handleScanAlert(req({ mode: 'close' }, 'x'.repeat(24), 'GET'), d)).status).toBe(405)
     expect((await handleScanAlert(req({ mode: 'close' }), { ...d, secret: undefined })).status).toBe(500)
     expect((await handleScanAlert(req({ mode: 'close' }), { ...d, secret: 'short' })).status).toBe(500)
     expect((await handleScanAlert(req({ mode: 'close' }, 'x'.repeat(24)), d)).status).toBe(401)
@@ -74,6 +76,8 @@ describe('scan-alert handler', () => {
   })
   it('symbolBars keeps rows with a symbol and a bars array only', () => {
     expect(symbolBars(DB.rows['daily_scan:2026-11-27']).map(r => r.symbol)).toEqual(['AAA', 'BBB'])
+    // qa: bars that are not an array (a string here) are dropped too.
+    expect(symbolBars([...DB.rows['daily_scan:2026-11-27'], { symbol: 'CCC', trading_day: '2026-11-27', payload: { bars: 'x' } }]).map(r => r.symbol)).toEqual(['AAA', 'BBB'])
   })
   it('snapshot: every mode, its answer and the messages it sends', async () => {
     const out: Record<string, unknown> = {}
