@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { toSeries } from './ltFacts'
+import { computeMetrics } from './ltMetrics'
+import { LC_INFL, lifeCycle, stageOf, toLifeCycle, valueTrapWarning, type LifeCycleInput } from './ltLifeCycle'
+import type { Series, Vals } from './ltTypes'
+
+// ------------------------------------------------------------------------------------------------ synthetic (spec §7)
+
+const vals = (rev: number, op: number, over: Partial<Vals> = {}): Vals =>
+  ({ rev, gp: null, op, ni: op * 0.8, eps: null, ocf: op, capex: rev * 0.05, buyback: 0, ...over })
+/** fy newest first: [rev, op] per year. */
+function series(fy: [number, number, Partial<Vals>?][], bal: Partial<NonNullable<Series['bal']>> = {}): Series {
+  return {
+    v: 1, cik: '0000000001', taxonomy: 'us-gaap', currency: 'USD',
+    ttm: { ...vals(fy[0][0], fy[0][1], fy[0][2]), end: '2026-09-30', basis: 'ttm' },
+    ttmPrev: null,
+    fy: fy.map(([r, o, x], k) => ({ ...vals(r, o, x), start: `${2025 - k}-01-01`, end: `${2025 - k}-12-31` })),
+    q: null,
+    bal: { end: '2026-09-30', cash: 100, sti: 0, debt: 200, assets: 2000, liab: 900, assetsCur: 500, liabCur: 300, inventory: 0, equity: 1000, ...bal },
+    balPrev: null, shares: null, src: {}, flags: [],
+  }
+}
+const input = (s: Series, over: Partial<LifeCycleInput> = {}): LifeCycleInput =>
+  ({ series: s, fin: false, revY: 0.05, om: s.ttm!.op! / s.ttm!.rev!, fcf: 100, ni: 100, buyback: 0, ...over })
+/** Four years growing by g a year at operating margin m. */
+const steady = (g: number, m: number): [number, number][] =>
+  [0, 1, 2, 3].map(k => { const r = 1000 / (1 + g) ** k; return [r, r * m] })
+
+describe('lifeCycle measures', () => {
+  it('g3 needs four fiscal years: with three the stage uses g1 and is provisional', () => {
+    const lc = lifeCycle(input(series(steady(0.05, 0.2).slice(0, 3)), { revY: 0.05 }))
+    expect(lc.g3).toBeNull()
+    expect(lc.gBasis).toBe('1y')
+    expect(lc.provisional).toBe(true)
+    expect(lc.stage).toBe('mature stable')
+  })
+  it('g3 is null when FY−3 revenue is 0', () => {
+    const fy = steady(0.05, 0.2)
+    fy[3] = [0, 0]
+    expect(lifeCycle(input(series(fy))).g3).toBeNull()
+  })
+  it('g3 is the 3-year CAGR, omTrend FY0 − FY−2', () => {
+    const lc = lifeCycle(input(series([[1331, 266.2], [1210, 230], [1100, 198], [1000, 150]])))
+    expect(lc.g3).toBeCloseTo(0.1, 6)
+    expect(lc.gBasis).toBe('3y')
+    expect(lc.omTrend).toBeCloseTo(0.2 - 0.18, 6)
+  })
+  it('roic is null when invested capital ≤ 0, else op × (1 − 21%) ÷ (equity + debt − cash − sti)', () => {
+    expect(lifeCycle(input(series(steady(0.05, 0.2), { equity: 50, debt: 0, cash: 100 }))).roic).toBeNull()
+    const lc = lifeCycle(input(series(steady(0.05, 0.2), { equity: 1000, debt: 200, cash: 100, sti: 100 })))
+    expect(lc.roic).toBeCloseTo((200 * 0.79) / 1000, 6)
+  })
+})
+
+describe('stage (first rule that holds)', () => {
+  const base = { fin: false, revM: 1e9, om: 0.2, gUse: 0.05, omTrend: 0, g1: 0.05 }
+  it.each([
+    [{ fin: true }, 'n/a'],
+    [{ om: null }, 'unknown'],
+    [{ revM: 10e6, om: -0.9, gUse: 0.5 }, 'start-up'],
+    [{ om: -0.2, gUse: 0.3, omTrend: 0.01 }, 'young growth'],
+    [{ om: -0.2, gUse: 0.3, omTrend: null }, 'young growth'],
+    [{ om: -0.2, gUse: 0.3, omTrend: 0.05 }, 'high growth'],
+    [{ om: 0.3, gUse: 0.25 }, 'high growth'],
+    [{ om: 0.1, gUse: -0.02, omTrend: -0.03 }, 'decline'],
+    [{ om: 0.1, gUse: -0.02, omTrend: 0, g1: -0.01 }, 'decline'],
+    [{ om: 0.1, gUse: -0.02, omTrend: 0, g1: 0.01 }, 'mature stable'],
+    [{ om: 0.2, gUse: 0.12 }, 'mature growth'],
+    [{ om: 0.2, gUse: 0.03 }, 'mature stable'],
+    [{ om: -0.1, gUse: 0.05 }, 'unknown'],
+  ] as const)('%o → %s', (over, stage) => {
+    expect(stageOf({ ...base, ...over }).stage).toBe(stage)
+  })
+  it('a loss without growth says why', () => {
+    expect(stageOf({ ...base, om: -0.1, gUse: 0.05 }).why).toBe('loss_no_growth')
+  })
+})
+
+describe('near a threshold', () => {
+  it('0.079 → mature stable near mature growth; 0.081 → mature growth near mature stable', () => {
+    const a = lifeCycle(input(series(steady(0.079, 0.2))))
+    const b = lifeCycle(input(series(steady(0.081, 0.2))))
+    expect([a.stage, a.near]).toEqual(['mature stable', 'mature growth'])
+    expect([b.stage, b.near]).toEqual(['mature growth', 'mature stable'])
+  })
+  it('no near label far from a threshold', () => {
+    expect(lifeCycle(input(series(steady(0.12, 0.2)))).near).toBeNull()
+  })
+})
+
+describe('value-trap signs', () => {
+  it('VT1 off when buyback = 0; check on TTM only; warn when the 3-year sum is over too', () => {
+    const s = series(steady(0.05, 0.2))
+    expect(lifeCycle(input(s, { buyback: 0 })).vt.vt1).toBe(false)
+    expect(lifeCycle(input(s, { buyback: 500, ni: 100, fcf: 100 })).vt.vt1).toBe('check')
+    const heavy = series(steady(0.05, 0.2).map(([r, o]) => [r, o, { buyback: 1000 }] as [number, number, Partial<Vals>]))
+    expect(lifeCycle(input(heavy, { buyback: 500, ni: 100, fcf: 100 })).vt.vt1).toBe('warn')
+    expect(lifeCycle(input(s, { buyback: null })).vt.vt1).toBeNull()
+  })
+  it('VT4 below inflation; VT5 three falling margins, at least 2 points in all', () => {
+    expect(lifeCycle(input(series(steady(LC_INFL - 0.01, 0.2)))).vt.vt4).toBe(true)
+    expect(lifeCycle(input(series(steady(LC_INFL + 0.01, 0.2)))).vt.vt4).toBe(false)
+    expect(lifeCycle(input(series([[1000, 160], [1000, 175], [1000, 190], [1000, 200]]))).vt.vt5).toBe(true)
+    expect(lifeCycle(input(series([[1000, 185], [1000, 190], [1000, 195], [1000, 200]]))).vt.vt5).toBe(false) // only 1 point
+    expect(lifeCycle(input(series([[1000, 160], [1000, 195], [1000, 190], [1000, 200]]))).vt.vt5).toBe(false) // not steady
+    const lc = lifeCycle(input(series(steady(0.05, 0.2))))
+    expect([lc.vt.vt2, lc.vt.vt3, lc.vt.vt6]).toEqual([null, null, null])
+  })
+  it('combined warning: mature stable + VT4 + G2 passes', () => {
+    const lc = lifeCycle(input(series(steady(0.02, 0.2)), { revY: 0.02 }))
+    expect(lc.stage).toBe('mature stable')
+    expect(lc.vt.vt4).toBe(true)
+    expect(valueTrapWarning(lc, true)).toBe(true)
+    expect(valueTrapWarning(lc, false)).toBe(false)
+    expect(valueTrapWarning(lifeCycle(input(series(steady(0.12, 0.2)))), true)).toBe(false)
+    expect(valueTrapWarning(undefined, true)).toBe(false)
+  })
+})
+
+describe('stored lc', () => {
+  it('round-trips; anything else is dropped', () => {
+    const lc = lifeCycle(input(series(steady(0.05, 0.2))))
+    expect(toLifeCycle(JSON.parse(JSON.stringify(lc)))).toEqual(lc)
+    expect(toLifeCycle({ v: 1, stage: 'bogus' })).toBeUndefined()
+    expect(toLifeCycle(null)).toBeUndefined()
+  })
+})
+
+// ------------------------------------------------------------------------------------------------ SEC fixtures (spec §7)
+// companyfacts from data.sec.gov on 2026-12-14, cut to the TAGS concepts and periods ending 2020 or later. The stage
+// expected by research is in the comment when it differs: those are reported in the PR, the thresholds are not tuned.
+
+const facts = (name: string): Series =>
+  toSeries(JSON.parse(readFileSync(new URL(`./__fixtures__/lt/${name}_facts.json`, import.meta.url), 'utf8')), '2026-12-14')!
+const lcOf = (name: string, sector: string) =>
+  computeMetrics({ s: name.toUpperCase(), name, series: facts(name), price: null, day: null, sector, sectorSrc: 'gics' }).lc!
+
+describe('SEC fixtures', () => {
+  it('JPM: n/a (financials)', () => expect(lcOf('jpm', 'Financials').stage).toBe('n/a'))
+  it('GOOGL: mature growth, VT1 off', () => {
+    const lc = lcOf('googl', 'Communication Services')
+    expect(lc.stage).toBe('mature growth')
+    expect(lc.g3!).toBeGreaterThan(0.1)
+    expect(lc.omTrend!).toBeGreaterThan(0)
+    expect(lc.vt.vt1).toBe(false)
+  })
+  it('NVDA: high growth', () => {
+    const lc = lcOf('nvda', 'Information Technology')
+    expect(lc.stage).toBe('high growth')
+    expect(lc.g3!).toBeGreaterThan(0.5)
+    expect(lc.om!).toBeGreaterThan(0.5)
+  })
+  it('KO: mature stable (g3 ≈ 3.7%, not near 8%)', () => {
+    const lc = lcOf('ko', 'Consumer Staples')
+    expect(lc.stage).toBe('mature stable')
+    expect(lc.near).toBeNull()
+  })
+  it('WMT: mature stable with a low but positive margin', () => {
+    const lc = lcOf('wmt', 'Consumer Staples')
+    expect(lc.stage).toBe('mature stable')
+    expect(lc.om!).toBeGreaterThan(0)
+    expect(lc.om!).toBeLessThan(0.06)
+  })
+  it('INTC: decline, VT4 on (VT5 off: the margins did not fall three years in a row)', () => {
+    const lc = lcOf('intc', 'Information Technology')
+    expect(lc.stage).toBe('decline')
+    expect(lc.vt.vt4).toBe(true)
+    expect(lc.vt.vt5).toBe(false)
+  })
+  it('JOBY: high growth by the thresholds (research expected start-up: TTM revenue 149M is above 50M)', () => {
+    const lc = lcOf('joby', 'Industrials')
+    expect(lc.stage).toBe('high growth')
+    expect(lc.revM!).toBeGreaterThan(50e6)
+    expect(lc.gBasis).toBe('1y')
+  })
+  it('LCID: high growth by the thresholds (research expected young growth: the margin rose from a very deep loss)', () => {
+    const lc = lcOf('lcid', 'Consumer Discretionary')
+    expect(lc.stage).toBe('high growth')
+    expect(lc.om!).toBeLessThan(0)
+    expect(lc.omTrend!).toBeGreaterThan(0.02)
+  })
+})
