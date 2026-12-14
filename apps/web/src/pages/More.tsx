@@ -21,6 +21,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { to: '/hot', label: 'Hot Stocks', desc: 'Unusual activity and saved scans.', ico: 'analytics' },
       { to: '/journal', label: 'Trade Journal', desc: 'Every trade you recorded, open and closed.', ico: 'journal' },
       { to: '/risk', label: 'Risk Management', desc: 'Risk limits and position-size rules.', ico: 'risk' },
+      { to: '/alerts', label: 'Alerts sent', desc: 'Telegram alerts from Today’s plan, the watchdog state.', ico: 'plan' },
     ],
   },
   {

@@ -1441,3 +1441,7 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
   .pnl-cal-cell small{display:none}
 }
 .pnl-cal-nav select{background:#0b1219;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:0 10px}
+/* Alerts sent (/alerts) */
+.alerts-kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:12px 0 0}
+.alerts-kv dt{color:var(--muted)}.alerts-kv dd{margin:0}
+.alerts-day .card-head{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px}
