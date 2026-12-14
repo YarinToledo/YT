@@ -29,6 +29,29 @@ const input = (s: Series, over: Partial<LifeCycleInput> = {}): LifeCycleInput =>
 const steady = (g: number, m: number): [number, number][] =>
   [0, 1, 2, 3].map(k => { const r = 1000 / (1 + g) ** k; return [r, r * m] })
 
+describe('decline v2.1: a loss after mostly profitable years', () => {
+  // Operating margins in %, newest first (FY0 … FY−n), flat revenue and revY 0 so gUse = 0 (with three years gUse = g1).
+  const at = (ms: number[]) => lifeCycle(input(series(ms.map(m => [1000, 10 * m] as [number, number])), { revY: 0 }))
+  it('[−10, −5, −3, +2]: only the oldest year profitable (1 of 3 < 2) → unknown, loss without growth', () => {
+    const lc = at([-10, -5, -3, 2])
+    expect(lc.stage).toBe('unknown')
+    expect(lc.why).toBe('loss_no_growth')
+  })
+  it('[−10, +1, +3, +5]: 3 of 3 profitable → decline', () => {
+    expect(at([-10, 1, 3, 5]).stage).toBe('decline')
+  })
+  it('three years [−10, −5, +2]: 1 of 2 ≥ ceil(2/2) → decline', () => {
+    expect(at([-10, -5, 2]).stage).toBe('decline')
+  })
+  it('the oldest year must still be profitable: [−10, +1, +3, −1] is not decline', () => {
+    expect(at([-10, 1, 3, -1]).stage).toBe('unknown')
+  })
+  it('six years: nPrior = 5, so at least 3 profitable', () => {
+    expect(at([-10, -5, -4, 3, 2, 1]).stage).toBe('decline')   // 3 of 5
+    expect(at([-10, -5, -4, -3, 2, 1]).stage).toBe('unknown')  // 2 of 5
+  })
+})
+
 describe('lifeCycle measures', () => {
   it('v2: margins clamped to ±100% before the trend; no trend when the base year has < 5% of the newest revenue', () => {
     expect(lifeCycle(input(series([[1000, -500], [800, -1500], [600, -3000], [500, -3000]]))).omTrend).toBeCloseTo(-0.5 - -1, 6)
@@ -72,7 +95,8 @@ describe('stage (first rule that holds)', () => {
     [{ om: -0.3, gUse: 0.3, omTrend: 0.5 }, 'young growth'],              // v2: below −25% is not scaling yet
     [{ revM: 200e6, om: -0.9, gUse: 0.5 }, 'start-up'],                    // v2: up to 250M revenue
     [{ revM: 300e6, om: -0.9, gUse: 0.5 }, 'young growth'],
-    [{ om: -0.05, gUse: -0.03, omTrend: -0.1, omLast: 0.04 }, 'decline'],  // v2: a loss after a profitable oldest year
+    [{ om: -0.05, gUse: -0.03, omTrend: -0.1, omLast: 0.04, profPrior: 2, nPrior: 3 }, 'decline'], // v2.1: after mostly profitable years
+    [{ om: -0.05, gUse: -0.03, omTrend: -0.1, omLast: 0.04, profPrior: 1, nPrior: 3 }, 'unknown'], // v2.1: only the oldest one
     [{ om: -0.05, gUse: -0.03, omTrend: -0.1, omLast: -0.02 }, 'unknown'], // never profitable: loss without growth
     [{ om: 0.3, gUse: 0.25 }, 'high growth'],
     [{ om: 0.1, gUse: -0.02, omTrend: -0.03 }, 'decline'],

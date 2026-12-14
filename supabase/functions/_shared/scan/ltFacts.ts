@@ -20,10 +20,10 @@ export const TAGS = Object.freeze({
   ni: ['us-gaap:NetIncomeLoss', 'us-gaap:ProfitLoss', 'ifrs-full:ProfitLossAttributableToOwnersOfParent', 'ifrs-full:ProfitLoss'],
   eps: ['us-gaap:EarningsPerShareDiluted', 'ifrs-full:DilutedEarningsLossPerShare'],
   ocf: ['us-gaap:NetCashProvidedByUsedInOperatingActivities', 'ifrs-full:CashFlowsFromUsedInOperatingActivities'],
-  // ProductiveAssets: filers that moved off the PP&E line (NVDA from FY2026); the PP&E tag still wins a tie.
   capex: ['us-gaap:PaymentsToAcquirePropertyPlantAndEquipment', 'ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'],
-  // CapEx for the life-cycle measures only (ltLifeCycle): also PaymentsToAcquireProductiveAssets (NVDA). `capex` above
-  // stays as it is because fcf / fcfY, which the rules read, come from it.
+  // CapEx for the life-cycle measures only (ltLifeCycle): also PaymentsToAcquireProductiveAssets, for filers that moved
+  // off the PP&E line (NVDA from FY2026); the PP&E tag still wins a tie. `capex` above stays without it because fcf /
+  // fcfY, which the rules read, come from it (adding it there is PR #47).
   capexAll: ['us-gaap:PaymentsToAcquirePropertyPlantAndEquipment', 'us-gaap:PaymentsToAcquireProductiveAssets', 'ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'],
   buyback: ['us-gaap:PaymentsForRepurchaseOfCommonStock', 'ifrs-full:PaymentsToAcquireOrRedeemEntitysShares'],
   // Life-cycle data (life-cycle-stage-spec §1.1): D&A, dividends paid, stock-based compensation, interest expense.

@@ -6,7 +6,8 @@
  * Every threshold below is a calibration assumption (A) derived from Damodaran's qualitative stage table (Corporate
  * Life Cycle, Ch3 slide 7) and the age-decile data in life-cycle.md; Damodaran gives no numeric cut-offs.
  * Spec version 2 (after the SEC test cases): margins clamped to ±100%, no trend on a near-zero revenue base, start-up up
- * to 250M revenue, a loss counts as high growth only from −25%, decline includes a loss after profitable years, VT5
+ * to 250M revenue, a loss counts as high growth only from −25%, decline includes a loss after profitable years (v2.1:
+ * the oldest kept year and at least half of the years before FY0 profitable), VT5
  * compares the newest margin with the oldest. */
 import type { LtLifeCycle, LtStage, Num, Series } from './ltTypes'
 
@@ -70,15 +71,18 @@ export interface LifeCycleInput {
 }
 
 /** Stage decision on the measured values; the first rule that holds wins (§3). */
-export function stageOf(v: { fin: boolean; revM: Num; om: Num; gUse: Num; omTrend: Num; g1: Num; omLast?: Num }): { stage: LtStage; why: string | null } {
+export function stageOf(v: { fin: boolean; revM: Num; om: Num; gUse: Num; omTrend: Num; g1: Num; omLast?: Num; profPrior?: number; nPrior?: number }): { stage: LtStage; why: string | null } {
   if (v.fin) return { stage: 'n/a', why: 'financial' }
   if (!ok(v.revM) || !ok(v.om) || !ok(v.gUse)) return { stage: 'unknown', why: 'missing_data' }
-  const { revM, om, gUse, omTrend, g1, omLast } = v
+  const { revM, om, gUse, omTrend, g1, omLast, profPrior = 0, nPrior = 0 } = v
+  // v2.1: a loss counts as decline only after mostly profitable years: profPrior ≥ ceil(nPrior / 2) of the fiscal years
+  // before FY0 with a margin had one ≥ 0 (and the oldest kept one too, omLast).
+  const lossAfterProfits = om < 0 && ok(omLast) && omLast >= 0 && nPrior > 0 && profPrior >= Math.ceil(nPrior / 2)
   if (revM < LC_STARTUP_REV && om < LC_STARTUP_OM) return { stage: 'start-up', why: null }
   if (om < 0 && gUse >= LC_YOUNG_G && (om < LC_SCALING_OM || !ok(omTrend) || omTrend <= LC_OM_UP)) return { stage: 'young growth', why: null }
   if ((om >= LC_SCALING_OM && om < 0 && gUse >= LC_YOUNG_G && ok(omTrend) && omTrend > LC_OM_UP) || (om >= 0 && gUse >= LC_HIGH_G)) return { stage: 'high growth', why: null }
-  // decline: no growth and a falling margin, or (v2) a loss after a profitable oldest year
-  if (gUse <= 0 && ((om >= 0 && ((ok(omTrend) && omTrend <= LC_OM_DOWN) || (ok(g1) && g1 < 0))) || (om < 0 && ok(omLast) && omLast >= 0))) return { stage: 'decline', why: null }
+  // decline: no growth and a falling margin, or (v2, v2.1) a loss after profitable years
+  if (gUse <= 0 && ((om >= 0 && ((ok(omTrend) && omTrend <= LC_OM_DOWN) || (ok(g1) && g1 < 0))) || lossAfterProfits)) return { stage: 'decline', why: null }
   if (om >= 0 && gUse >= LC_MATURE_G && gUse < LC_HIGH_G) return { stage: 'mature growth', why: null }
   if (om >= 0) return { stage: 'mature stable', why: null }
   return { stage: 'unknown', why: 'loss_no_growth' }
@@ -130,7 +134,10 @@ export function lifeCycle(i: LifeCycleInput): LtLifeCycle {
   const roic = ok(t?.op) && ok(invested) && invested > 0 ? (t!.op * (1 - LC_TAX)) / invested : null
   const fcfNi = ok(i.fcf) && ok(i.ni) && i.ni > 0 ? i.fcf / i.ni : null
 
-  const v = { fin: i.fin, revM, om, gUse, omTrend, g1, omLast }
+  // v2.1: fiscal years before FY0 with an operating margin, and how many of them were profitable (all kept years).
+  const prior = fy.slice(1).map(y => divPos(y.op, y.rev)).filter(ok)
+  const nPrior = prior.length, profPrior = prior.filter(m => m >= 0).length
+  const v = { fin: i.fin, revM, om, gUse, omTrend, g1, omLast, profPrior, nPrior }
   const { stage, why } = stageOf(v)
 
   // VT1: buybacks above earnings or free cash flow; TTM marks 'check', the three-year sum as well marks 'warn'.
