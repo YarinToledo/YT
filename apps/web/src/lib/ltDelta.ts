@@ -34,6 +34,7 @@ export const DELTA_KEYS: readonly string[] = [
   'Delta (from the broker, optional)',
   'Stock-equivalent exposure',
   '{n} shares · {d}',
-  '{p} of the portfolio',
+  'Exposure = {p} of the portfolio base ({base})',
+  'Premium paid = {q} of the base',
   'Delta × 100 × contracts × stock price. A call moves like this many shares, so its real exposure is larger than the premium paid (Damodaran). Information only.',
 ]
