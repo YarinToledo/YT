@@ -17,6 +17,7 @@ describe('plan_alerts rows', () => {
     expect(parseAlertRow(row('preopen:2026-12-14', 'plan'))!.kind).toBe('preopen')
     expect(parseAlertRow(row('eod:2026-12-14', 'summary'))!.kind).toBe('summary')
     expect(parseAlertRow(row('loss:2026-12-14', '75'))).toMatchObject({ kind: 'loss', value: 75 })
+    expect(parseAlertRow(row('earn:2026-12-14:NVDA', 'warn'))).toMatchObject({ kind: 'earnings', symbol: 'NVDA', strategy: null, side: null })
   })
 
   it('message-cap slots are not alerts, only counted', () => {
@@ -53,11 +54,17 @@ describe('plan_alerts rows', () => {
 })
 
 describe('loading', () => {
-  /** A fake client: each table answers with its own result. */
-  const fake = (answers: Record<string, unknown>): Db => ({
+  /** A fake client: each table answers with its own result. plan_alerts filtered on event = 'msg' answers from the
+   * `slots` entry (default: no rows); its other queries record their filters in `seen`. */
+  const fake = (answers: Record<string, unknown>, seen: string[] = []): Db => ({
     from: (table: string) => {
-      const res = answers[table]
-      const chain = { select: () => chain, order: () => chain, limit: () => (res instanceof Error ? Promise.reject(res) : Promise.resolve(res)) }
+      let res = answers[table]
+      const chain = {
+        select: () => chain, order: () => chain,
+        eq: (c: string, v: string) => { seen.push(`${table}.eq.${c}.${v}`); if (table === 'plan_alerts' && v === 'msg') res = answers.slots ?? { data: [], error: null }; return chain },
+        neq: (c: string, v: string) => { seen.push(`${table}.neq.${c}.${v}`); return chain },
+        limit: () => (res instanceof Error ? Promise.reject(res) : Promise.resolve(res)),
+      }
       return chain
     },
   }) as unknown as Db
@@ -76,13 +83,28 @@ describe('loading', () => {
     expect(await loadSentAlerts(db)).toEqual({ state: 'ok', days: [], total: 0, watchdog: null })
   })
 
-  it('rows: alerts without the cap slots, and the watchdog', async () => {
+  it('rows: alerts without the cap slots, the slots counted from their own query, and the watchdog', async () => {
+    const seen: string[] = []
     const db = fake({
-      plan_alerts: { data: [row('2026-12-14:gap:ABC:long:1', 'setup'), row('msg:2026-12-14:1', 'msg')], error: null },
+      plan_alerts: { data: [row('2026-12-14:gap:ABC:long:1', 'setup')], error: null },
+      slots: { data: [row('msg:2026-12-14:1', 'msg'), row('msg:2026-12-14:2', 'msg'), row('msg:2026-12-13:1', 'msg', '2026-12-13')], error: null },
       worker_watchdog: { data: [{ status: 'ok' }], error: null },
+    }, seen)
+    const r = await loadSentAlerts(db)
+    expect(r.state === 'ok' && [r.total, r.days.map(d => [d.day, d.alerts.length, d.messages]), r.watchdog?.status])
+      .toEqual([1, [['2026-12-14', 1, 2], ['2026-12-13', 0, 1]], 'ok'])
+    // The alerts query leaves the slots out, so they cannot push older alerts past its row limit.
+    expect(seen).toEqual(expect.arrayContaining(['plan_alerts.neq.event.msg', 'plan_alerts.eq.event.msg']))
+  })
+
+  it('a failed slot read hides the message counts, not the alerts', async () => {
+    const db = fake({
+      plan_alerts: { data: [row('2026-12-14:gap:ABC:long:1', 'setup')], error: null },
+      slots: { data: null, error: { code: '500', message: 'boom' } },
+      worker_watchdog: { data: [], error: null },
     })
     const r = await loadSentAlerts(db)
-    expect(r.state === 'ok' && [r.total, r.days[0].messages, r.watchdog?.status]).toEqual([1, 1, 'ok'])
+    expect(r.state === 'ok' && r.days.map(d => [d.day, d.alerts.length, d.messages])).toEqual([['2026-12-14', 1, 0]])
   })
 
   it('a network failure is an error state', async () => {
