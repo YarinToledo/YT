@@ -3,8 +3,9 @@
  *   high: the result rests on something the lesson rejects or that points the other way (below the lesson's analyst
  *         minimum, falling estimates);
  *   medium: the result is usable but an input is weaker or mixed (thin coverage, mixed bases, a typed multiple
- *           outside the range, a fallback WACC, an adjusted EPS, an estimate year too near);
- *   low: a note on what the calculator chose (an ignored single estimate, no forward estimate, the default multiple). */
+ *           outside the range, a fallback WACC, an adjusted EPS, an estimate year too near, no forward estimate: the
+ *           value then rests on a typed multiple, as with multiple_outside);
+ *   low: a note on what the calculator chose (an ignored single estimate, the default multiple). */
 import type { ValueWarning } from './ltTypes'
 
 export type Severity = 'high' | 'medium' | 'low'
@@ -19,8 +20,8 @@ export const WARN_SEVERITY: Record<ValueWarning, Severity> = {
   adjusted_ignored: 'medium',
   eps_adjusted: 'medium',
   year_too_near: 'medium',
+  no_forward: 'medium',
   single_analyst: 'low',
-  no_forward: 'low',
   multiple_default: 'low',
 }
 

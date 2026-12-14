@@ -5,7 +5,7 @@ import { LangProvider, translate } from '../lib/i18n'
 import { LT_CRITERIA_V2 } from '../lib/ltCriteria'
 import { demoInputs, demoMetrics } from '../lib/ltDemo'
 import { screenAll } from '../lib/ltRules'
-import { courseValue } from '../lib/ltValue'
+import { courseValue, secondWayValue, valueOpts } from '../lib/ltValue'
 import { SEVERITY_KEYS, WARN_SEVERITY, severityOf } from '../lib/warnSeverity'
 import WarnList from './WarnList'
 import ValueCard from './longterm/ValueCard'
@@ -18,6 +18,14 @@ describe('warning severity (display only)', () => {
     expect(WARN_SEVERITY.earnings_down).toBe('high')
     expect(WARN_SEVERITY.low_coverage).toBe('medium')
     expect(WARN_SEVERITY.single_analyst).toBe('low')
+  })
+  it('all twelve levels, fixed (display only; a change here is a decision, not a refactor)', () => {
+    expect(WARN_SEVERITY).toEqual({
+      few_analysts: 'high', earnings_down: 'high',
+      low_coverage: 'medium', basis_mix: 'medium', multiple_outside: 'medium', wacc_fallback: 'medium',
+      adjusted_ignored: 'medium', eps_adjusted: 'medium', year_too_near: 'medium', no_forward: 'medium',
+      single_analyst: 'low', multiple_default: 'low',
+    })
   })
   it('an unknown code (a newer server) counts as medium', () => {
     expect(severityOf('new_code')).toBe('medium')
@@ -53,6 +61,24 @@ describe('ValueCard uses it', () => {
     const m = demoMetrics(today).ORBITL
     const h = wrap(createElement(ValueCard, { outcome: courseValue({ price: m.price, eps: m.eps, inputs: demoInputs(today).ORBITL }), criteria: LT_CRITERIA_V2, price: m.price, epsNote: null }))
     expect(h).toMatch(/<li class="warn-item sev-medium"><span class="sev-tag">Caution<\/span>[^<]*The EPS and the forward estimate use different bases/)
+  })
+})
+
+describe('SecondWayCard uses it', () => {
+  it('shows every second-way warning, medium before low, whatever order the calculator gave them in', () => {
+    const today = '2026-12-21'
+    const m = demoMetrics(today).ORBITL
+    // No exit P/E and no WACC typed: the calculator pushes multiple_default (low) before wacc_fallback (medium).
+    const inputs = { ...demoInputs(today).ORBITL, multiple: undefined, waccPct: undefined }
+    const sw = secondWayValue({ price: m.price, eps: m.eps, inputs, asOf: today }, valueOpts(LT_CRITERIA_V2))
+    if (!sw.ok) throw new Error('second way should compute for ORBITL')
+    expect(sw.value.warnings.indexOf('multiple_default')).toBeLessThan(sw.value.warnings.indexOf('wacc_fallback'))
+    const h = wrap(createElement(ValueCard, { outcome: courseValue({ price: m.price, eps: m.eps, inputs }), criteria: LT_CRITERIA_V2, price: m.price, epsNote: null, inputs, eps: m.eps, asOf: today }))
+    const second = h.slice(h.indexOf('Second way (lesson 5)'))
+    const items = [...second.matchAll(/<li class="warn-item (sev-\w+)">/g)].map(x => x[1])
+    expect(items.length).toBe(sw.value.warnings.length)
+    expect(items).toEqual([...items].sort((a, b) => ['sev-high', 'sev-medium', 'sev-low'].indexOf(a) - ['sev-high', 'sev-medium', 'sev-low'].indexOf(b)))
+    expect(second.indexOf('No WACC entered')).toBeLessThan(second.indexOf('No exit P/E typed'))
   })
 })
 
