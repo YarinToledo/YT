@@ -44,6 +44,22 @@ describe('ValueCard: the currency warning, information only', () => {
     expect(html('USD', [])).not.toContain('lt-cur')
   })
 
+  it('the inflation fields start empty, with no default: the "enter both" line shows, not a g in dollars', () => {
+    const h = html('TWD', ['non_usd'])
+    const fields = [...h.matchAll(/<input[^>]*>/g)].map(m => m[0]).filter(x => x.includes('inputMode') || x.includes('inputmode'))
+    expect(fields).toHaveLength(2)
+    for (const f of fields) expect(f).toMatch(/value=""/)
+    expect(h).toContain('No inflation rate is filled in for you')
+    expect(h).not.toContain('Information only: the calculator uses the g entered')
+  })
+
+  it('a foreign filer reporting in dollars gets its own wording', () => {
+    const usd = html('USD', ['foreign_filer'])
+    expect(usd).toContain('Foreign filer: the filings are in dollars, but the business may grow in a local currency.')
+    expect(usd).not.toContain('The filings are in USD')
+    expect(html('TWD', ['non_usd', 'foreign_filer'])).toContain('The filings are in TWD')
+  })
+
   it('courseValue is the same with the warning and without it', () => {
     html('TWD', ['non_usd'])
     expect(courseValue({ price: 100, eps: 5, inputs })).toEqual(outcome)

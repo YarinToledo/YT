@@ -209,6 +209,8 @@ export const LONGTERM_HE: Record<string, string> = {
   'r (WACC)': 'r (עלות ההון, WACC)',
   'The exit P/E is held. When rates rise the exit P/E usually falls too, so the real effect is larger (Damodaran). Information only: the calculator uses the r above.': 'ה־P/E של היציאה נשאר קבוע. כשהריבית עולה, בדרך כלל גם ה־P/E של היציאה יורד, ולכן ההשפעה בפועל גדולה יותר (Damodaran). מידע בלבד: המחשבון משתמש ב־r שלמעלה.',
   'The filings are in {cur}. If the g entered is EPS growth in the local currency, a WACC in dollars needs g in dollars:': 'הדוחות ב־{cur}. אם ה־g שהוזן הוא צמיחת EPS במטבע המקומי, ה־WACC בדולרים צריך להשתמש ב־g בדולרים:',
+  'Foreign filer: the filings are in dollars, but the business may grow in a local currency.': 'חברה זרה: הדוחות בדולר, אבל הצמיחה העסקית יכולה להיות במטבע מקומי.',
+  'A WACC in dollars needs g in dollars:': 'WACC בדולרים צריך g בדולרים:',
   'US inflation % (optional)': 'אינפלציה בארה״ב % (רשות)',
   'Local inflation % (optional)': 'אינפלציה מקומית % (רשות)',
   'g in dollars: {g}. Information only: the calculator uses the g entered.': 'g בדולרים: {g}. מידע בלבד: המחשבון משתמש ב־g שהוזן.',

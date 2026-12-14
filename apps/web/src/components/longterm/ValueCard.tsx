@@ -339,7 +339,9 @@ function CurrencyNote({ cur, ltgPct }: { cur: string; ltgPct: number | null }) {
   const gu = gUsd(ltgPct == null ? null : ltgPct / 100, num(us), num(local))
   return (
     <div className="warning lt-cur">
-      <p>{t('The filings are in {cur}. If the g entered is EPS growth in the local currency, a WACC in dollars needs g in dollars:', { cur })}</p>
+      <p>{cur === 'USD'
+        ? <>{t('Foreign filer: the filings are in dollars, but the business may grow in a local currency.')} {t('A WACC in dollars needs g in dollars:')}</>
+        : t('The filings are in {cur}. If the g entered is EPS growth in the local currency, a WACC in dollars needs g in dollars:', { cur })}</p>
       <p className="lt-formula" dir="ltr">g_USD = (1 + g_local) × (1 + π_US) ÷ (1 + π_local) − 1</p>
       <div className="lt-cur-fields">
         <label htmlFor={`${id}-us`}>{t('US inflation % (optional)')}</label>

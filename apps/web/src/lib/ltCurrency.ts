@@ -21,6 +21,8 @@ export function gUsd(gLocal: number | null, piUs: number | null, piLocal: number
 /** The English keys ValueCard shows for the warning, for the Hebrew test. */
 export const CURRENCY_KEYS: readonly string[] = [
   'The filings are in {cur}. If the g entered is EPS growth in the local currency, a WACC in dollars needs g in dollars:',
+  'Foreign filer: the filings are in dollars, but the business may grow in a local currency.',
+  'A WACC in dollars needs g in dollars:',
   'US inflation % (optional)',
   'Local inflation % (optional)',
   'g in dollars: {g}. Information only: the calculator uses the g entered.',
