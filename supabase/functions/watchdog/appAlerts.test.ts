@@ -1,6 +1,6 @@
 // Tests for _shared/appAlerts.ts (kept here: the vitest include lists the functions' folders, not _shared).
 import { describe, expect, it } from 'vitest'
-import { BODY_MAX, plainText, recordAlert, TITLE_MAX, toAppAlert } from '../_shared/appAlerts.ts'
+import { BODY_MAX, cutText, plainText, recordAlert, TITLE_MAX, toAppAlert } from '../_shared/appAlerts.ts'
 
 describe('plainText', () => {
   it('drops Telegram HTML, decodes entities and bidi marks, keeps line breaks', () => {
@@ -40,5 +40,24 @@ describe('recordAlert', () => {
     expect(await recordAlert(alert, { url: undefined, serviceKey: 'k' }, { log })).toBe(false)
     expect(logs).toHaveLength(3)
     expect(logs.join(' ')).not.toContain('svc-key')
+  })
+})
+
+describe('cutText (code points)', () => {
+  it('never splits an emoji: counts code points like Postgres length()', () => {
+    const s = '⚠️' + '📄'.repeat(200)
+    const t = cutText(s, TITLE_MAX)
+    expect(Array.from(t)).toHaveLength(TITLE_MAX)
+    expect(t.endsWith('📄…')).toBe(true)
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(t)).toBe(false)   // no lone high surrogate
+  })
+  it('leaves short text alone, including one exactly at the limit', () => {
+    expect(cutText('📄'.repeat(TITLE_MAX), TITLE_MAX)).toBe('📄'.repeat(TITLE_MAX))
+    expect(cutText('abc', 5)).toBe('abc')
+  })
+  it('toAppAlert titles with emoji are cut whole', () => {
+    const a = toAppAlert('test', '📄'.repeat(300))
+    expect(Array.from(a.title)).toHaveLength(TITLE_MAX)
+    expect(a.title.endsWith('📄…')).toBe(true)
   })
 })

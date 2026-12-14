@@ -33,8 +33,14 @@ export function toAppAlert(kind: AppAlertKind, html: string, url: string | null 
   const first = lines.findIndex(l => l !== '')
   const title = first < 0 ? kind : lines[first]
   const body = first < 0 ? '' : lines.slice(first + 1).join('\n').trim()
-  const cut = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + '…')
-  return { kind, title: cut(title, TITLE_MAX), body: cut(body, BODY_MAX), url: url && /^https:\/\//.test(url) ? url.slice(0, 500) : null }
+  return { kind, title: cutText(title, TITLE_MAX), body: cutText(body, BODY_MAX), url: url && /^https:\/\//.test(url) ? url.slice(0, 500) : null }
+}
+
+/** At most n characters, counted in code points like Postgres length(): an emoji (a UTF-16 surrogate pair) is never
+ * split in half. A cut string ends with '…'. */
+export function cutText(s: string, n: number): string {
+  const cps = Array.from(s)
+  return cps.length <= n ? s : cps.slice(0, n - 1).join('') + '…'
 }
 
 export interface RecordConfig { url: string | undefined; serviceKey: string | undefined }
