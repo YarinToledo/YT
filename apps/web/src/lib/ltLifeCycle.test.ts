@@ -30,6 +30,11 @@ const steady = (g: number, m: number): [number, number][] =>
   [0, 1, 2, 3].map(k => { const r = 1000 / (1 + g) ** k; return [r, r * m] })
 
 describe('lifeCycle measures', () => {
+  it('v2: margins clamped to ±100% before the trend; no trend when the base year has < 5% of the newest revenue', () => {
+    expect(lifeCycle(input(series([[1000, -500], [800, -1500], [600, -3000], [500, -3000]]))).omTrend).toBeCloseTo(-0.5 - -1, 6)
+    expect(lifeCycle(input(series([[1000, 100], [500, -50], [40, -400], [10, -100]]))).omTrend).toBeNull()
+    expect(lifeCycle(input(series([[1000, 100], [500, -50], [60, -40], [10, -100]]))).omTrend).toBeCloseTo(0.1 - -0.6667, 3)
+  })
   it('g3 needs four fiscal years: with three the stage uses g1 and is provisional', () => {
     const lc = lifeCycle(input(series(steady(0.05, 0.2).slice(0, 3)), { revY: 0.05 }))
     expect(lc.g3).toBeNull()
@@ -64,6 +69,11 @@ describe('stage (first rule that holds)', () => {
     [{ om: -0.2, gUse: 0.3, omTrend: 0.01 }, 'young growth'],
     [{ om: -0.2, gUse: 0.3, omTrend: null }, 'young growth'],
     [{ om: -0.2, gUse: 0.3, omTrend: 0.05 }, 'high growth'],
+    [{ om: -0.3, gUse: 0.3, omTrend: 0.5 }, 'young growth'],              // v2: below −25% is not scaling yet
+    [{ revM: 200e6, om: -0.9, gUse: 0.5 }, 'start-up'],                    // v2: up to 250M revenue
+    [{ revM: 300e6, om: -0.9, gUse: 0.5 }, 'young growth'],
+    [{ om: -0.05, gUse: -0.03, omTrend: -0.1, omLast: 0.04 }, 'decline'],  // v2: a loss after a profitable oldest year
+    [{ om: -0.05, gUse: -0.03, omTrend: -0.1, omLast: -0.02 }, 'unknown'], // never profitable: loss without growth
     [{ om: 0.3, gUse: 0.25 }, 'high growth'],
     [{ om: 0.1, gUse: -0.02, omTrend: -0.03 }, 'decline'],
     [{ om: 0.1, gUse: -0.02, omTrend: 0, g1: -0.01 }, 'decline'],
@@ -100,12 +110,15 @@ describe('value-trap signs', () => {
     expect(lifeCycle(input(heavy, { buyback: 500, ni: 100, fcf: 100 })).vt.vt1).toBe('warn')
     expect(lifeCycle(input(s, { buyback: null })).vt.vt1).toBeNull()
   })
-  it('VT4 below inflation; VT5 three falling margins, at least 2 points in all', () => {
+  it('VT4 below inflation; VT5 (v2) the newest margin at least 3 points below the oldest kept', () => {
     expect(lifeCycle(input(series(steady(LC_INFL - 0.01, 0.2)))).vt.vt4).toBe(true)
     expect(lifeCycle(input(series(steady(LC_INFL + 0.01, 0.2)))).vt.vt4).toBe(false)
     expect(lifeCycle(input(series([[1000, 160], [1000, 175], [1000, 190], [1000, 200]]))).vt.vt5).toBe(true)
-    expect(lifeCycle(input(series([[1000, 185], [1000, 190], [1000, 195], [1000, 200]]))).vt.vt5).toBe(false) // only 1 point
-    expect(lifeCycle(input(series([[1000, 160], [1000, 195], [1000, 190], [1000, 200]]))).vt.vt5).toBe(false) // not steady
+    expect(lifeCycle(input(series([[1000, 185], [1000, 190], [1000, 195], [1000, 200]]))).vt.vt5).toBe(false) // 1.5 points
+    // v2: no steady fall needed (16% ≤ 20% − 3); spec v2 changes this case from false on purpose
+    expect(lifeCycle(input(series([[1000, 160], [1000, 195], [1000, 190], [1000, 200]]))).vt.vt5).toBe(true)
+    // three years only: the oldest kept is FY−2
+    expect(lifeCycle(input(series([[1000, 160], [1000, 195], [1000, 200]]))).vt.vt5).toBe(true)
     const lc = lifeCycle(input(series(steady(0.05, 0.2))))
     expect([lc.vt.vt2, lc.vt.vt3, lc.vt.vt6]).toEqual([null, null, null])
   })
@@ -164,23 +177,24 @@ describe('SEC fixtures', () => {
     expect(lc.om!).toBeGreaterThan(0)
     expect(lc.om!).toBeLessThan(0.06)
   })
-  it('INTC: decline, VT4 on (VT5 off: the margins did not fall three years in a row)', () => {
+  it('INTC: decline, VT4 and VT5 on (v2: FY0 margin ≈ −4.2% against FY−3 ≈ 3.7%)', () => {
     const lc = lcOf('intc', 'Information Technology')
     expect(lc.stage).toBe('decline')
     expect(lc.vt.vt4).toBe(true)
-    expect(lc.vt.vt5).toBe(false)
+    expect(lc.vt.vt5).toBe(true)
   })
-  it('JOBY: high growth by the thresholds (research expected start-up: TTM revenue 149M is above 50M)', () => {
+  it('JOBY: start-up (v2: TTM revenue 149M < 250M, TTM margin ≈ −658%); no margin trend on a near-zero base', () => {
     const lc = lcOf('joby', 'Industrials')
-    expect(lc.stage).toBe('high growth')
-    expect(lc.revM!).toBeGreaterThan(50e6)
-    expect(lc.gBasis).toBe('1y')
+    expect(lc.stage).toBe('start-up')
+    expect(lc.revM!).toBeLessThan(250e6)
+    expect(lc.om!).toBeLessThan(-0.5)
+    expect(lc.omTrend).toBeNull()
   })
-  it('LCID: high growth by the thresholds (research expected young growth: the margin rose from a very deep loss)', () => {
+  it('LCID: young growth (v2: a loss below −25% is not scaling); clamped trend 0', () => {
     const lc = lcOf('lcid', 'Consumer Discretionary')
-    expect(lc.stage).toBe('high growth')
-    expect(lc.om!).toBeLessThan(0)
-    expect(lc.omTrend!).toBeGreaterThan(0.02)
+    expect(lc.stage).toBe('young growth')
+    expect(lc.om!).toBeLessThan(-0.25)
+    expect(lc.omTrend).toBe(0)
   })
 })
 
