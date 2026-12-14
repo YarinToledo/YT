@@ -170,6 +170,13 @@ describe('sendLossAlert', () => {
     expect((await sendLossAlert(locked, { ...db, send: async m => { sent.push(m) } })).sent).toBe(1)
   })
 
+  it('a failed plan_alerts insert returns the error instead of throwing (the plan run goes on), and sends nothing', async () => {
+    const sent: string[] = []
+    const r = await sendLossAlert(locked, { insert: async () => { throw new Error('DB 503') }, remove: async () => undefined, send: async m => { sent.push(m) } })
+    expect(r).toEqual({ sent: 0, error: 'DB 503' })
+    expect(sent).toEqual([])
+  })
+
   it('sends nothing under 75% or without a state', async () => {
     const db = store()
     const send = async () => { throw new Error('not expected') }

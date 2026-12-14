@@ -150,7 +150,13 @@ export interface LossSendDeps {
 export async function sendLossAlert(s: LossState | null, deps: LossSendDeps): Promise<{ sent: number; error: string | null }> {
   const rows = lossAlertRows(s)
   if (!rows.length) return { sent: 0, error: null }
-  const fresh = await deps.insert(rows)
+  let fresh: LossAlertRow[]
+  try {
+    fresh = await deps.insert(rows)
+  } catch (e) {
+    // a failed plan_alerts write: nothing recorded, nothing sent; the plan rows are still stored by the caller
+    return { sent: 0, error: (e as Error).message }
+  }
   const messages = lossMessages(s, fresh)
   let sent = 0
   try {
