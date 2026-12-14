@@ -8,6 +8,9 @@ import { esc } from '../_shared/scan/planAlerts.ts'
 /** Forms that are reported (amendments too). */
 export const FORMS: readonly string[] = ['10-K', '10-K/A', '10-Q', '10-Q/A', '8-K', '8-K/A', '20-F', '20-F/A', '6-K', '6-K/A']
 /** Filings older than this many days are never sent: the first run, or a long pause, does not flood the chat. */
+/** SEC answered with a rate limit (429) or a block (403): stop the run's requests, as the facts job does. */
+export const secLimited = (status: number) => status === 429 || status === 403
+
 export const LOOKBACK_DAYS = 3
 /** Holdings checked per run (SEC calls are spaced SEC_GAP_MS apart). */
 export const MAX_COMPANIES = 25

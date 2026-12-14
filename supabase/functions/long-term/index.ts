@@ -27,7 +27,7 @@ import {
 } from './jobs.ts'
 import { cik10, conceptUrl, factsUrl, makeFetcher, nportUrl, qqqSubmissionsUrl, SEC_GAP_MS, SEC_TICKERS_URL, SourceError, submissionsUrl, WIKI_URLS, type Got } from './sources.ts'
 import { inList, makeStore, q, StoreError, type Store } from './store.ts'
-import { filingsMessage, MAX_COMPANIES, newFilings, parseRecent, seenCutoff, seenRows, SUBMISSIONS_MAX_CHARS, type FoundFiling } from './filings.ts'
+import { filingsMessage, MAX_COMPANIES, secLimited, newFilings, parseRecent, seenCutoff, seenRows, SUBMISSIONS_MAX_CHARS, type FoundFiling } from './filings.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -446,11 +446,14 @@ async function runFilings(c: Ctx, dryRun: boolean) {
     : []
   const found: FoundFiling[] = []
   let failed = 0
+  let limited = false
   for (const co of companies) {
     const cik = cik10(co.cik)
     if (!cik || nowMs() - c.start > WALL_BUDGET_MS / 2) continue
     try {
       const got = await c.get(submissionsUrl(cik), { maxChars: SUBMISSIONS_MAX_CHARS })
+      // 429/403: SEC asks us to slow down; no more requests this run (the next run retries every company)
+      if (secLimited(got.status)) { failed++; limited = true; break }
       if (got.status !== 200 || !got.text) { failed++; continue }
       const all = parseRecent(JSON.parse(got.text))
       const seen = new Set((await c.store.select<{ accession: string }>(`lt_filings_seen?select=accession&cik=eq.${cik}&limit=1000`)).map(r => r.accession))
@@ -474,8 +477,8 @@ async function runFilings(c: Ctx, dryRun: boolean) {
     }
     await c.store.del(`lt_filings_seen?filed=lt.${seenCutoff(c.today)}`).catch(() => undefined)
   }
-  await writeJob(c.store, 'filings', failed === 0, { held: held.length, checked: companies.length, found: found.length, sent, failed })
-  return { ok: true, held: held.length, checked: companies.length, found: found.length, sent, failed, ...(dryRun ? { filings: found } : {}) }
+  await writeJob(c.store, 'filings', failed === 0, { held: held.length, checked: companies.length, found: found.length, sent, failed, limited })
+  return { ok: true, held: held.length, checked: companies.length, found: found.length, sent, failed, limited, ...(dryRun ? { filings: found } : {}) }
 }
 
 // ------------------------------------------------------------------------------------------------ setup check
