@@ -208,6 +208,7 @@ export const LONGTERM_HE: Record<string, string> = {
   'Important': 'חשוב',
   'Caution': 'שים לב',
   'What is {x}?': 'מה זה {x}?',
+  'Growth (g)': 'צמיחה (g)',
   'The course calculator’s value per share. The EPS grows at g for five years, is priced at the exit P/E, and is brought back to today at r.': 'השווי למניה לפי מחשבון הקורס. ה־EPS צומח ב־g במשך חמש שנים, מתומחר במכפיל היציאה, ומהוון להיום לפי r.',
   'How far the fair value is above (or, if negative, below) today’s price. The value rule asks for a minimum margin, shown on the chip above.': 'בכמה השווי ההוגן גבוה מהמחיר של היום (או, כשהמרווח שלילי, נמוך ממנו). כלל השווי דורש מרווח מינימלי, שמופיע בתג למעלה.',
   'The yearly price return if the EPS grows at g and the stock trades at the exit P/E after five years. Derived, not taught in the course; dividends are not included.': 'התשואה השנתית במחיר אם ה־EPS יצמח ב־g והמניה תיסחר במכפיל היציאה אחרי חמש שנים. נגזר, לא נלמד בקורס; לא כולל דיבידנדים.',

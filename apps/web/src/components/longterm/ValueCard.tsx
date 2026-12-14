@@ -153,6 +153,7 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
             <p className="hint">{t('The exit P/E is held. When rates rise the exit P/E usually falls too, so the real effect is larger (Damodaran). Information only: the calculator uses the r above.')}</p>
           </div>
         )}
+        <p className="lt-g-line"><Term id="g">{t('Growth (g)')}</Term>: <b dir="ltr">{signedPct(v.g, 2)}</b></p>
         <p className="lt-formula" dir="ltr">
           {num2(v.eps)} × (1 + {num2(v.g * 100, 2)}%)^{v.years} × {num2(v.multiple.mid, 1)} ÷ (1 + {num2(v.wacc * 100, 2)}%)^{v.years} = {money(v.fair.mid)}{price != null ? ` · ${money(price)}` : ''}
         </p>

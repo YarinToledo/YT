@@ -1505,10 +1505,14 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
 .sev-tag{display:inline-block;margin-inline-end:8px;padding:0 6px;border-radius:4px;font-size:10px;font-weight:700;background:#ffffff14}
 /* "What is it?" (components/Term.tsx): a small round button after the term; the definition opens under it. */
 .term{display:inline}
-.term-q{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-inline-start:4px;padding:0;border:1px solid var(--muted);border-radius:50%;background:transparent;color:var(--muted);font-size:11px;line-height:1;cursor:pointer;vertical-align:middle;text-transform:none}
+.term-q{position:relative;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-inline-start:4px;padding:0;border:1px solid var(--muted);border-radius:50%;background:transparent;color:var(--muted);font-size:11px;line-height:1;cursor:pointer;vertical-align:middle;text-transform:none}
+/* WCAG 2.5.8: a 24×24 press area around the 18px circle, which keeps its size. inset counts from the padding box
+   (inside the 1px border): 16 + 2 × 4 = 24. */
+.term-q::after{content:"";position:absolute;inset:-4px}
 .term-q:hover,.term-q[aria-expanded="true"]{color:var(--text);border-color:var(--text)}
 /* The definition opens across the card (its containing block), so a narrow tile or a scrolling table does not squeeze
    or clip it; the term's own box stays static for that reason. */
 .lt-value{position:relative}
+.term-def[hidden]{display:none}
 .term-def{position:absolute;inset-inline:12px;z-index:5;display:block;margin-top:6px;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px #0006;font-size:13px;font-weight:400;line-height:1.55;color:var(--text);white-space:normal;text-transform:none;text-align:start}
 .term-f{display:block;margin-top:6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--muted);text-align:left;unicode-bidi:isolate}
