@@ -19,6 +19,8 @@ export const LOSS_TRADES_LIMIT = 5000
 export const LOSS_FLOWS_LIMIT = 1000
 /** The note on a plan blocked by the daily loss limit. The app shows note keys through its Hebrew table. */
 export const LOSS_NOTE_KEY = 'Daily loss limit reached: {loss} of {limit} lost today'
+/** The note when there is no short-term capital (noCapital). */
+export const NO_CAPITAL_NOTE_KEY = 'No trading capital: equity is zero or negative'
 
 /** account_settings columns the check needs. */
 export interface LossSettingsRow { starting_capital?: unknown; daily_loss_limit_pct?: unknown }
@@ -41,6 +43,9 @@ export interface LossState {
   /** The highest level of LOSS_LEVELS reached, or null. */
   level: number | null
   locked: boolean
+  /** Equity, or the equity the limit is measured from, is zero or negative: no short-term capital, so new orders are
+   * blocked (the app's riskUsage noCapital: fail closed). */
+  noCapital: boolean
 }
 
 const num = (v: unknown): number | null => {
@@ -76,12 +81,12 @@ export function lossState(i: LossInput, day: string): LossState | null {
   const flows = i.flows.reduce((s, f) => s + (num(f.amount) ?? 0), 0)
   const equity = start + flows + realized
   const limit = ((equity - dayPnl) * SHORT_TERM_SHARE * pct) / 100
-  if (!(limit > 0)) return null
   const loss = Math.max(0, -dayTrading)
+  if (!(equity > 0) || !(limit > 0)) return { day, loss, limit: Math.max(0, limit), used: Infinity, level: 1, locked: true, noCapital: true }
   const used = loss / limit
   const reached = LOSS_LEVELS.filter(l => used >= l - 1e-9)
   const level = reached.length ? reached[reached.length - 1] : null
-  return { day, loss, limit, used, level, locked: level === 1 }
+  return { day, loss, limit, used, level, locked: level === 1, noCapital: false }
 }
 
 /** plan_alerts key of the loss alerts of `day`; the event is the level in percent ('75', '100'). */
@@ -103,7 +108,9 @@ export function lossMessages(s: LossState | null, fresh: readonly { plan_key: st
   if (!levels.length) return []
   const top = Math.max(...levels)
   const amounts = `${usd(s.loss)} מתוך ${usd(s.limit)}`
-  const body = top >= 100
+  const body = s.noCapital
+    ? `⛔ <b>TOLEDO TRADING TEAM</b>: ההון בחשבון לפי היומן הוא אפס או שלילי, ולכן אין הון למסחר קצר טווח.\nלפי הכללים אין עסקאות חדשות. הפקודות של התוכנית שעוד לא התמלאו סומנו כחסומות. כדאי לבדוק את ההון ההתחלתי ואת ההפקדות בהגדרות.`
+    : top >= 100
     ? `⛔ <b>TOLEDO TRADING TEAM</b>: הגעת למגבלת ההפסד היומי (${amounts}).\nלפי הכללים אין עסקאות חדשות היום. הפקודות של התוכנית שעוד לא התמלאו סומנו כחסומות.`
     : `⚠️ <b>TOLEDO TRADING TEAM</b>: הפסד היום הגיע ל־${Math.floor(s.used * 100)}% ממגבלת ההפסד היומי (${amounts}).\nנשארו ${usd(Math.max(0, s.limit - s.loss))} עד שהתוכנית נחסמת להיום.`
   return [`${body}\n\n${FOOTER}`]
@@ -116,17 +123,44 @@ const OPEN_ORDER: readonly Plan['status'][] = ['waiting', 'forming']
  * the app's applyDailyLimit, so the plan resumes if the loss is corrected in the journal. */
 export function blockForLoss(plans: readonly Plan[], s: LossState | null): Plan[] {
   if (!s?.locked) return [...plans]
-  const note: PlanNote = { key: LOSS_NOTE_KEY, vars: { loss: usd(s.loss), limit: usd(s.limit) } }
+  const note: PlanNote = s.noCapital ? { key: NO_CAPITAL_NOTE_KEY } : { key: LOSS_NOTE_KEY, vars: { loss: usd(s.loss), limit: usd(s.limit) } }
   return plans.map(p => {
     if (!OPEN_ORDER.includes(p.status)) return p
     const track = p.track ?? { through: null, status: p.status, stop: p.stop, target: p.target, risk: p.risk, fill: p.fill, triggeredAt: p.triggeredAt,
       exit: p.exit, best: p.fill ? p.fill.price : null, rMax: p.rMax, rNow: p.rNow, partial: p.partial, sessionsHeld: p.sessionsHeld, notes: p.notes }
-    return { ...p, status: 'blocked', track, notes: [...p.notes.filter(n => n.key !== LOSS_NOTE_KEY), note] }
+    return { ...p, status: 'blocked', track, notes: [...p.notes.filter(n => n.key !== LOSS_NOTE_KEY && n.key !== NO_CAPITAL_NOTE_KEY), note] }
   })
 }
 
 /** A plan blocked only by the loss limit: its per-plan 'limit' alert would say "2 trades opened", which is not why. */
-export const lossBlocked = (p: Plan) => p.status === 'blocked' && p.notes.some(n => n.key === LOSS_NOTE_KEY) && !p.notes.some(n => n.key.startsWith('Daily limit: '))
+export const lossBlocked = (p: Plan) => p.status === 'blocked' && p.notes.some(n => n.key === LOSS_NOTE_KEY || n.key === NO_CAPITAL_NOTE_KEY)
+  && !p.notes.some(n => n.key.startsWith('Daily limit: '))
+
+export interface LossAlertRow { plan_key: string; event: string; trading_day: string }
+export interface LossSendDeps {
+  /** Inserts with ignore-duplicates; returns the rows that are new (plan_alerts). */
+  insert: (rows: LossAlertRow[]) => Promise<LossAlertRow[]>
+  send: (text: string) => Promise<void>
+  remove: (rows: LossAlertRow[]) => Promise<void>
+}
+
+/** Records and sends the loss alert on its own path, outside the daily message cap (DAILY_MESSAGE_CAP): the 75% / 100%
+ * alert is the one message that must not be dropped on a busy day. A failed send removes its rows, so the next run
+ * retries; the error is returned, not thrown, so the plan run goes on. */
+export async function sendLossAlert(s: LossState | null, deps: LossSendDeps): Promise<{ sent: number; error: string | null }> {
+  const rows = lossAlertRows(s)
+  if (!rows.length) return { sent: 0, error: null }
+  const fresh = await deps.insert(rows)
+  const messages = lossMessages(s, fresh)
+  let sent = 0
+  try {
+    for (const m of messages) { await deps.send(m); sent++ }
+    return { sent, error: null }
+  } catch (e) {
+    await deps.remove(fresh).catch(() => undefined)
+    return { sent, error: (e as Error).message }
+  }
+}
 
 /** PostgREST paths of the reads (the single user's rows). */
 export const lossPaths = (userId: string) => ({

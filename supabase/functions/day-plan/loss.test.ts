@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { etInstant } from '../_shared/scan/marketClock.ts'
 import type { Plan } from '../_shared/scan/planTypes.ts'
 import {
-  blockForLoss, closedPnl, LOSS_NOTE_KEY, lossAlertRows, lossBlocked, lossKey, lossMessages, lossPaths, lossState, type ClosedTradeRow, type LossState,
+  blockForLoss, closedPnl, LOSS_NOTE_KEY, lossAlertRows, lossBlocked, lossKey, lossMessages, lossPaths, lossState, NO_CAPITAL_NOTE_KEY, sendLossAlert,
+  type ClosedTradeRow, type LossAlertRow, type LossState,
 } from './loss.ts'
+import { DAILY_MESSAGE_CAP, freeMsgSlots, msgSlotKey, type StoredAlert } from './run.ts'
 
 const DAY = '2026-12-02'
 const closedAt = (time: string, day = DAY) => new Date(etInstant(day, time)).toISOString()
@@ -54,8 +56,22 @@ describe('lossState', () => {
 
   it('is null when the settings cannot size a limit', () => {
     expect(lossState({ settings: {}, trades: [], flows: [] }, DAY)).toBeNull()
-    expect(lossState({ settings: { starting_capital: 0, daily_loss_limit_pct: 3 }, trades: [], flows: [] }, DAY)).toBeNull()
     expect(lossState({ settings: { starting_capital: 4000, daily_loss_limit_pct: 0 }, trades: [], flows: [] }, DAY)).toBeNull()
+  })
+
+  it('zero or negative equity locks (the app’s noCapital, fail closed), with its own message and note', () => {
+    for (const s of [
+      lossState({ settings: { starting_capital: 0, daily_loss_limit_pct: 3 }, trades: [], flows: [] }, DAY)!,
+      lossState({ settings: SETTINGS, trades: [trade(0, { exit_price: 1, quantity: 100, closed_at: closedAt('11:00', '2026-12-01') })], flows: [] }, DAY)!,
+    ]) {
+      expect(s).toMatchObject({ locked: true, noCapital: true, level: 1 })
+      expect(lossMessages(s, lossAlertRows(s))[0]).toContain('אין הון למסחר קצר טווח')
+      const p = { key: 'k', status: 'waiting', notes: [], track: null, fill: null } as unknown as Plan
+      const [out] = blockForLoss([p], s)
+      expect(out.status).toBe('blocked')
+      expect(out.notes).toEqual([{ key: NO_CAPITAL_NOTE_KEY }])
+      expect(lossBlocked(out)).toBe(true)
+    }
   })
 })
 
@@ -116,5 +132,48 @@ describe('lossPaths', () => {
     expect(p.trades).toContain('status=eq.CLOSED')
     expect(p.trades).toContain('user_id=eq.u-1')
     expect(p.flows).toContain('user_id=eq.u-1')
+  })
+})
+
+describe('sendLossAlert', () => {
+  const locked = lossState({ settings: SETTINGS, trades: [trade(-40)], flows: [] }, DAY)!
+  /** plan_alerts in memory: insert with ignore-duplicates, delete. */
+  const store = () => {
+    const rows = new Map<string, LossAlertRow>()
+    const k = (r: LossAlertRow) => `${r.plan_key}|${r.event}`
+    return {
+      rows,
+      insert: async (xs: LossAlertRow[]) => xs.filter(x => !rows.has(k(x)) && rows.set(k(x), x)),
+      remove: async (xs: LossAlertRow[]) => { for (const x of xs) rows.delete(k(x)) },
+    }
+  }
+
+  it('is sent on a day whose message cap is used up: it takes no slot', async () => {
+    const full: StoredAlert[] = Array.from({ length: DAILY_MESSAGE_CAP }, (_, n) => ({ plan_key: msgSlotKey(DAY, n + 1), event: 'msg', trading_day: DAY }))
+    expect(freeMsgSlots(full, DAY)).toEqual([])
+    const db = store(), sent: string[] = []
+    const r = await sendLossAlert(locked, { ...db, send: async m => { sent.push(m) } })
+    expect(r).toEqual({ sent: 1, error: null })
+    expect(sent[0]).toContain('הגעת למגבלת ההפסד היומי')
+    expect([...db.rows.values()].map(x => x.event).sort()).toEqual(['100', '75'])
+    // the next run finds the rows: nothing is sent twice
+    expect(await sendLossAlert(locked, { ...db, send: async m => { sent.push(m) } })).toEqual({ sent: 0, error: null })
+    expect(sent).toHaveLength(1)
+  })
+
+  it('a failed send removes its rows (nothing stays recorded as sent) and the next run sends it', async () => {
+    const db = store()
+    const r = await sendLossAlert(locked, { ...db, send: async () => { throw new Error('Telegram 500') } })
+    expect(r).toEqual({ sent: 0, error: 'Telegram 500' })
+    expect(db.rows.size).toBe(0)
+    const sent: string[] = []
+    expect((await sendLossAlert(locked, { ...db, send: async m => { sent.push(m) } })).sent).toBe(1)
+  })
+
+  it('sends nothing under 75% or without a state', async () => {
+    const db = store()
+    const send = async () => { throw new Error('not expected') }
+    expect(await sendLossAlert(null, { ...db, send })).toEqual({ sent: 0, error: null })
+    expect(await sendLossAlert(lossState({ settings: SETTINGS, trades: [trade(-5)], flows: [] }, DAY), { ...db, send })).toEqual({ sent: 0, error: null })
   })
 })

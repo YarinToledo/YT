@@ -15,7 +15,7 @@
 import { nextSessionDay, sessionInfo, etDay } from '../_shared/scan/marketClock.ts'
 import { TEST_MESSAGE } from '../_shared/scan/planAlerts.ts'
 import { sendTelegram } from '../_shared/telegram.ts'
-import { LOSS_FLOWS_LIMIT, LOSS_TRADES_LIMIT, lossAlertRows, lossMessages, lossPaths, lossState, type CashFlowRow, type ClosedTradeRow, type LossSettingsRow, type LossState } from './loss.ts'
+import { LOSS_FLOWS_LIMIT, LOSS_TRADES_LIMIT, lossPaths, lossState, sendLossAlert, type CashFlowRow, type ClosedTradeRow, type LossSettingsRow, type LossState } from './loss.ts'
 import {
   alertRowsAfterHead, contextFrom, daysBefore, etMidnightIso, eventMessages, freeMsgSlots, KEEP_DAYS, parseRequest, readHoldings, runLive, runPreopen, SCAN_READ_LIMIT,
   SENT_LOOKBACK_DAYS, splitUpserts, upsertBatches, type AlertRow, type RunResult, type SettingsRow, type SignalRow, type StoredAlert,
@@ -195,6 +195,13 @@ Deno.serve(async (req: Request) => {
 
     let messagesSent = 0
     let fixedSent = false
+    // The daily loss alert first, outside the message cap (loss.ts sendLossAlert); a failed send is logged and retried
+    // by the next run, and the plan run goes on.
+    if (send && res.day && res.loss) {
+      const r = await sendLossAlert(res.loss, { insert: insertAlerts, send: m => sendTelegram(m, telegram, { deadline }), remove: deleteAlerts })
+      messagesSent += r.sent
+      if (r.error) console.error(`day-plan: loss alert not sent: ${r.error}`)
+    }
     let kept = res.events
     let capped = false
     const free = send && res.day ? freeMsgSlots(sent, res.day) : []
@@ -210,39 +217,37 @@ Deno.serve(async (req: Request) => {
       const fresh: AlertRow[] = []
       let slots: AlertRow[] = []
       let fixed: string[] = []
-      let lossRows: AlertRow[] = []
-      let lossMsgs: string[] = []
+      // messages sent under the daily cap (the slots), apart from the loss alert
+      let capSent = 0
       try {
         const head = res.extraAlerts[0]
         const headNew = head ? (await insertAlerts([head])).length > 0 : false
         if (headNew) fresh.push(head)
         fresh.push(...await insertAlerts(alertRowsAfterHead(res, headNew)))
-        lossRows = await insertAlerts(lossAlertRows(res.loss ?? null))
-        fresh.push(...lossRows)
         const isNew = new Set(fresh.map(a => `${a.plan_key}\u0000${a.event}`))
         kept = res.events.filter(e => isNew.has(`${e.key}\u0000${e.event}`))
         fixed = headNew ? res.fixedMessages : []
-        lossMsgs = lossMessages(res.loss ?? null, lossRows)
-        const messages = [...fixed, ...lossMsgs, ...eventMessages(kept, res.day, res.msg)]
+        const messages = [...fixed, ...eventMessages(kept, res.day, res.msg)]
         // A: once the daily cap is reached the rest of this run's messages are dropped (their events stay recorded)
         slots = await reserveSlots(free, messages.length, res.day)
         for (const m of messages.slice(0, slots.length)) {
           await sendTelegram(m, telegram, { deadline })
-          messagesSent++
+          capSent++
         }
-        fixedSent = fixed.length > 0 && messagesSent >= fixed.length
+        fixedSent = fixed.length > 0 && capSent >= fixed.length
       } catch (e) {
         // the slots of messages not sent, and the alert rows: all of them, or only the events' once the evening
         // message or summary is out (so it is not sent twice)
-        const keepFixed = fixed.length > 0 && messagesSent >= fixed.length
-        // the loss alert is kept once its message is out (it follows the fixed messages), so it is not sent twice
-        const keepLoss = lossMsgs.length > 0 && messagesSent >= fixed.length + lossMsgs.length
-        const keepRow = (a: AlertRow) => (keepFixed && res.extraAlerts.some(x => x.plan_key === a.plan_key && x.event === a.event))
-          || (keepLoss && lossRows.some(x => x.plan_key === a.plan_key && x.event === a.event))
-        await deleteAlerts([...slots.slice(messagesSent), ...fresh.filter(a => !keepRow(a))])
+        const keepFixed = fixed.length > 0 && capSent >= fixed.length
+        await deleteAlerts([
+          ...slots.slice(capSent),
+          ...(keepFixed ? fresh.filter(a => !res.extraAlerts.some(x => x.plan_key === a.plan_key && x.event === a.event)) : fresh),
+        ])
         throw e
+      } finally {
+        messagesSent += capSent
       }
-      await deleteAlerts(slots.slice(messagesSent))
+      await deleteAlerts(slots.slice(capSent))
       await upsertPlans(ups.afterSend)
     }
 
