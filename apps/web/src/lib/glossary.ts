@@ -14,7 +14,7 @@ export const GLOSSARY: Record<TermId, { title: string; def: string; formula?: st
   },
   margin: {
     title: 'Margin',
-    def: 'How far the fair value is above today’s price. The value rule asks for a minimum margin, shown on the chip above.',
+    def: 'How far the fair value is above (or, if negative, below) today’s price. The value rule asks for a minimum margin, shown on the chip above.',
     formula: 'fair value ÷ price − 1',
   },
   implied_return: {
@@ -24,11 +24,12 @@ export const GLOSSARY: Record<TermId, { title: string; def: string; formula?: st
   },
   exit_pe: {
     title: 'Exit P/E',
-    def: 'The price-to-earnings multiple assumed at the end of the five years. When none is typed, the calculator uses the midpoint of today’s (trailing) and the forward P/E.',
+    def: 'The price-to-earnings multiple assumed at the end of the five years. When none is typed, the calculator uses the midpoint of today’s (trailing) and the forward P/E (next fiscal year’s average analyst EPS estimate).',
+    formula: 'forward P/E = price ÷ next fiscal year’s average analyst EPS estimate',
   },
   wacc: {
     title: 'r (WACC)',
-    def: 'The weighted average cost of capital: the yearly return the company’s investors require, used here as the discount rate. A higher r lowers the fair value.',
+    def: 'The yearly rate the calculator uses to bring the five-year value back to today. The course uses the company’s WACC (weighted average cost of capital: the return its lenders and shareholders require together). When none is entered, the calculator uses 10%. A higher r lowers the fair value.',
   },
   g: {
     title: 'g',
@@ -36,7 +37,7 @@ export const GLOSSARY: Record<TermId, { title: string; def: string; formula?: st
   },
   roe: {
     title: 'ROE',
-    def: 'Return on equity. It shows how much profit the company makes on the owners’ capital; buybacks and negative equity can distort it.',
+    def: 'Return on equity: how much profit the company makes on the owners’ capital. Large buybacks shrink equity and can make it look high; when equity is zero or negative, no ROE is shown.',
     formula: 'net income ÷ shareholders’ equity',
   },
 }

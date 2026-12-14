@@ -24,6 +24,9 @@ describe('glossary', () => {
     expect(GLOSSARY.margin.formula).toBe('fair value ÷ price − 1')
     expect(GLOSSARY.implied_return.formula).toBe('(EPS × (1 + g)^5 × exit P/E ÷ price)^(1/5) − 1')
   })
+  it('the r text names the calculator’s own fallback WACC', () => {
+    expect(GLOSSARY.wacc.def).toContain(`uses ${LT_CRITERIA_V2.value.fallbackWaccPct}%.`)
+  })
   it('a formula is never inside the translated text, so a Hebrew line cannot reorder it', () => {
     for (const id of TERM_IDS) expect(GLOSSARY[id].def, id).not.toMatch(/[×÷^]/)
   })
