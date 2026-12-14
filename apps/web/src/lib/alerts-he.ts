@@ -27,7 +27,8 @@ export const ALERTS_HE: Record<string, string> = {
   'Closed at end of day': 'נסגרה בסוף היום',
   'Pre-open plan': 'התוכנית לפני הפתיחה',
   'End-of-day summary': 'סיכום סוף היום',
-  'Daily loss limit': 'מגבלת ההפסד היומית',
+  'Daily loss limit': 'מגבלת ההפסד היומי',
+  'Earnings report warning': 'אזהרת דוח רבעוני',
   'Other alert': 'התראה אחרת',
   // watchdog
   'Watchdog': 'השומר',
