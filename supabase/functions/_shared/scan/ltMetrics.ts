@@ -4,6 +4,7 @@
  * the rules then show na/unknown. Price is USD, so cap, P/E and P/S are null when the filings use another currency. */
 import type { LtMetrics, Num, Series } from './ltTypes.ts'
 import { lifeCycle } from './ltLifeCycle.ts'
+import { industry } from './ltIndustry.ts'
 
 /** |price/EPS − cap/NI| above this share of price/EPS marks mixed share classes (A). It cannot catch an ADR ratio: a
  * per-ADS price against per-ordinary-share EPS and share count skews both sides alike. Foreign filers (20-F/40-F) are
@@ -20,6 +21,8 @@ export interface MetricsInput {
   sectorSrc: LtMetrics['sectorSrc']
   /** SEC SIC code, for non-members without a GICS sector. */
   sic?: number | null
+  /** GICS sub-industry (index members), for the industry tags only. */
+  subIndustry?: string | null
 }
 
 /** GICS Financials, or SIC 6000–6799 except 6798 (REITs). */
@@ -93,6 +96,7 @@ export function computeMetrics(i: MetricsInput): LtMetrics {
     // FY0…FY−3 only: the series keeps six years for the life-cycle stage, the rule counts four.
     profYears: fy.length ? fy.slice(0, 4).filter(y => ok(y.ni) && y.ni > 0).length : null,
     lc: lifeCycle({ series: s, fin, revY, om, fcf, ni, buyback: t?.buyback ?? null }),
+    ind: s ? industry(s, { sector: i.sector, subIndustry: i.subIndustry, sic: i.sic }) : undefined,
     basis: t?.basis ?? 'fy', end: t?.end ?? null, filed: s?.src.ni?.filed ?? s?.src.rev?.filed ?? null,
     flags: [...flags].sort(),
   }
