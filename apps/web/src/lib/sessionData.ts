@@ -143,6 +143,9 @@ export interface Heartbeat {
   delayed: boolean | null
   asOf: string | null                // the worker's data clock: end of the newest bar of any symbol ('HH:MM' ET)
   stale: boolean | null              // the worker's own check: no new bar for lag + 20 min while the session is on
+  /** Another IBKR login holds the market data (the account is open on another device): worker.py BLOCK. Sent with
+   * connected=false, since no data can arrive. Null when the worker does not say (older heartbeats). */
+  blocked: boolean | null
   focus: Record<string, number>      // symbol → poll every n minutes
   budget: { used10m: number | null; cap10m: number | null; deferred: string[] } | null
   jobs: Record<string, { at: string | null; n: number | null }>
@@ -179,7 +182,8 @@ export function parseHeartbeat(payload: unknown, createdAt: string | null = null
     phase: str(payload.phase), lagS: num(payload.lag_s) && payload.lag_s >= 0 ? payload.lag_s : null,
     delayed: typeof payload.delayed === 'boolean' ? payload.delayed : null,
     asOf: typeof payload.as_of === 'string' && TIME.test(payload.as_of) ? payload.as_of : null,
-    stale: typeof payload.stale === 'boolean' ? payload.stale : null, focus, budget, jobs, errors,
+    stale: typeof payload.stale === 'boolean' ? payload.stale : null,
+    blocked: typeof payload.blocked === 'boolean' ? payload.blocked : null, focus, budget, jobs, errors,
   }
 }
 
@@ -476,7 +480,9 @@ export function planState(s: PlanStateInput): PlanBanner[] {
 
   if (s.source === 'live' || s.source === 'scan') {
     const chip = workerChip(s.heartbeat ?? null, nowMs)
-    if (chip.state === 'disconnected') out.push({ id: 'disconnected', key: 'TWS is disconnected: statuses are frozen until it reconnects', tone: 'error' })
+    if (chip.state === 'disconnected') out.push({ id: 'disconnected', tone: 'error', key: s.heartbeat?.blocked === true
+      ? 'The IBKR account is open on another device: no new data and statuses are frozen until you sign out there'
+      : 'TWS is disconnected: statuses are frozen until it reconnects' })
     if (s.source === 'live' && phaseFor(s.day, nowMs) === 'open') {
       // The plan's own clock: the rows with an open plan, which the worker polls. With none (every plan closed or a
       // near miss, so no row is polled any more) the worker's own check on its data clock decides.
