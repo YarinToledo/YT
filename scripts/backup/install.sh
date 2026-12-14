@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run this yourself once: installs the weekly backup (Sunday 10:00) as a launchd agent for your user.
+# Run this yourself once: installs the backup as a launchd agent for your user. It runs daily at 10:00 and dumps
+# when the newest dump is 7 days old or more (so about weekly, and the day after a failed run).
 # Re-running it reinstalls. To remove: launchctl bootout gui/$(id -u)/com.tradepilot.backup && rm ~/Library/LaunchAgents/com.tradepilot.backup.plist
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -24,5 +25,5 @@ plutil -lint "$DEST" >/dev/null
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$DEST"
-echo "Installed $DEST (Sunday 10:00). Log: $LOG"
-echo "Test it now with: $HERE/backup-db.sh"
+echo "Installed $DEST (daily 10:00; dumps once the newest is 7 days old). Log: $LOG"
+echo "Test it now with: BACKUP_FORCE=1 $HERE/backup-db.sh"

@@ -10,11 +10,10 @@
     <string>/bin/bash</string>
     <string>__SCRIPT__</string>
   </array>
-  <!-- Sunday (0) at 10:00 local time. A missed run (Mac asleep) runs on wake. -->
+  <!-- Every day at 10:00 local time; backup-db.sh skips while the newest dump is under 7 days old, so a failed or
+       missed run is retried the next day. A run missed while the Mac sleeps runs on wake. -->
   <key>StartCalendarInterval</key>
   <dict>
-    <key>Weekday</key>
-    <integer>0</integer>
     <key>Hour</key>
     <integer>10</integer>
     <key>Minute</key>
