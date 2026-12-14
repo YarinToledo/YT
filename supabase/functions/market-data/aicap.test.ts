@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { AI_ROUTE_MAX, AI_ROUTES, aiCapKey, aiCapKeepFrom, reserveAiRoute, type AiRoute } from './aicap'
+import { AI_ROUTE_MAX, AI_ROUTES, RANK_MAX_CANDIDATES, aiCapKey, aiCapKeepFrom, aiGate, rankRequestError, reserveAiRoute, type AiRoute } from './aicap'
 
 const day = '2026-12-15'
 /** A fake PostgREST rpc: lt_ai_reserve answers the next count, or [] once p_max is reached (no row). */
@@ -64,5 +64,48 @@ describe('market-data daily caps on the Claude routes (qa M-1)', () => {
       const call = Math.min(...['callClaude(', 'runAnalyst(', 'runCatalyst(', 'runRanker('].map(c => block.indexOf(c)).filter(i => i > -1))
       expect(reserve, `${route} reserves before Claude`).toBeLessThan(call)
     }
+  })
+})
+
+describe('aiGate: the answer each Claude route gets before Claude runs (qa follow-up to M-1)', () => {
+  it('fails closed with 502 when the counter throws, answers non-OK or has no service key', async () => {
+    const boom = async () => { throw new Error('network') }
+    for (const [e, f] of [[env, boom], [env, fakeRpc({}, 500).fetcher], [{ url: env.url, serviceKey: '' }, fakeRpc().fetcher]] as const) {
+      const g = await aiGate('ai', day, e, f)
+      expect('deny' in g && g.deny.status).toBe(502)
+    }
+  })
+  it('429 with the route and its cap once the cap is used up', async () => {
+    const g = await aiGate('rank', day, env, fakeRpc({ [aiCapKey('rank', day)]: AI_ROUTE_MAX.rank }).fetcher)
+    expect(g).toEqual({ deny: { status: 429, body: { error: 'Daily AI limit reached', key: 'ai_daily_max', route: 'rank', usage: { today: AI_ROUTE_MAX.rank, max: AI_ROUTE_MAX.rank } } } })
+  })
+  it('allows a call within the cap; prunes old counters only on the first call of the day', async () => {
+    const rpc = fakeRpc()
+    expect(await aiGate('catalyst', day, env, rpc.fetcher)).toEqual({ allow: { today: 1, max: AI_ROUTE_MAX.catalyst }, prune: true })
+    expect(await aiGate('catalyst', day, env, rpc.fetcher)).toEqual({ allow: { today: 2, max: AI_ROUTE_MAX.catalyst }, prune: false })
+  })
+})
+
+describe('rankRequestError: an invalid rank request is refused before it uses the cap (qa follow-up to M-1)', () => {
+  const c = (n: number) => Array.from({ length: n }, (_, i) => ({ symbol: `S${i}`, price: 10 }))
+  it('accepts what the site sends: 1–12 candidates with a symbol', () => {
+    expect(rankRequestError({ candidates: c(1), trader: {} })).toBeNull()
+    expect(rankRequestError({ candidates: c(12), trader: { equityUsd: 1 } })).toBeNull()
+  })
+  it('refuses a missing, empty, too long or malformed candidate list, and an oversized payload', () => {
+    expect(rankRequestError(null)).toBe('Invalid candidates')
+    expect(rankRequestError({ candidates: [] })).toBe('Invalid candidates')
+    expect(rankRequestError({ candidates: 'AAPL' })).toBe('Invalid candidates')
+    expect(rankRequestError({ candidates: c(RANK_MAX_CANDIDATES + 1) })).toBe('Invalid candidates')
+    expect(rankRequestError({ candidates: [{ price: 1 }] })).toBe('Invalid candidates')
+    expect(rankRequestError({ candidates: [{ symbol: '' }] })).toBe('Invalid candidates')
+    expect(rankRequestError({ candidates: c(1), trader: { note: 'x'.repeat(60_001) } })).toBe('Context too large')
+  })
+  it('index.ts validates the rank request before gateAi', () => {
+    const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8')
+    const at = src.indexOf('if (body?.rank)')
+    const block = src.slice(at, src.indexOf('\n  }\n', at))
+    expect(block.indexOf('rankRequestError(')).toBeGreaterThan(-1)
+    expect(block.indexOf('rankRequestError(')).toBeLessThan(block.indexOf("gateAi('rank')"))
   })
 })

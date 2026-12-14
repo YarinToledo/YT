@@ -12,7 +12,7 @@ import { COMPANY_RESEARCH_SYSTEM, COMPANY_RESEARCH_TOOL, safeSourceUrl, verifyCo
 import {
   LT_AI_DAILY_MAX, LT_INPUTS_SYSTEM, LT_INPUTS_TOOL, ltInputsPrompt, parseLtInputsRequest, reservedCount, usageKeepFrom, usageKey, verifyLtInputs,
 } from './ltinputs.ts'
-import { AI_ROUTE_MAX, aiCapKeepFrom, reserveAiRoute, type AiRoute } from './aicap.ts'
+import { aiCapKeepFrom, aiGate, rankRequestError, type AiRoute } from './aicap.ts'
 
 const FMP = 'https://financialmodelingprep.com/stable'
 
@@ -334,18 +334,14 @@ async function reserveLtAiUse(day: string): Promise<{ today: number; max: number
   return { today: next, max: LT_AI_DAILY_MAX }
 }
 
-/** The daily cap of a Claude route (qa M-1): null to go on, else the 429 / 502 answer. Old counters are pruned. */
+/** The daily cap of a Claude route (qa M-1, aicap.ts aiGate): null to go on, else the 429 / 502 answer. */
 async function gateAi(route: AiRoute): Promise<Response | null> {
   const day = new Date().toISOString().slice(0, 10)
-  let usage: { today: number; max: number } | null
-  try {
-    usage = await reserveAiRoute(route, day, { url: Deno.env.get('SUPABASE_URL') ?? '', serviceKey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '' })
-  } catch { return json({ error: 'Usage counter unavailable' }, 502) }
-  if (!usage) return json({ error: 'Daily AI limit reached', key: 'ai_daily_max', route, usage: { today: AI_ROUTE_MAX[route], max: AI_ROUTE_MAX[route] } }, 429)
-  await ltRef(`?key=like.md_ai_usage%3A*&as_of=lt.${aiCapKeepFrom(day)}`, { method: 'DELETE' }).catch(() => {})
+  const g = await aiGate(route, day, { url: Deno.env.get('SUPABASE_URL') ?? '', serviceKey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '' })
+  if ('deny' in g) return json(g.deny.body, g.deny.status)
+  if (g.prune) await ltRef(`?key=like.md_ai_usage%3A*&as_of=lt.${aiCapKeepFrom(day)}`, { method: 'DELETE' }).catch(() => {})
   return null
 }
-
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405)
@@ -430,6 +426,8 @@ Deno.serve(async (req: Request) => {
 
   // Ranking mode: { rank: { candidates, trader } } → Claude ranks tonight's scan.
   if (body?.rank) {
+    const invalid = rankRequestError(body.rank)
+    if (invalid) return json({ error: invalid }, 400)
     const capped = await gateAi('rank')
     if (capped) return capped
     try {
