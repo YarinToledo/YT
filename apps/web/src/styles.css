@@ -704,6 +704,10 @@ main{padding:36px 40px 64px}.topbar{margin-bottom:32px}.eyebrow{font-size:12px;l
 .lt-tri{width:100%;border-collapse:collapse;margin-top:6px}
 .lt-tri th[scope=row]{color:var(--muted);text-transform:none;letter-spacing:0;font-size:12px;font-weight:500}
 .lt-tri td{font-size:14px}
+/* r sensitivity (lib/ltSensitivity.ts): "r" stays lower case; the calculator's own r is bold. */
+.lt-sens caption{text-align:start;font-size:12px;font-weight:600;color:var(--muted);padding-bottom:4px}
+.lt-sens th{text-transform:none}
+.lt-sens tr.base th,.lt-sens tr.base td{font-weight:700;color:var(--text)}
 .lt-formula{margin:12px 0 6px;padding:9px 12px;border-radius:9px;background:var(--panel2);border:1px solid var(--line);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;overflow-x:auto;white-space:nowrap;text-align:left}
 
 /* Stock tab */

@@ -7,6 +7,7 @@ import { money, num2, signedPct } from '../../lib/format'
 import { CRITERIA_SOURCES_V2, type LtCriteria } from '../../lib/ltCriteria'
 import { firstYear, freshSectorMed } from '../../lib/ltRules'
 import { inputEstimates, type LtInputs, type RuleResult, type RuleStatus, type SecondWayMissing, type ValueMissing, type ValueWarning } from '../../lib/ltTypes'
+import { waccSensitivity } from '../../lib/ltSensitivity'
 import { forwardPath, forwardPoints, gaapGapPct, pegFwd, sectorOutlook, valueByMethod, VALUE_METHOD_2, type ValueOutcome } from '../../lib/ltValue'
 
 const WARN_TEXT: Record<ValueWarning, string> = {
@@ -118,6 +119,24 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
             </tbody>
           </table>
         </div>
+        {price != null && price > 0 && (
+          <div className="table-scroll">
+            <table className="lt-tri lt-sens">
+              <caption>{t('Sensitivity to r (±{n} point)', { n: 1 })}</caption>
+              <thead><tr><th scope="col">{t('r (WACC)')}</th><th scope="col" className="num">{t('Fair value')}</th><th scope="col" className="num">{t('Margin')}</th></tr></thead>
+              <tbody>
+                {waccSensitivity(v, price, min).map(r => (
+                  <tr key={r.waccPct} className={r.base ? 'base' : ''}>
+                    <th scope="row" dir="ltr">{num2(r.waccPct, 2)}%</th>
+                    <td className="num">{money(r.fair)}</td>
+                    <td className="num"><span dir="ltr">{pc(r.marginPct)}</span> {r.pass ? '✓' : '✗'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="hint">{t('The exit P/E is held. When rates rise the exit P/E usually falls too, so the real effect is larger (Damodaran). Information only: the calculator uses the r above.')}</p>
+          </div>
+        )}
         <p className="lt-formula" dir="ltr">
           {num2(v.eps)} × (1 + {num2(v.g * 100, 2)}%)^{v.years} × {num2(v.multiple.mid, 1)} ÷ (1 + {num2(v.wacc * 100, 2)}%)^{v.years} = {money(v.fair.mid)}{price != null ? ` · ${money(price)}` : ''}
         </p>
