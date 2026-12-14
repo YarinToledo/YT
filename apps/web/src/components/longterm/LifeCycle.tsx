@@ -47,8 +47,7 @@ export function LifeCycleCard({ lc, cur, filed, cyclical, g2Pass }: {
   if (!lc) return null
   const l = stageLabel(lc, { cur, cyclical })
   const traps = trapNotes(lc, g2Pass)
-  // '5y' arrives with the six-year facts (#44); read as a string so a row stored with it already shows its basis.
-  const gBasis = lc.gBasis as string | null
+  const gBasis = lc.gBasis
   const basis = gBasis === '5y' ? t('5 fiscal years, per year') : gBasis === '3y' ? t('3 fiscal years, per year') : gBasis === '1y' ? t('last 12 months against the 12 before') : null
   return (
     <article className="card lt-lifecycle">
@@ -63,8 +62,11 @@ export function LifeCycleCard({ lc, cur, filed, cyclical, g2Pass }: {
           <dt>{t('Operating margin')}</dt><dd dir="ltr">{pct(lc.om)}</dd>
           <dt>{t('Operating margin change over 3 fiscal years (points)')}</dt><dd dir="ltr">{pts(lc.omTrend)}</dd>
           <dt>{t('Capex ÷ revenue (approximates reinvestment)')}</dt><dd dir="ltr">{pct(lc.capexInt)}</dd>
+          {lc.reinvest !== undefined && <><dt>{t('(Capex − depreciation) ÷ revenue (net reinvestment)')}</dt><dd dir="ltr">{pct(lc.reinvest)}</dd></>}
           <dt>{t('ROIC (approximate, {p}% tax assumed)', { p: roicTaxPct() })}</dt><dd dir="ltr">{pct(lc.roic)}</dd>
           <dt>{t('Free cash flow ÷ net income')}</dt><dd dir="ltr">{lc.fcfNi == null ? '—' : num2(lc.fcfNi)}</dd>
+          {lc.ocfNiExSbc !== undefined && <><dt>{t('(Operating cash flow − stock-based pay) ÷ net income')}</dt><dd dir="ltr">{lc.ocfNiExSbc == null ? '—' : num2(lc.ocfNiExSbc)}</dd></>}
+          {lc.intCov !== undefined && <><dt>{t('Operating income ÷ interest expense')}</dt><dd dir="ltr">{lc.intCov == null ? '—' : `${num2(lc.intCov, 1)}×`}</dd></>}
         </dl>
       )}
       <p className="hint">

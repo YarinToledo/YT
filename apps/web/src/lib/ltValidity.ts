@@ -1,7 +1,7 @@
 /** How far each lesson rule fits a company's life-cycle stage, the stage label and the value-trap notes, for display
  * only (life-cycle-stage-spec §3–§5). Nothing here changes a rule's pass/fail, score or order: the rules never read it.
  * A description of the filings, not a recommendation. All texts are English i18n keys (Hebrew in lifecycle-he.ts). */
-import { LC_INFL, LC_STARTUP_REV, LC_TAX, LC_VT5_DROP, valueTrapWarning } from './ltLifeCycle'
+import { LC_INFL, LC_STARTUP_REV, LC_TAX, LC_VT5_DROP, LC_VT5_SLOPE, valueTrapWarning } from './ltLifeCycle'
 import type { LtLifeCycle, LtStage } from './ltTypes'
 
 export type Validity = 'ok' | 'partial' | 'no'
@@ -128,15 +128,23 @@ export const roicTaxPct = () => pctOf(LC_TAX)
 export interface TrapNote { key: string; level: 'warn' | 'check'; vars?: Record<string, number> }
 
 /** Value-trap notes (§4), most important first: the combined warning (needs G2's pass from the rule screen), then
- * VT1, VT4 and VT5. VT2, VT3 and VT6 stay null until phase 1b and show nothing. Information only. */
+ * the cash-return signs (VT1, VT3), then VT2, VT6, VT4 and VT5. A null sign (data missing) shows nothing. VT5 reads the
+ * six-year slope when the growth basis is five years (ltLifeCycle), else the drop from the oldest year kept.
+ * Information only. */
 export function trapNotes(lc: LtLifeCycle | null | undefined, g2Pass: boolean): TrapNote[] {
   if (!lc) return []
   const out: TrapNote[] = []
   if (valueTrapWarning(lc, g2Pass)) out.push({ key: 'A high margin of safety in a company whose revenue or margins are falling: possibly a value trap. The calculator assumes the analysts’ EPS growth; check whether that holds.', level: 'warn' })
   if (lc.vt.vt1 === 'warn') out.push({ key: 'Buybacks above profit or free cash flow, over the last 12 months and over 3 years.', level: 'warn' })
   else if (lc.vt.vt1 === 'check') out.push({ key: 'Buybacks above profit or free cash flow over the last 12 months (to check).', level: 'check' })
+  if (lc.vt.vt3 === 'warn') out.push({ key: 'Dividends above profit, or dividends and buybacks above free cash flow, over the last 12 months and over 3 years.', level: 'warn' })
+  else if (lc.vt.vt3 === 'check') out.push({ key: 'Dividends above profit, or dividends and buybacks above free cash flow, over the last 12 months (to check).', level: 'check' })
+  if (lc.vt.vt2) out.push({ key: 'Buybacks while debt did not fall.', level: 'check' })
+  if (lc.vt.vt6) out.push({ key: 'Buybacks while the diluted share count did not fall: they may only offset dilution.', level: 'check' })
   if (lc.vt.vt4) out.push({ key: 'Revenue grows slower than inflation ({p}%, an assumption).', level: 'check', vars: { p: pctOf(LC_INFL) } })
-  if (lc.vt.vt5) out.push({ key: 'The newest fiscal-year operating margin is {n} points or more below the oldest year kept.', level: 'check', vars: { n: pctOf(LC_VT5_DROP) } })
+  if (lc.vt.vt5) out.push(lc.gBasis === '5y'
+    ? { key: 'The operating margin trends down by {n} points a year or more over six fiscal years.', level: 'check', vars: { n: pctOf(LC_VT5_SLOPE) } }
+    : { key: 'The newest fiscal-year operating margin is {n} points or more below the oldest year kept.', level: 'check', vars: { n: pctOf(LC_VT5_DROP) } })
   return out
 }
 
@@ -154,4 +162,7 @@ export const LIFECYCLE_KEYS: readonly string[] = Object.freeze([
   'Revenue grows slower than inflation ({p}%, an assumption).',
   'The newest fiscal-year operating margin is {n} points or more below the oldest year kept.',
   'ROIC (approximate, {p}% tax assumed)', '5 fiscal years, per year',
+  'Buybacks while debt did not fall.', 'Dividends above profit, or dividends and buybacks above free cash flow, over the last 12 months (to check).', 'Dividends above profit, or dividends and buybacks above free cash flow, over the last 12 months and over 3 years.', 'Buybacks while the diluted share count did not fall: they may only offset dilution.', 'The operating margin trends down by {n} points a year or more over six fiscal years.',
+  '(Capex − depreciation) ÷ revenue (net reinvestment)', '(Operating cash flow − stock-based pay) ÷ net income',
+  'Operating income ÷ interest expense', 'Without stock-based pay: {x}',
 ])

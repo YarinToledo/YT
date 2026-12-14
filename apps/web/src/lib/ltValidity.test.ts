@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { translate } from './i18n'
-import { LC_INFL, LC_STARTUP_REV, LC_TAX, LC_VT5_DROP } from './ltLifeCycle'
+import { LC_INFL, LC_STARTUP_REV, LC_TAX, LC_VT5_DROP, LC_VT5_SLOPE } from './ltLifeCycle'
 import { LIFECYCLE_KEYS, pctOf, roicTaxPct, stageLabel, startupBar, trapNotes, validityOf } from './ltValidity'
 import type { LtLifeCycle, LtStage } from './ltTypes'
 
@@ -91,5 +91,23 @@ describe('numbers in the texts come from the constants', () => {
     expect(notes.map(n => n.vars)).toEqual([{ p: pctOf(LC_INFL) }, { n: pctOf(LC_VT5_DROP) }])
     expect(roicTaxPct()).toBe(pctOf(LC_TAX))
     expect([pctOf(0.03), pctOf(0.21), pctOf(0.025)]).toEqual([3, 21, 2.5])
+  })
+})
+
+describe('phase 1b signs (VT2, VT3, VT6) and the six-year VT5', () => {
+  const base = { v: 1 as const, stage: 'mature stable' as const, why: null, near: null, provisional: false, g3: 0.05, g1: 0.05, gUse: 0.05, om: 0.1, omTrend: 0,
+    capexInt: null, roic: null, fcfNi: null, revM: null, end: null, fyEnd: null }
+  const vt = (o: Partial<LtLifeCycle['vt']>): LtLifeCycle['vt'] => ({ vt1: false, vt2: false, vt3: false, vt4: false, vt5: false, vt6: false, ...o })
+  it('VT3 warn over 3 years, check over 12 months; VT2 and VT6 checks', () => {
+    const n = trapNotes({ ...base, gBasis: '3y', vt: vt({ vt3: 'warn', vt2: true, vt6: true }) }, false)
+    expect(n.map(x => [x.level, x.key.slice(0, 20)])).toEqual([['warn', 'Dividends above prof'], ['check', 'Buybacks while debt '], ['check', 'Buybacks while the d']])
+    expect(trapNotes({ ...base, gBasis: '3y', vt: vt({ vt3: 'check' }) }, false)[0].level).toBe('check')
+  })
+  it('null signs (data missing) show nothing', () => {
+    expect(trapNotes({ ...base, gBasis: '3y', vt: vt({ vt2: null, vt3: null, vt6: null }) }, false)).toEqual([])
+  })
+  it('VT5 names the slope on a five-year basis and the drop otherwise, from the constants', () => {
+    expect(trapNotes({ ...base, gBasis: '5y', vt: vt({ vt5: true }) }, false)[0]).toMatchObject({ key: expect.stringMatching(/a year or more over six/), vars: { n: pctOf(LC_VT5_SLOPE) } })
+    expect(trapNotes({ ...base, gBasis: '3y', vt: vt({ vt5: true }) }, false)[0]).toMatchObject({ key: expect.stringMatching(/below the oldest year kept/), vars: { n: pctOf(LC_VT5_DROP) } })
   })
 })
