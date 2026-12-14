@@ -130,20 +130,32 @@ export interface TrapNote { key: string; level: 'warn' | 'check'; vars?: Record<
 /** VT5's note from the basis the backend used (lc.vt5Basis): the slope over six fiscal years or the drop from an
  * earlier year, named by its fiscal year (the year vt5FromEnd falls in) and how many years back (vt5Years). An lc
  * stored before these fields existed, or with them null, gets a general note without a year. */
+/** The fiscal year a period ending on `end` (YYYY-MM-DD) is named for: its calendar year, except a 52/53-week year
+ * that ends in the first week of January (2021-01-02), which is named for the year before (FY2020). */
+export function fiscalYearOf(end: string | null | undefined): string | null {
+  const m = end ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(end) : null
+  if (!m) return null
+  const y = Number(m[1])
+  return String(m[2] === '01' && Number(m[3]) <= 7 ? y - 1 : y)
+}
+
+/** English singular at 1 point ("1 point", not "1 points"); lifecycle-he.ts carries both forms. */
+const pointKey = (key: string, n: number) => (n === 1 ? key.replace('{n} points', '{n} point') : key)
+
 export function vt5Note(lc: LtLifeCycle): TrapNote {
   const k = lc.vt5Years ?? null
-  const y = lc.vt5FromEnd ? lc.vt5FromEnd.slice(0, 4) : null
+  const y = fiscalYearOf(lc.vt5FromEnd)
   if (lc.vt5Basis === 'slope') {
     const n = pctOf(LC_VT5_SLOPE)
-    if (y && k) return { key: 'The operating margin trends down by {n} points a year or more since FY{y} ({k} years back).', level: 'check', vars: { n, y, k } }
-    if (k) return { key: 'The operating margin trends down by {n} points a year or more over the last {k} fiscal years.', level: 'check', vars: { n, k } }
-    return { key: 'The operating margin trends down by {n} points a year or more.', level: 'check', vars: { n } }
+    if (y && k) return { key: pointKey('The operating margin trends down by {n} points a year or more since FY{y} ({k} years back).', n), level: 'check', vars: { n, y, k } }
+    if (k) return { key: pointKey('The operating margin trends down by {n} points a year or more over the last {k} fiscal years.', n), level: 'check', vars: { n, k } }
+    return { key: pointKey('The operating margin trends down by {n} points a year or more.', n), level: 'check', vars: { n } }
   }
   if (lc.vt5Basis === 'drop') {
     const n = pctOf(LC_VT5_DROP)
-    if (y && k) return { key: 'The newest fiscal-year operating margin is {n} points or more below FY{y} ({k} years back).', level: 'check', vars: { n, y, k } }
-    if (k) return { key: 'The newest fiscal-year operating margin is {n} points or more below {k} years back.', level: 'check', vars: { n, k } }
-    return { key: 'The newest fiscal-year operating margin is {n} points or more below an earlier fiscal year.', level: 'check', vars: { n } }
+    if (y && k) return { key: pointKey('The newest fiscal-year operating margin is {n} points or more below FY{y} ({k} years back).', n), level: 'check', vars: { n, y, k } }
+    if (k) return { key: pointKey('The newest fiscal-year operating margin is {n} points or more below {k} years back.', n), level: 'check', vars: { n, k } }
+    return { key: pointKey('The newest fiscal-year operating margin is {n} points or more below an earlier fiscal year.', n), level: 'check', vars: { n } }
   }
   return { key: 'The operating margin fell over the fiscal years kept.', level: 'check' }
 }
@@ -170,7 +182,7 @@ export function trapNotes(lc: LtLifeCycle | null | undefined, g2Pass: boolean): 
 export const calculatorValidity = (lc: LtLifeCycle | null | undefined) => validityOf('value', lc)
 
 /** Every English key this module can show, for the Hebrew coverage test. */
-export const LIFECYCLE_KEYS: readonly string[] = Object.freeze([
+const BASE_KEYS: readonly string[] = [
   ...Object.values(T), ...Object.values(VALIDITY_TEXT), ...Object.values(STAGE_TEXT), ...Object.values(WHY_TEXT),
   'one year only, provisional', '3 years; Damodaran checks 5–10', 'may be cyclical, not structural',
   'revenue is in {cur}, but the {bar} start-up bar assumes dollars',
@@ -182,4 +194,9 @@ export const LIFECYCLE_KEYS: readonly string[] = Object.freeze([
   'Buybacks while debt did not fall.', 'Dividends above profit, or dividends and buybacks above free cash flow, over the last 12 months (to check).', 'Dividends above profit, or dividends and buybacks above free cash flow, over the last 12 months and over 3 years.', 'Buybacks while the diluted share count did not fall: they may only offset dilution.', 'The operating margin trends down by {n} points a year or more since FY{y} ({k} years back).', 'The operating margin trends down by {n} points a year or more over the last {k} fiscal years.', 'The operating margin trends down by {n} points a year or more.', 'The newest fiscal-year operating margin is {n} points or more below FY{y} ({k} years back).', 'The newest fiscal-year operating margin is {n} points or more below {k} years back.', 'The newest fiscal-year operating margin is {n} points or more below an earlier fiscal year.', 'The operating margin fell over the fiscal years kept.',
   '(Capex − depreciation) ÷ revenue (net reinvestment)', '(Operating cash flow − stock-based pay) ÷ net income',
   'Operating income ÷ interest expense', 'Without stock-based pay: {x}',
+]
+/** Every English key this module can show, with the singular "{n} point" forms, for the Hebrew coverage test. */
+export const LIFECYCLE_KEYS: readonly string[] = Object.freeze([
+  ...BASE_KEYS,
+  ...BASE_KEYS.filter(k => k.includes('{n} points')).map(k => k.replace('{n} points', '{n} point')),
 ])

@@ -73,3 +73,6 @@ export const LIFECYCLE_HE: Record<string, string> = {
   'filed {d}': 'הוגש {d}',
   'A rules check from the lessons, not a recommendation. The label describes the structure of the filings; it does not say whether the stock is good. The stage thresholds are assumptions calibrated from Damodaran’s life-cycle table.': 'בדיקת כללים מהשיעורים, לא המלצה. התווית מתארת את מבנה הדוחות; היא לא אומרת אם המניה טובה. ספי השלבים הם הנחות שכוילו מטבלת מחזור החיים של Damodaran.',
 }
+
+// The singular English forms ("1 point") read the same in Hebrew (נק׳).
+for (const [k, v] of Object.entries(LIFECYCLE_HE)) if (k.includes('{n} points')) LIFECYCLE_HE[k.replace('{n} points', '{n} point')] = v

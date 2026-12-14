@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { translate } from './i18n'
+import { LIFECYCLE_HE } from './lifecycle-he'
 import { LC_INFL, LC_STARTUP_REV, LC_TAX, LC_VT5_DROP, LC_VT5_SLOPE } from './ltLifeCycle'
-import { LIFECYCLE_KEYS, pctOf, roicTaxPct, stageLabel, startupBar, trapNotes, validityOf, vt5Note } from './ltValidity'
+import { fiscalYearOf, LIFECYCLE_KEYS, pctOf, roicTaxPct, stageLabel, startupBar, trapNotes, validityOf, vt5Note } from './ltValidity'
 import type { LtLifeCycle, LtStage } from './ltTypes'
 
 const lc = (stage: LtStage, more: Partial<LtLifeCycle> = {}): LtLifeCycle => ({
@@ -117,7 +118,7 @@ describe('vt5Note', () => {
     capexInt: null, roic: null, fcfNi: null, revM: null, end: null, fyEnd: null, vt: { vt1: false as const, vt2: null, vt3: null, vt4: true, vt5: true, vt6: null } }
   it('INTC: slope over 5 years from FY2020', () => {
     expect(vt5Note({ ...base, vt5Basis: 'slope', vt5Years: 5, vt5FromEnd: '2020-12-26' })).toEqual({
-      key: 'The operating margin trends down by {n} points a year or more since FY{y} ({k} years back).', level: 'check', vars: { n: pctOf(LC_VT5_SLOPE), y: '2020', k: 5 },
+      key: `The operating margin trends down by {n} ${pctOf(LC_VT5_SLOPE) === 1 ? 'point' : 'points'} a year or more since FY{y} ({k} years back).`, level: 'check', vars: { n: pctOf(LC_VT5_SLOPE), y: '2020', k: 5 },
     })
   })
   it('AAPL: drop against FY2023, 3 years back', () => {
@@ -130,5 +131,32 @@ describe('vt5Note', () => {
     expect(vt5Note({ ...base, vt5Basis: 'slope', vt5Years: null, vt5FromEnd: null }).vars).toEqual({ n: pctOf(LC_VT5_SLOPE) })
     expect(vt5Note(base)).toEqual({ key: 'The operating margin fell over the fiscal years kept.', level: 'check' })
     expect(vt5Note({ ...base, vt5Basis: null, vt5Years: null, vt5FromEnd: null }).vars).toBeUndefined()
+  })
+})
+
+describe('fiscalYearOf', () => {
+  it('names a 52/53-week year ending in the first week of January for the year before', () => {
+    expect(['2021-01-02', '2022-01-01', '2024-01-07', '2024-01-08', '2020-12-26', '2023-09-30', '2025-01-26'].map(fiscalYearOf))
+      .toEqual(['2020', '2021', '2023', '2024', '2020', '2023', '2025'])
+    expect([null, undefined, '', 'not a date'].map(fiscalYearOf)).toEqual([null, null, null, null])
+  })
+  it('vt5Note uses it: a year ending 2021-01-02 is FY2020', () => {
+    const lc = { v: 1 as const, stage: 'decline' as const, why: null, near: null, provisional: false, gBasis: '3y' as const, g3: -0.02, g1: -0.02, gUse: -0.02, om: 0.05, omTrend: -0.04,
+      capexInt: null, roic: null, fcfNi: null, revM: null, end: null, fyEnd: null, vt5Basis: 'drop' as const, vt5Years: 3, vt5FromEnd: '2021-01-02',
+      vt: { vt1: false as const, vt2: null, vt3: null, vt4: true, vt5: true, vt6: null } }
+    expect(vt5Note(lc).vars).toMatchObject({ y: '2020' })
+  })
+})
+
+describe('"1 point", not "1 points"', () => {
+  it('the slope at 1 point uses the singular key, and Hebrew has it', () => {
+    const lc = { v: 1 as const, stage: 'decline' as const, why: null, near: null, provisional: false, gBasis: '5y' as const, g3: -0.02, g1: -0.02, gUse: -0.02, om: 0.05, omTrend: -0.04,
+      capexInt: null, roic: null, fcfNi: null, revM: null, end: null, fyEnd: null, vt5Basis: 'slope' as const, vt5Years: 5, vt5FromEnd: '2020-12-26',
+      vt: { vt1: false as const, vt2: null, vt3: null, vt4: true, vt5: true, vt6: null } }
+    const note = vt5Note(lc)
+    const n = note.vars?.n as number
+    expect(note.key.includes('{n} point a year')).toBe(n === 1)
+    expect(translate('en', note.key, note.vars)).not.toMatch(/\b1 points\b/)
+    expect(LIFECYCLE_HE[note.key]).toBeTruthy()
   })
 })
