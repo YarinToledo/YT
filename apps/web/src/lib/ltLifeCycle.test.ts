@@ -4,6 +4,8 @@ import { toSeries } from './ltFacts'
 import { computeMetrics } from './ltMetrics'
 import { LC_INFL, lifeCycle, stageOf, toLifeCycle, valueTrapWarning, type LifeCycleInput } from './ltLifeCycle'
 import type { Series, Vals } from './ltTypes'
+import { demoMetrics } from './ltDemo'
+import { toMetrics } from './ltApi'
 
 // ------------------------------------------------------------------------------------------------ synthetic (spec §7)
 
@@ -181,3 +183,31 @@ describe('SEC fixtures', () => {
     expect(lc.omTrend!).toBeGreaterThan(0.02)
   })
 })
+
+describe('demo lc', () => {
+  it('every demo stage agrees with stageOf on its own values, and survives toLifeCycle', () => {
+    const ms = Object.values(demoMetrics('2026-12-14')).filter(m => m.lc)
+    expect(ms.length).toBeGreaterThanOrEqual(5)
+    for (const m of ms) {
+      const lc = m.lc!
+      expect(stageOf({ fin: m.fin, revM: 1e9, om: lc.om, gUse: lc.gUse, omTrend: lc.omTrend, g1: lc.g1 }).stage).toBe(lc.stage)
+      expect(toLifeCycle(JSON.parse(JSON.stringify(lc)))).toEqual(lc)
+    }
+  })
+})
+
+describe('toMetrics and lc', () => {
+  it('a stored row without lc (written before this field) still reads, with no lc', () => {
+    const m = toMetrics({ symbol: 'AAA', m: { v: 1, s: 'AAA', om: 0.2, flags: [] } })!
+    expect(m).not.toBeNull()
+    expect(m.om).toBe(0.2)
+    expect(m.lc).toBeUndefined()
+  })
+  it('a malformed lc is dropped, a valid one kept', () => {
+    expect(toMetrics({ symbol: 'AAA', m: { v: 1, s: 'AAA', lc: { v: 2, stage: 'decline' } } })!.lc).toBeUndefined()
+    const lc = lifeCycle(input(series(steady(0.05, 0.2))))
+    expect(toMetrics({ symbol: 'AAA', m: { v: 1, s: 'AAA', lc } })!.lc).toEqual(lc)
+    expect(JSON.stringify(lc).length).toBeLessThan(600)
+  })
+})
+
