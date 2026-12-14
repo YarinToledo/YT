@@ -487,6 +487,37 @@ class ReviewFixTests(unittest.TestCase):
         self.assertEqual(ib.connectAsync.await_count, 1)
         self.assertTrue(ib.connectAsync.call_args.kwargs["readonly"])
 
+    def test_not_paper_accepts_paper_ids_only(self):
+        self.assertEqual(worker.not_paper(["DU1234567"]), "")
+        self.assertEqual(worker.not_paper(["DF1234567", "DU7654321", ""]), "")
+        self.assertIn("live account (U1***67)", worker.not_paper(["U1234567"]))
+        self.assertIn("live account", worker.not_paper(["DU1234567", "U7654321"]))  # one live account is enough
+        self.assertIn("no account", worker.not_paper([]))
+        self.assertNotIn("1234567", worker.not_paper(["U1234567"]))  # the full id never reaches the log
+
+    def connected_ib(self, accounts):
+        ib = mock.Mock()
+        ib.isConnected.return_value = False
+        ib.connectAsync = mock.AsyncMock()
+        ib.client.getAccounts.return_value = accounts
+        return ib
+
+    def test_ensure_connected_refuses_a_live_session(self):
+        ib, b = self.connected_ib(["U1234567"]), worker.Backoff()
+        self.addCleanup(worker.LINK.update, ok=worker.LINK["ok"])
+        worker.LINK["ok"] = False
+        with self.assertLogs("worker", "ERROR") as logs:
+            self.assertFalse(run(worker.ensure_connected(ib, b)))
+        ib.disconnect.assert_called_once()
+        self.assertFalse(worker.LINK["ok"])
+        self.assertIn("paper only", logs.output[0])
+        self.assertEqual(b.failures, 1)
+
+    def test_ensure_connected_keeps_a_paper_session(self):
+        ib = self.connected_ib(["DU1234567"])
+        self.assertTrue(run(worker.ensure_connected(ib, worker.Backoff())))
+        ib.disconnect.assert_not_called()
+
     # 8: hot reuses bars the cycle holds
 
     def test_hot_snapshot_reuses_fresh_held_bars(self):

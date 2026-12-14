@@ -3,6 +3,8 @@
 Runs next to TWS or IB Gateway (paper account, read-only API) and pushes market data to Supabase: a hot-stocks snapshot,
 the after-close scan with daily bars, the first 30 minutes of the session, and (with `DAY_PLAN=1`) 5-minute session bars
 for **Today's trading plan**. It never places, changes or cancels orders, and it connects with `readonly=True`.
+It also checks the account: when TWS is logged in to a live account (ids not starting with D), it disconnects,
+logs an error and tries again every minute, so it never reads a live session.
 
 ## One-time setup
 

@@ -1660,6 +1660,26 @@ class Backoff:
         return n
 
 
+def mask_account(acct: str) -> str:
+    """An account id for the log: its first two characters and last two (U1234567 -> U1***67)."""
+    a = acct.strip()
+    return a[:2] + "***" + a[-2:] if len(a) > 4 else "***"
+
+
+def not_paper(accounts: list[str]) -> str:
+    """Why the session TWS is logged in to is not paper-only, or "" when it is. IBKR names paper accounts D… (DU for an
+    individual, DF for an advisor master); live accounts start with another letter (U, F, I). The port alone does not
+    tell: TWS uses one port setting for whichever login is open, and the live login answers on 7497 too if set so."""
+    accts = [a.strip() for a in accounts if a and a.strip()]
+    if not accts:
+        return "TWS reported no account for this session, so it cannot be confirmed as paper"
+    live = [a for a in accts if not a.upper().startswith("D")]
+    if live:
+        return "TWS is logged in to a live account (%s), not paper: the worker runs on paper only" % (
+            ", ".join(mask_account(a) for a in live))
+    return ""
+
+
 async def ensure_connected(ib: IB, backoff: Backoff | None = None) -> bool:
     """Connected to TWS / IB Gateway (read-only), connecting when needed. With `backoff` (the main loop), attempts are
     spaced out while it stays unreachable."""
@@ -1677,6 +1697,12 @@ async def ensure_connected(ib: IB, backoff: Backoff | None = None) -> bool:
         elif backoff.failed(loop.time(), err):
             log.warning("connect failed: %s; trying again in %d s, then every %d s until it connects", err,
                         backoff.delay_s, backoff.max_s)
+        return False
+    refused = not_paper(ib.client.getAccounts())
+    if refused:
+        ib.disconnect()
+        if backoff is None or backoff.failed(loop.time(), refused):
+            log.error("%s; disconnected. Log TWS in with the paper username (paper account ids start with D).", refused)
         return False
     LINK["ok"] = True
     unblock("new connection")
