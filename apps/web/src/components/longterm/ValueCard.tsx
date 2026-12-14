@@ -1,5 +1,8 @@
 import { useMemo, type ReactElement } from 'react'
 import { useT } from '../../lib/i18n'
+import type { LtLifeCycle } from '../../lib/ltTypes'
+import { calculatorValidity } from '../../lib/ltValidity'
+import { ValidityNote } from './LifeCycle'
 import { money, num2, signedPct } from '../../lib/format'
 import { CRITERIA_SOURCES_V2, type LtCriteria } from '../../lib/ltCriteria'
 import { firstYear, freshSectorMed } from '../../lib/ltRules'
@@ -42,7 +45,7 @@ const SRC_SECOND = 'lesson5-options@1:18:18–1:25:04'
  * margin over the price, the implied %/year, the pass against the minimum margin and the warnings. With `inputs`
  * passed, it adds lesson 5's second way (invest3 §3.2) and the workshops' relative checks (PEG, forward path, GAAP gap,
  * the "P/E under 10" anchor; invest3 §2.6), and labels the method the value rule gates on (value.method). */
-export default function ValueCard({ outcome, criteria, price, epsNote, inputs, eps, asOf, rules }: {
+export default function ValueCard({ outcome, criteria, price, epsNote, inputs, eps, asOf, rules, lc }: {
   outcome: ValueOutcome
   criteria: LtCriteria
   price: number | null
@@ -56,6 +59,8 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
   /** The rule screen's results for this stock (ScreenRow.rules): the relative card shows their peg, ltg and gaapGap
    * statuses, so it cannot disagree with the rule list on the same page. */
   rules?: RuleResult[] | null
+  /** The company's life-cycle stage (m.lc): the "validity range" line next to the calculator. Information only. */
+  lc?: LtLifeCycle | null
 }) {
   const t = useT()
   const min = criteria.value.minMarginPct, pref = criteria.value.preferredMarginPct
@@ -69,12 +74,17 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
     </p>
   )
 
+  // "Validity range": how far the calculator fits the company's life-cycle stage (life-cycle-stage-spec §5, G2).
+  const validity = calculatorValidity(lc)
+  const validityLine = validity && <p className="lt-validity-line"><span className="subtle">{t('Validity range')}:</span> <ValidityNote v={validity} /></p>
+
   let course: ReactElement
   if (!outcome.ok) {
     course = (
       <article className="card lt-value">
         <h3 className="card-title">{t('Course calculator')}</h3>
         {extra && gateNote}
+        {validityLine}
         <p className="warning">{t('The calculator needs: {list}', { list: outcome.missing.map(m => t(MISSING_TEXT[m])).join(', ') })}</p>
         <p className="hint">{t('Fair value = EPS × (1 + growth)^5 × P/E ÷ (1 + WACC)^5; margin = fair value ÷ price − 1 (invest-summary@00:19–03:07).')}</p>
       </article>
@@ -90,6 +100,7 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
           <span className={`top10-chip ${v.pass ? 'ok' : 'danger'}`}>{v.pass ? t('Passes the {x}% margin', { x: min }) : t('Below the {x}% margin', { x: min })}</span>
         </div>
         {extra && gateNote}
+        {validityLine}
         <div className="lt-tiles">
           <div className="lt-tile"><span>{t('Fair value (middle)')}</span><b dir="ltr">{money(v.fair.mid)}</b></div>
           <div className="lt-tile"><span>{t('Margin over the price')}</span><b dir="ltr" className={v.pass ? 'positive' : 'warn'}>{pc(v.marginPct.mid)}</b></div>

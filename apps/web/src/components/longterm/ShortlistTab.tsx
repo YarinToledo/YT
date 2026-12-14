@@ -12,6 +12,7 @@ import {
 import { companyKey, isSymbol, toAppSymbol } from '../../lib/shareClass'
 import { compact, num2, signedPct } from '../../lib/format'
 import { RULE_TEXT, SCREEN_CLS, SCREEN_TEXT, useScreen } from './StockTab'
+import { StageChip } from './LifeCycle'
 import type { LtCtx } from '../../pages/LongTerm'
 
 type Chip = 'all' | 'pass' | 'near' | 'data' | 'held' | 'top10'
@@ -280,6 +281,7 @@ function Rows({ ctx, rows }: { ctx: LtCtx; rows: ScreenRow[] }) {
                   <span className="company">{[m?.name, m?.sector].filter(Boolean).join(' · ')}</span>
                   {r.flags.includes('stale_price') && <span className="top10-chip warn">{t('Stale price')}</span>}
                   {r.flags.includes('small_cap') && <span className="top10-chip muted">{t('Small company')}</span>}
+                  <StageChip lc={m?.lc} cur={m?.cur} />
                 </td>
                 <td data-label={t('Status')}>
                   <span className={`top10-chip ${SCREEN_CLS[r.status]}`}>{t(SCREEN_TEXT[r.status])}</span>

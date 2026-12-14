@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import ValueCard from './ValueCard'
 import InputsForm from './InputsForm'
 import { SourceChips } from './RulesTab'
+import { LifeCycleCard, StageChip, ValidityNote } from './LifeCycle'
 import { useT } from '../../lib/i18n'
 import { usePref } from '../../lib/prefs'
 import { isTop10List, type Top10List } from '../../lib/top10'
@@ -13,6 +14,8 @@ import { DEMO_SYMBOLS } from '../../lib/ltDemo'
 import { companyKey, isSymbol, toAppSymbol } from '../../lib/shareClass'
 import { compact, money, num2 } from '../../lib/format'
 import type { LtCtx } from '../../pages/LongTerm'
+import type { LtLifeCycle } from '../../lib/ltTypes'
+import { validityOf } from '../../lib/ltValidity'
 
 export const SCREEN_TEXT: Record<ScreenStatus, string> = {
   pass: 'Passes',
@@ -235,6 +238,7 @@ function StockView({ ctx, s, screen }: { ctx: LtCtx; s: string; screen: LtScreen
           <div>
             <h2 className="card-title"><span dir="ltr">{s}</span>{(m?.name ?? f?.name) && <span className="company"> · {m?.name ?? f?.name}</span>}</h2>
             {row && <span className={`top10-chip ${SCREEN_CLS[row.status]}`}>{t(SCREEN_TEXT[row.status])}</span>}
+            {' '}<StageChip lc={m?.lc} cur={m?.cur} cyclical={inputs?.checklist?.cyclical} />
           </div>
         </div>
         <dl className="kv lt-kv">
@@ -263,11 +267,13 @@ function StockView({ ctx, s, screen }: { ctx: LtCtx; s: string; screen: LtScreen
         </div>
       </article>
 
-      {row ? <RuleEvidence row={row} draft={typing} /> : m == null && Object.keys(ctx.data.metrics).length > 0 && (
+      <LifeCycleCard lc={m?.lc} cur={m?.cur} filed={m?.filed} cyclical={inputs?.checklist?.cyclical} g2Pass={row?.rules.find(r => r.id === 'value')?.st === 'pass'} />
+
+      {row ? <RuleEvidence row={row} draft={typing} lc={m?.lc} /> : m == null && Object.keys(ctx.data.metrics).length > 0 && (
         <p className="card hint">{t('{s} is not in the collected data yet, so the rule screen has not checked it. “Collect its data” adds it to the next build.', { s })}</p>
       )}
 
-      <ValueCard outcome={outcome} criteria={ctx.criteria} price={px} epsNote={epsNote} inputs={inputs} eps={eps.eps} asOf={ctx.today} rules={row?.rules ?? null} />
+      <ValueCard outcome={outcome} criteria={ctx.criteria} price={px} epsNote={epsNote} inputs={inputs} eps={eps.eps} asOf={ctx.today} rules={row?.rules ?? null} lc={m?.lc} />
       <InputsForm symbol={s} company={m?.name ?? f?.name ?? null} demo={ctx.demo} saved={saved} today={ctx.today} gaapNote={epsNote ?? t('No GAAP EPS loaded yet: the calculator uses the adjusted EPS you type.')} fallbackWaccPct={ctx.criteria.value.fallbackWaccPct} onDraft={setDraft} onSaved={ctx.reload} />
 
       <article className="card">
@@ -307,7 +313,7 @@ export function checklistState(id: string, cl: LtChecklist | undefined, c: LtCri
 
 /** Every rule of the screen row, grouped (spec §5 RuleEvidence): ✓/✗/n/a/?, the level, the evidence it read, the
  * sector comparison items and the citation or "Assumption" badge. Statuses describe the lesson rules, not advice. */
-export function RuleEvidence({ row, draft }: { row: ScreenRow; draft: boolean }) {
+export function RuleEvidence({ row, draft, lc }: { row: ScreenRow; draft: boolean; lc?: LtLifeCycle | null }) {
   const t = useT()
   const groups = useMemo(() => {
     const out = new Map<Group, RuleResult[]>()
@@ -345,7 +351,7 @@ export function RuleEvidence({ row, draft }: { row: ScreenRow; draft: boolean })
               <li key={r.id} className={`lt-rule ${r.st}`}>
                 <span className="lt-mark" aria-hidden="true">{RULE_MARK[r.st]}</span>
                 <span className="lt-rule-body">
-                  <span>{t(RULE_TEXT[r.id] ?? r.id)} <span className="subtle">· {t(MODE_TEXT[r.mode] ?? r.mode)}</span></span>
+                  <span>{t(RULE_TEXT[r.id] ?? r.id)} <span className="subtle">· {t(MODE_TEXT[r.mode] ?? r.mode)}</span><ValidityNote v={validityOf(r.id, lc)} /></span>
                   {shown.length > 0 && <span className="lt-items">{shown.map(([k, v]) => (
                     <span key={k} className="subtle">{t(EVIDENCE_TEXT[k])} <span dir="ltr">{fmt(r.id, k, v)}</span></span>
                   ))}{typeof r.v.medSrc === 'string' && <span className="subtle">{t('Median from: {src}', { src: t(MED_SRC_TEXT[r.v.medSrc] ?? r.v.medSrc) })}</span>}</span>}

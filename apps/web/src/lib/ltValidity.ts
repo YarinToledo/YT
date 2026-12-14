@@ -1,0 +1,147 @@
+/** How far each lesson rule fits a company's life-cycle stage, the stage label and the value-trap notes, for display
+ * only (life-cycle-stage-spec §3–§5). Nothing here changes a rule's pass/fail, score or order: the rules never read it.
+ * A description of the filings, not a recommendation. All texts are English i18n keys (Hebrew in lifecycle-he.ts). */
+import { LC_STARTUP_REV, valueTrapWarning } from './ltLifeCycle'
+import type { LtLifeCycle, LtStage } from './ltTypes'
+
+export type Validity = 'ok' | 'partial' | 'no'
+export interface RuleValidity { mark: Validity; note: string | null; stress?: boolean }
+
+/** The six stages the §5 table covers, in its column order. */
+type Staged = Exclude<LtStage, 'n/a' | 'unknown'>
+const COLS: readonly Staged[] = ['start-up', 'young growth', 'high growth', 'mature growth', 'mature stable', 'decline']
+const isStaged = (s: LtStage): s is Staged => (COLS as readonly string[]).includes(s)
+
+const O = 'ok', P = 'partial', N = 'no'
+/** §5, by the app's rule id (ltRules rule('<id>')): G2 value, S2 profit, S3 sector, S4 netMargin, S5 ltg, S6 peg,
+ * S7 fwd, S8 gaapGap, S9 debt, S10 ocfNi, S11 current, S12 quick, S13 trend. Columns follow COLS. */
+const TABLE: Readonly<Record<string, readonly Validity[]>> = {
+  value: [N, N, P, O, O, P],
+  profit: [N, N, P, O, O, O],
+  sector: [P, P, O, O, O, O],
+  netMargin: [N, N, P, O, O, P],
+  ltg: [P, P, O, O, O, P],
+  peg: [N, N, O, O, P, N],
+  fwd: [N, P, O, O, O, P],
+  gaapGap: [P, P, O, O, O, O],
+  debt: [O, O, O, P, P, O],
+  ocfNi: [N, P, P, O, O, P],
+  current: [O, O, O, O, O, O],
+  quick: [O, O, O, O, O, O],
+  trend: [N, P, O, O, O, P],
+}
+
+const T = {
+  calcNo: 'EPS is negative or small and the terminal value is 80–100% of the value: the calculator does not fit this stage.',
+  calcHigh: 'Very sensitive to the growth input at this stage.',
+  calcDecline: 'Check the value-trap notes below: the calculator assumes the analysts’ EPS growth.',
+  loss: 'A loss is part of this stage, not necessarily a flaw.',
+  roe: 'ROE and ROA are unreliable in a young company; equity can even be negative.',
+  marginDecline: 'The margin is still positive but falling.',
+  ltg: 'Analyst forecasts are less reliable for a very young or a declining company.',
+  pegNo: 'Without positive earnings and positive growth, PEG is not defined.',
+  pegStable: 'Low growth inflates PEG.',
+  fwd: 'Forward earnings are not yet stable at this stage.',
+  sbcGap: 'In young companies the gap comes mostly from stock-based pay.',
+  debtMature: 'By Damodaran, debt capacity follows EBIT against enterprise value; for a mature company 10% is a strict bar.',
+  debtDecline: 'Decline and debt together are a double risk.',
+  ocfYoung: 'Stock-based pay inflates cash flow in a young company.',
+  ocfDecline: 'Cash flow above profit is typical of decline (selling assets), not a sign of quality.',
+  trendYoung: 'Losses and heavy investment are expected at this stage.',
+  trendDecline: 'Damodaran checks 5–10 years, and macro cycles too.',
+} as const
+
+/** The note shown with a ~ or ✗ (and with S9's ✓ in decline). */
+function noteOf(id: string, stage: Staged, mark: Validity): string | null {
+  const young = stage === 'start-up' || stage === 'young growth'
+  switch (id) {
+    case 'value': return mark === 'no' ? T.calcNo : stage === 'high growth' ? T.calcHigh : stage === 'decline' ? T.calcDecline : null
+    case 'profit': return mark === 'ok' ? null : T.loss
+    case 'sector': return mark === 'ok' ? null : T.roe
+    case 'netMargin': return mark === 'ok' ? null : stage === 'decline' ? T.marginDecline : T.loss
+    case 'ltg': return mark === 'ok' ? null : T.ltg
+    case 'peg': return mark === 'no' ? T.pegNo : mark === 'partial' ? T.pegStable : null
+    case 'fwd': return mark === 'ok' ? null : T.fwd
+    case 'gaapGap': return mark === 'ok' ? null : T.sbcGap
+    case 'debt': return stage === 'decline' ? T.debtDecline : mark === 'partial' ? T.debtMature : null
+    case 'ocfNi': return mark === 'ok' ? null : stage === 'decline' ? T.ocfDecline : T.ocfYoung
+    case 'trend': return mark === 'ok' ? null : stage === 'decline' ? T.trendDecline : young || stage === 'high growth' ? T.trendYoung : null
+    default: return null
+  }
+}
+
+/** How far rule `id` fits the company's stage (§5), or null when there is no stage (no lc, financials, unknown) or the
+ * rule is not in the table. Never changes the rule's result. */
+export function validityOf(id: string, lc: LtLifeCycle | null | undefined): RuleValidity | null {
+  if (!lc || !isStaged(lc.stage)) return null
+  const row = TABLE[id]
+  if (!row) return null
+  const mark = row[COLS.indexOf(lc.stage)]
+  const out: RuleValidity = { mark, note: noteOf(id, lc.stage, mark) }
+  if (id === 'debt' && lc.stage === 'decline') out.stress = true
+  return out
+}
+
+export const VALIDITY_MARK: Readonly<Record<Validity, string>> = Object.freeze({ ok: '✓', partial: '~', no: '✗' })
+export const VALIDITY_TEXT: Readonly<Record<Validity, string>> = Object.freeze({ ok: 'Fits this stage', partial: 'Fits this stage in part', no: 'Does not fit this stage' })
+
+export const STAGE_TEXT: Readonly<Record<LtStage, string>> = Object.freeze({
+  'n/a': 'Not classified (financials)', unknown: 'Stage unknown', 'start-up': 'Start-up', 'young growth': 'Young growth',
+  'high growth': 'High growth', 'mature growth': 'Mature growth', 'mature stable': 'Mature stable', decline: 'Decline',
+})
+export const WHY_TEXT: Readonly<Record<string, string>> = Object.freeze({
+  financial: 'Operating margin and revenue do not describe banks and insurers',
+  missing_data: 'Not enough data in the filings',
+  loss_no_growth: 'Operating loss without growth',
+})
+
+export interface StageLabel {
+  /** English keys: the stage, and the neighbouring stage when gUse is within 2 points of a threshold. */
+  stage: string
+  near: string | null
+  /** Qualifiers shown after the label, as i18n keys with their vars. */
+  notes: { key: string; vars?: Record<string, string | number> }[]
+}
+
+/** The stage label (§3 display rules): provisional on one year, decline on 3 years, possibly cyclical, near a threshold,
+ * the reason for unknown / n/a, and a start-up bar read in a currency other than dollars (qa: revM is in the filing's
+ * currency, so a yen filer can look tiny against the $50M bar). */
+export function stageLabel(lc: LtLifeCycle, o: { cyclical?: boolean; cur?: string | null } = {}): StageLabel {
+  const notes: StageLabel['notes'] = []
+  if (lc.why && WHY_TEXT[lc.why]) notes.push({ key: WHY_TEXT[lc.why] })
+  if (lc.provisional) notes.push({ key: 'one year only, provisional' })
+  if (lc.stage === 'decline' && lc.gBasis === '3y') notes.push({ key: '3 years; Damodaran checks 5–10' })
+  if (lc.stage === 'decline' && o.cyclical) notes.push({ key: 'may be cyclical, not structural' })
+  if (lc.stage === 'start-up' && o.cur && o.cur !== 'USD') notes.push({ key: 'revenue is in {cur}, but the {bar} start-up bar assumes dollars', vars: { cur: o.cur, bar: `$${LC_STARTUP_REV / 1e6}M` } })
+  return { stage: STAGE_TEXT[lc.stage], near: lc.near && lc.near !== lc.stage ? STAGE_TEXT[lc.near] : null, notes }
+}
+
+export interface TrapNote { key: string; level: 'warn' | 'check' }
+
+/** Value-trap notes (§4), most important first: the combined warning (needs G2's pass from the rule screen), then
+ * VT1, VT4 and VT5. VT2, VT3 and VT6 stay null until phase 1b and show nothing. Information only. */
+export function trapNotes(lc: LtLifeCycle | null | undefined, g2Pass: boolean): TrapNote[] {
+  if (!lc) return []
+  const out: TrapNote[] = []
+  if (valueTrapWarning(lc, g2Pass)) out.push({ key: 'A high margin of safety in a company whose revenue or margins are falling: possibly a value trap. The calculator assumes the analysts’ EPS growth; check whether that holds.', level: 'warn' })
+  if (lc.vt.vt1 === 'warn') out.push({ key: 'Buybacks above profit or free cash flow, over the last 12 months and over 3 years.', level: 'warn' })
+  else if (lc.vt.vt1 === 'check') out.push({ key: 'Buybacks above profit or free cash flow over the last 12 months (to check).', level: 'check' })
+  if (lc.vt.vt4) out.push({ key: 'Revenue grows slower than inflation (3%, an assumption).', level: 'check' })
+  if (lc.vt.vt5) out.push({ key: 'Operating margin fell three years in a row.', level: 'check' })
+  return out
+}
+
+/** The validity note for the calculator ("validity range" next to it): ✓ / ~ / ✗ for G2 with its reason. */
+export const calculatorValidity = (lc: LtLifeCycle | null | undefined) => validityOf('value', lc)
+
+/** Every English key this module can show, for the Hebrew coverage test. */
+export const LIFECYCLE_KEYS: readonly string[] = Object.freeze([
+  ...Object.values(T), ...Object.values(VALIDITY_TEXT), ...Object.values(STAGE_TEXT), ...Object.values(WHY_TEXT),
+  'one year only, provisional', '3 years; Damodaran checks 5–10', 'may be cyclical, not structural',
+  'revenue is in {cur}, but the {bar} start-up bar assumes dollars',
+  'A high margin of safety in a company whose revenue or margins are falling: possibly a value trap. The calculator assumes the analysts’ EPS growth; check whether that holds.',
+  'Buybacks above profit or free cash flow, over the last 12 months and over 3 years.',
+  'Buybacks above profit or free cash flow over the last 12 months (to check).',
+  'Revenue grows slower than inflation (3%, an assumption).',
+  'Operating margin fell three years in a row.',
+])
