@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { addSessions } from '../_shared/scan/marketClock.ts'
 import type { DayPlanRow, Plan } from '../_shared/scan/planTypes.ts'
 import {
-  cacheUsable, earningsAlert, earningsMessage, fetchRange, MULTI_SPAN, NOTE_KEY, parseCached, parseFmpEarnings, reportFor, reportsIn, RETRY_MS, withEarnings,
+  cacheUsable, earningsAlert, unsentEarnRows, earningsMessage, fetchRange, MULTI_SPAN, NOTE_KEY, parseCached, parseFmpEarnings, reportFor, reportsIn, RETRY_MS, withEarnings,
 } from './earnings.ts'
 
 const DAY = '2026-12-02'
@@ -17,7 +17,26 @@ describe('parseFmpEarnings', () => {
       { symbol: 'X', date: 'soon' }, { symbol: 'bad symbol', date: '2026-12-03' }, null, 7,
     ])
     expect(cal).toEqual({ ABC: ['2026-12-03', '2026-12-09'] })
-    expect(parseFmpEarnings({ error: 'limit' })).toEqual({})
+    expect(parseFmpEarnings([{ symbol: 'X', date: 'soon' }])).toEqual({})
+  })
+
+  it('an FMP error body (HTTP 200, not a list) or an empty list is null: cached as a failure and retried', () => {
+    expect(parseFmpEarnings({ 'Error Message': 'Limit Reach . Please upgrade your plan or visit our documentation for more details' })).toBeNull()
+    expect(parseFmpEarnings({ error: 'limit' })).toBeNull()
+    expect(parseFmpEarnings(null)).toBeNull()
+    expect(parseFmpEarnings([])).toBeNull()
+  })
+})
+
+describe('unsentEarnRows', () => {
+  const fresh = [{ plan_key: `earn:${DAY}:A` }, { plan_key: `${DAY}:gap:A:long:1` }, { plan_key: `earn:${DAY}:B` }]
+  it('removes the earnings rows when the last message (the warning) did not go out, e.g. the daily cap', () => {
+    expect(unsentEarnRows(fresh, 2, 3).map(a => a.plan_key)).toEqual([`earn:${DAY}:A`, `earn:${DAY}:B`])
+    expect(unsentEarnRows(fresh, 0, 3)).toHaveLength(2)
+  })
+  it('keeps them when every message went out', () => {
+    expect(unsentEarnRows(fresh, 3, 3)).toEqual([])
+    expect(unsentEarnRows([], 0, 0)).toEqual([])
   })
 })
 

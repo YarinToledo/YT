@@ -17,7 +17,7 @@ import { nextSessionDay, sessionInfo, etDay } from '../_shared/scan/marketClock.
 import { TEST_MESSAGE } from '../_shared/scan/planAlerts.ts'
 import { sendTelegram } from '../_shared/telegram.ts'
 import { LOSS_FLOWS_LIMIT, LOSS_TRADES_LIMIT, lossPaths, lossState, sendLossAlert, type CashFlowRow, type ClosedTradeRow, type LossSettingsRow, type LossState } from './loss.ts'
-import { cacheUsable, EARNINGS_KEY, earningsAlert, earningsMessage, fetchRange, FMP_EARNINGS, parseCached, parseFmpEarnings, type Calendar } from './earnings.ts'
+import { cacheUsable, EARNINGS_KEY, earningsAlert, earningsMessage, fetchRange, FMP_EARNINGS, parseCached, parseFmpEarnings, unsentEarnRows, type Calendar } from './earnings.ts'
 import {
   alertRowsAfterHead, contextFrom, daysBefore, etMidnightIso, eventMessages, freeMsgSlots, KEEP_DAYS, parseRequest, readHoldings, runLive, runPreopen, SCAN_READ_LIMIT,
   SENT_LOOKBACK_DAYS, splitUpserts, upsertBatches, type AlertRow, type RunResult, type SettingsRow, type SignalRow, type StoredAlert,
@@ -107,8 +107,10 @@ async function loadCalendar(day: string, today: string, now: number): Promise<Ca
     let cal: Calendar | null = null
     try {
       const r = await fetch(`${FMP_EARNINGS}?from=${from}&to=${to}&apikey=${encodeURIComponent(key)}`, { redirect: 'error', signal: AbortSignal.timeout(10_000) })
-      if (r.ok) cal = parseFmpEarnings(await r.json())
-      else console.error(`day-plan: earnings calendar HTTP ${r.status}`)
+      if (r.ok) {
+        cal = parseFmpEarnings(await r.json().catch(() => null))
+        if (!cal) console.error('day-plan: earnings calendar: not a list of rows (an FMP error or limit); retried in an hour')
+      } else console.error(`day-plan: earnings calendar HTTP ${r.status}`)
     } catch (e) {
       console.error(`day-plan: earnings calendar: ${(e as Error).name}`)
     }
@@ -248,6 +250,7 @@ Deno.serve(async (req: Request) => {
       let fixed: string[] = []
       // messages sent under the daily cap (the slots), apart from the loss alert
       let capSent = 0
+      let total = 0
       try {
         const head = res.extraAlerts[0]
         const headNew = head ? (await insertAlerts([head])).length > 0 : false
@@ -263,6 +266,7 @@ Deno.serve(async (req: Request) => {
         fresh.push(...earnRows)
         const earnMsgs = earningsMessage(new Map(earnRows.map(a => { const s = a.plan_key.split(':').pop()!; return [s, reports.get(s)!] })))
         const messages = [...fixed, ...eventMessages(kept, res.day, res.msg), ...earnMsgs]
+        total = messages.length
         // A: once the daily cap is reached the rest of this run's messages are dropped (their events stay recorded)
         slots = await reserveSlots(free, messages.length, res.day)
         for (const m of messages.slice(0, slots.length)) {
@@ -282,7 +286,8 @@ Deno.serve(async (req: Request) => {
       } finally {
         messagesSent += capSent
       }
-      await deleteAlerts(slots.slice(capSent))
+      // slots not used, and the earnings rows when the warning (always the last message) did not get a slot
+      await deleteAlerts([...slots.slice(capSent), ...unsentEarnRows(fresh, capSent, total)])
       await upsertPlans(ups.afterSend)
     }
 

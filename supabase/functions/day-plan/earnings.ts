@@ -27,10 +27,12 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
 /** symbol → sorted report dates. */
 export type Calendar = Record<string, string[]>
 
-/** FMP rows ({symbol, date, …}) to a calendar; anything malformed is skipped. */
-export function parseFmpEarnings(json: unknown): Calendar {
+/** FMP rows ({symbol, date, …}) to a calendar; malformed rows are skipped. null when the body is not a list of rows
+ * (FMP answers some errors with HTTP 200 and {"Error Message": "Limit Reach …"}) or when the list is empty (a range of
+ * EARNINGS_SPAN sessions always has reports): the caller caches that as a failure and retries after RETRY_MS. */
+export function parseFmpEarnings(json: unknown): Calendar | null {
   const out: Calendar = {}
-  if (!Array.isArray(json)) return out
+  if (!Array.isArray(json) || json.length === 0) return null
   for (const r of json) {
     if (!r || typeof r !== 'object') continue
     const s = typeof (r as { symbol?: unknown }).symbol === 'string' ? (r as { symbol: string }).symbol.trim().toUpperCase() : ''
@@ -104,6 +106,12 @@ export function reportsIn(rows: readonly DayPlanRow[]): Map<string, string> {
 
 /** plan_alerts row of the warning for `symbol` on `day` (live dedupe). */
 export const earningsAlert = (day: string, symbol: string) => ({ plan_key: `earn:${day}:${symbol}`, event: 'warn', trading_day: day })
+
+/** The earnings rows to remove after a run: the warning is always the run's last message, so when fewer than `total`
+ * messages went out (the daily cap, or a failed send) it was not sent, and its rows must not stay recorded as sent. */
+export function unsentEarnRows<T extends { plan_key: string }>(fresh: readonly T[], sent: number, total: number): T[] {
+  return sent < total ? fresh.filter(a => a.plan_key.startsWith('earn:')) : []
+}
 
 /** One Telegram message for the reports, or none. */
 export function earningsMessage(reports: ReadonlyMap<string, string>): string[] {
