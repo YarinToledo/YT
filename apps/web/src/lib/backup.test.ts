@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { readdirSync, readFileSync } from 'node:fs'
 import { BACKUP_TABLES, BACKUP_VERSION, backupFileName, buildBackup, fetchAllRows, type BackupClient } from './backup'
 
 type Row = Record<string, unknown>
@@ -70,5 +71,27 @@ describe('buildBackup', () => {
 
   it('names the file by date', () => {
     expect(backupFileName(new Date('2026-12-02T10:00:00Z'))).toBe('toledo-trading-team-backup-2026-12-02.json')
+  })
+})
+
+describe('every user table is in the backup', () => {
+  // Tables with a user_id column, from supabase/migrations in order (a later drop removes one; a later
+  // "add column user_id" adds one). The backend has its own check of the same rule on the server side.
+  const dir = new URL('../../../../supabase/migrations/', import.meta.url)
+  const userTables = new Set<string>()
+  for (const f of readdirSync(dir).filter(f => f.endsWith('.sql')).sort()) {
+    const sql = readFileSync(new URL(f, dir), 'utf8')
+    for (const m of sql.matchAll(/create table (?:if not exists )?(?:public\.)?(\w+)\s*\(([\s\S]*?)\n\);/gi)) if (/\buser_id\b/.test(m[2])) userTables.add(m[1])
+    for (const m of sql.matchAll(/alter table (?:if exists )?(?:public\.)?(\w+)\s+add column (?:if not exists )?user_id\b/gi)) userTables.add(m[1])
+    for (const m of sql.matchAll(/drop table (?:if exists )?(?:public\.)?(\w+)/gi)) userTables.delete(m[1])
+  }
+  it('finds the user tables in the migrations (sanity: the parser sees the known ones)', () => {
+    for (const t of ['trades', 'watchlist', 'account_settings', 'lt_inputs']) expect(userTables.has(t), t).toBe(true)
+  })
+  it('BACKUP_TABLES lists exactly the tables that have a user_id', () => {
+    expect(Object.keys(BACKUP_TABLES).sort()).toEqual([...userTables].sort())
+  })
+  it('research_theses pages in its primary-key order', () => {
+    expect(BACKUP_TABLES.research_theses).toEqual(['user_id', 'ticker', 'id'])
   })
 })

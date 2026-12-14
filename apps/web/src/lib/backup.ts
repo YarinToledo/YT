@@ -16,6 +16,7 @@ export const BACKUP_TABLES: Record<string, string[]> = {
   research_policies: ['id'],
   research_decisions: ['id'],
   research_reviews: ['id'],
+  research_theses: ['user_id', 'ticker', 'id'],
   lt_criteria: ['id'],
   lt_inputs: ['id'],
   lt_sector_medians: ['id'],
