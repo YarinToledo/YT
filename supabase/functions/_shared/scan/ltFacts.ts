@@ -20,11 +20,9 @@ export const TAGS = Object.freeze({
   ni: ['us-gaap:NetIncomeLoss', 'us-gaap:ProfitLoss', 'ifrs-full:ProfitLossAttributableToOwnersOfParent', 'ifrs-full:ProfitLoss'],
   eps: ['us-gaap:EarningsPerShareDiluted', 'ifrs-full:DilutedEarningsLossPerShare'],
   ocf: ['us-gaap:NetCashProvidedByUsedInOperatingActivities', 'ifrs-full:CashFlowsFromUsedInOperatingActivities'],
-  capex: ['us-gaap:PaymentsToAcquirePropertyPlantAndEquipment', 'ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'],
-  // CapEx for the life-cycle measures only (ltLifeCycle): also PaymentsToAcquireProductiveAssets, for filers that moved
-  // off the PP&E line (NVDA from FY2026); the PP&E tag still wins a tie. `capex` above stays without it because fcf /
-  // fcfY, which the rules read, come from it (adding it there is PR #47).
-  capexAll: ['us-gaap:PaymentsToAcquirePropertyPlantAndEquipment', 'us-gaap:PaymentsToAcquireProductiveAssets', 'ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'],
+  // PaymentsToAcquireProductiveAssets: filers that moved off the PP&E line (NVDA from FY2026) report CapEx only there;
+  // the PP&E tag still wins a tie. fcf / fcfY (rule inputs) and the life-cycle measures all read this one chain.
+  capex: ['us-gaap:PaymentsToAcquirePropertyPlantAndEquipment', 'us-gaap:PaymentsToAcquireProductiveAssets', 'ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'],
   buyback: ['us-gaap:PaymentsForRepurchaseOfCommonStock', 'ifrs-full:PaymentsToAcquireOrRedeemEntitysShares'],
   // Life-cycle data (life-cycle-stage-spec §1.1): D&A, dividends paid, stock-based compensation, interest expense.
   // Later tags are fallbacks seen in the test filers: WMT reports DepreciationAmortizationAndAccretionNet, GOOGL only
@@ -84,7 +82,7 @@ const ACCN_RE = /^\d{10}-\d{2}-\d{6}$/
 const DAY = 86_400_000
 const PER_SHARE = new Set<TagField>(['eps'])
 const SHARE_COUNT = new Set<TagField>(['sharesDei', 'sharesBal', 'sharesDil'])
-const VAL_KEYS = ['rev', 'gp', 'op', 'ni', 'eps', 'ocf', 'capex', 'buyback', 'capexAll', 'da', 'div', 'sbc', 'intExp'] as const
+const VAL_KEYS = ['rev', 'gp', 'op', 'ni', 'eps', 'ocf', 'capex', 'buyback', 'da', 'div', 'sbc', 'intExp'] as const
 /** Sums of per-share values keep 4 decimals, so FY − 9M EPS reads 2.1, not 2.1000000000000005. */
 const tidy = (k: keyof Vals, x: number) => (k === 'eps' ? Math.round(x * 1e4) / 1e4 : x)
 
@@ -210,7 +208,7 @@ export function toSeries(raw: unknown, today: string): Series | null {
     const k = keyOf(p)
     const picks: Partial<Record<keyof Vals, Pick>> = {}
     const get = (f: TagField): Num => pick[f].get(k)?.val ?? null
-    for (const f of ['rev', 'op', 'ni', 'eps', 'ocf', 'capex', 'buyback', 'capexAll', 'da', 'div', 'sbc', 'intExp'] as const) { const x = pick[f].get(k); if (x) picks[f] = x }
+    for (const f of ['rev', 'op', 'ni', 'eps', 'ocf', 'capex', 'buyback', 'da', 'div', 'sbc', 'intExp'] as const) { const x = pick[f].get(k); if (x) picks[f] = x }
     const gpPick = pick.gp.get(k)
     let gp: Num = gpPick?.val ?? null
     if (gpPick) picks.gp = gpPick
@@ -220,7 +218,7 @@ export function toSeries(raw: unknown, today: string): Series | null {
     }
     return {
       vals: { rev: get('rev'), gp, op: get('op'), ni: get('ni'), eps: get('eps'), ocf: get('ocf'), capex: get('capex'), buyback: get('buyback'),
-        capexAll: get('capexAll'), da: get('da'), div: get('div'), sbc: get('sbc'), intExp: get('intExp') },
+        da: get('da'), div: get('div'), sbc: get('sbc'), intExp: get('intExp') },
       picks,
     }
   }

@@ -14,7 +14,10 @@ export interface Vals {
   rev: Num; gp: Num; op: Num; ni: Num; eps: Num; ocf: Num; capex: Num; buyback: Num
   /** Life-cycle data (phase 1b): CapEx including PaymentsToAcquireProductiveAssets, D&A, dividends paid, stock-based
    * compensation, interest expense. Absent in series stored before they were read; no rule reads them. */
-  capexAll?: Num; da?: Num; div?: Num; sbc?: Num; intExp?: Num
+  /** Written only by the phase-1b build before capex read PaymentsToAcquireProductiveAssets (PR #47); no longer
+   * written. ltLifeCycle still prefers it when present, so such stored series read as before. */
+  capexAll?: Num
+  da?: Num; div?: Num; sbc?: Num; intExp?: Num
 }
 
 /** SEC companyfacts reduced to what the rules need (ltFacts.toSeries). */

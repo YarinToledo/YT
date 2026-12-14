@@ -123,7 +123,8 @@ export function lifeCycle(i: LifeCycleInput): LtLifeCycle {
   const baseOk = fy.length > 2 && ok(fy[0].rev) && ok(fy[2].rev) && fy[0].rev > 0 && fy[2].rev >= LC_TREND_BASE * fy[0].rev
   const omTrend = ok(om0) && ok(om2) && baseOk ? om0 - om2 : null
   const om = i.fin ? null : ok(i.om) ? i.om : null
-  // CapEx here reads capexAll (also PaymentsToAcquireProductiveAssets); older series without it fall back to capex.
+  // CapEx: capex (which reads PaymentsToAcquireProductiveAssets since PR #47); capexAll, if a stored series still has it
+  // from the phase-1b build, holds the same chain and is preferred so those rows read as before.
   const cx = (v: { capex: Num; capexAll?: Num } | null | undefined): Num => v ? (ok(v.capexAll) ? v.capexAll : v.capex) : null
   const tCapex = cx(t)
   const capexInt = divPos(tCapex, t?.rev)

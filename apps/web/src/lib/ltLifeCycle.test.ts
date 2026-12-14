@@ -309,10 +309,19 @@ describe('phase 1b measures and signs', () => {
 })
 
 describe('ltFacts phase 1b on SEC fixtures', () => {
-  it('NVDA: capex (read by fcf / fcfY and the rules) stays as before; capexAll adds PaymentsToAcquireProductiveAssets', () => {
+  it('NVDA: capex reads PaymentsToAcquireProductiveAssets (PR #47), so fcf ≈ 148.7B; capexAll is no longer written', () => {
     const s = facts('nvda')
-    expect(s.ttm?.capex).toBeNull()
-    expect(s.ttm?.capexAll).toBeGreaterThan(0)
+    expect(s.ttm?.capex).toBeGreaterThan(0)
+    expect(s.ttm?.capexAll).toBeUndefined()
+    const m = computeMetrics({ series: s, price: 100, sector: 'Information Technology' } as never)
+    expect(m.fcf! / 1e9).toBeCloseTo(148.7, 1)
+    expect(m.fcfY).not.toBeNull()
+  })
+  it('a series stored with capexAll (phase-1b build) gives the same life cycle', () => {
+    const s = facts('nvda')
+    const old = { ...s, ttm: { ...s.ttm!, capexAll: s.ttm!.capex, capex: null }, fy: s.fy.map(y => ({ ...y, capexAll: y.capex, capex: null })) }
+    const lc = (x: typeof s) => lifeCycle({ series: x, fin: false, revY: 0.5, om: 0.6, fcf: 1, ni: 1, buyback: 1 })
+    expect(lc(old as typeof s)).toEqual(lc(s))
   })
   it('D&A: a tag that includes amortization wins over plain Depreciation, even when Depreciation was filed later', () => {
     const row = (val: number, filed: string, accn: string) => ({ start: '2025-01-01', end: '2025-12-31', val, filed, form: '10-K', accn })
