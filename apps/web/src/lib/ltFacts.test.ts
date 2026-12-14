@@ -215,6 +215,17 @@ describe('ltFacts fy[i].equity (spec v4): the StockholdersEquity instant at each
     const s = toSeries(synthetic({ StockholdersEquity: { USD: [eq('2025-12-31', 500), eq('2026-01-08', 510)] } }), TODAY)!
     expect(s.fy[0].equity).toBe(500)
   })
+  it('qa: two instants inside the ±10-day window, the farther one listed first → the nearer one wins', () => {
+    const s = toSeries(synthetic({ StockholdersEquity: { USD: [eq('2025-12-31', 500), eq('2024-12-23', 390), eq('2024-12-29', 410)] } }), TODAY)!
+    expect(s.fy[1].equity).toBe(410)
+    const r = toSeries(synthetic({ StockholdersEquity: { USD: [eq('2025-12-31', 500), eq('2025-01-08', 420), eq('2025-01-02', 405)] } }), TODAY)!
+    expect(r.fy[1].equity).toBe(405)
+  })
+  it('qa: an equity fact with a start (a duration, not an instant) is not read as year-end equity', () => {
+    const s = toSeries(synthetic({ StockholdersEquity: { USD: [fact('2025-01-01', '2025-12-31', 999, '2026-02-10'), eq('2024-12-31', 400)] } }), TODAY)!
+    expect(s.fy[0].equity).toBeNull()
+    expect(s.fy[1].equity).toBe(400)
+  })
   it('AAPL and JPM fixtures (refreshed with every tag ltFacts reads): dividends and year-end equity', () => {
     const a = aapl(), j = jpm()
     expect(a.fy[0].div).toBe(15_721_000_000)
