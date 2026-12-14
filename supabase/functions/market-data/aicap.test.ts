@@ -109,3 +109,17 @@ describe('rankRequestError: an invalid rank request is refused before it uses th
     expect(block.indexOf('rankRequestError(')).toBeLessThan(block.indexOf("gateAi('rank')"))
   })
 })
+
+describe('index.ts gateAi passes a deny on (qa follow-up to #74)', () => {
+  it("returns the 429 / 502 json when aiGate denies, and null only when it allows", () => {
+    const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8')
+    const at = src.indexOf('async function gateAi(')
+    expect(at).toBeGreaterThan(-1)
+    const body = src.slice(at, src.indexOf('\n}\n', at))
+    // The deny branch answers with aiGate's own status and body (a 'return null' there would fail open).
+    expect(body).toMatch(/if \('deny' in g\) return json\(g\.deny\.body, g\.deny\.status\)/)
+    // The only null is the last statement, after the deny branch.
+    expect(body.match(/return null/g)).toHaveLength(1)
+    expect(body.indexOf("'deny' in g")).toBeLessThan(body.lastIndexOf('return null'))
+  })
+})
