@@ -1,0 +1,45 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`research handler > snapshot: search, company with its price, and the calls each makes 1`] = `
+{
+  "company": {
+    "body": {
+      "company": {
+        "cik": "0000320193",
+        "name": "Apple Inc.",
+      },
+      "quote": {
+        "asOf": "2026-12-15T15:00:00.000Z",
+        "available": true,
+        "price": 200,
+        "source": "FMP",
+        "symbol": "AAPL",
+      },
+    },
+    "calls": [
+      "catalog",
+      "company:0000320193:AAPL",
+      "quote:AAPL",
+    ],
+    "status": 200,
+  },
+  "search": {
+    "body": {
+      "provider": "SEC EDGAR",
+      "results": [
+        {
+          "cik": "0001652044",
+          "exchange": "Nasdaq",
+          "name": "Alphabet Inc.",
+          "ticker": "GOOGL",
+        },
+      ],
+      "source": "https://www.sec.gov/files/company_tickers_exchange.json",
+    },
+    "calls": [
+      "catalog",
+    ],
+    "status": 200,
+  },
+}
+`;
