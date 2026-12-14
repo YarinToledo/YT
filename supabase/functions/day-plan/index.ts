@@ -16,6 +16,7 @@
 import { nextSessionDay, sessionInfo, etDay } from '../_shared/scan/marketClock.ts'
 import { TEST_MESSAGE } from '../_shared/scan/planAlerts.ts'
 import { sendTelegram } from '../_shared/telegram.ts'
+import { recordAlert, toAppAlert, type AppAlertKind } from '../_shared/appAlerts.ts'
 import { LOSS_FLOWS_LIMIT, LOSS_TRADES_LIMIT, lossPaths, lossState, sendLossAlert, type CashFlowRow, type ClosedTradeRow, type LossSettingsRow, type LossState } from './loss.ts'
 import { cacheUsable, EARNINGS_KEY, earningsAlert, earningsMessage, fetchRange, FMP_EARNINGS, parseCached, parseFmpEarnings, unsentEarnRows, type Calendar } from './earnings.ts'
 import {
@@ -214,6 +215,11 @@ Deno.serve(async (req: Request) => {
   const { mode, symbols, send } = parsed.req
   const telegram = { token: Deno.env.get('TELEGRAM_BOT_TOKEN'), chatId: Deno.env.get('TELEGRAM_CHAT_ID') }
   const appUrl = (Deno.env.get('APP_URL') ?? 'https://yt-esuv.vercel.app').replace(/\/$/, '')
+  // A message goes to Telegram, then (only once it is sent) a copy to app_alerts for JARVIS; the copy never throws.
+  const sendAndRecord = async (kind: AppAlertKind, text: string, deadline: number) => {
+    await sendTelegram(text, telegram, { deadline })
+    await recordAlert(toAppAlert(kind, text, appUrl), { url: Deno.env.get('SUPABASE_URL'), serviceKey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') })
+  }
 
   try {
     if (mode === 'test') {
@@ -229,7 +235,7 @@ Deno.serve(async (req: Request) => {
     // The daily loss alert first, outside the message cap (loss.ts sendLossAlert); a failed send is logged and retried
     // by the next run, and the plan run goes on.
     if (send && res.day && res.loss) {
-      const r = await sendLossAlert(res.loss, { insert: insertAlerts, send: m => sendTelegram(m, telegram, { deadline }), remove: deleteAlerts })
+      const r = await sendLossAlert(res.loss, { insert: insertAlerts, send: m => sendAndRecord('daily_loss', m, deadline), remove: deleteAlerts })
       messagesSent += r.sent
       if (r.error) console.error(`day-plan: loss alert not sent: ${r.error}`)
     }
@@ -265,12 +271,15 @@ Deno.serve(async (req: Request) => {
         const earnRows = await insertAlerts(warn.map(s => earningsAlert(res.day!, s)))
         fresh.push(...earnRows)
         const earnMsgs = earningsMessage(new Map(earnRows.map(a => { const s = a.plan_key.split(':').pop()!; return [s, reports.get(s)!] })))
-        const messages = [...fixed, ...eventMessages(kept, res.day, res.msg), ...earnMsgs]
+        const messages: [AppAlertKind, string][] = [
+          ...[...fixed, ...eventMessages(kept, res.day, res.msg)].map(m => ['day_plan', m] as [AppAlertKind, string]),
+          ...earnMsgs.map(m => ['earnings', m] as [AppAlertKind, string]),
+        ]
         total = messages.length
         // A: once the daily cap is reached the rest of this run's messages are dropped (their events stay recorded)
         slots = await reserveSlots(free, messages.length, res.day)
-        for (const m of messages.slice(0, slots.length)) {
-          await sendTelegram(m, telegram, { deadline })
+        for (const [kind, m] of messages.slice(0, slots.length)) {
+          await sendAndRecord(kind, m, deadline)
           capSent++
         }
         fixedSent = fixed.length > 0 && capSent >= fixed.length

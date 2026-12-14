@@ -4,7 +4,7 @@
 // No Deno APIs here: callers pass SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. Needs 20261214130000_app_alerts.sql.
 
 /** Kinds stored today; the column accepts any [a-z_]{1,32}, so a new source needs no migration. */
-export type AppAlertKind = 'scan_close' | 'scan_open' | 'watchdog' | 'scan_late' | 'test'
+export type AppAlertKind = 'scan_close' | 'scan_open' | 'watchdog' | 'scan_late' | 'test' | 'day_plan' | 'daily_loss' | 'earnings'
 export interface AppAlert { kind: AppAlertKind; title: string; body: string; url: string | null }
 
 export const TITLE_MAX = 140
