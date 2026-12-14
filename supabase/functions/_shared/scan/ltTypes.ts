@@ -12,9 +12,9 @@ export interface Tri { low: number; mid: number; high: number }
 /** One period of income and cash-flow values (TTM, a fiscal year or a quarter). */
 export interface Vals {
   rev: Num; gp: Num; op: Num; ni: Num; eps: Num; ocf: Num; capex: Num; buyback: Num
-  /** Life-cycle data (phase 1b): D&A, dividends paid, stock-based compensation, interest expense. Absent in series
-   * stored before they were read; no rule reads them. */
-  da?: Num; div?: Num; sbc?: Num; intExp?: Num
+  /** Life-cycle data (phase 1b): CapEx including PaymentsToAcquireProductiveAssets, D&A, dividends paid, stock-based
+   * compensation, interest expense. Absent in series stored before they were read; no rule reads them. */
+  capexAll?: Num; da?: Num; div?: Num; sbc?: Num; intExp?: Num
 }
 
 /** SEC companyfacts reduced to what the rules need (ltFacts.toSeries). */

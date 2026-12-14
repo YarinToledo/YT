@@ -36,9 +36,8 @@ describe('ltFacts.toSeries', () => {
     expect(s.cik).toBe('0000320193')
     // The fixture keeps stale Revenues / SalesRevenueNet facts (≤2018); the chain merges by period, so FY0 comes from
     // RevenueFromContractWithCustomerExcludingAssessedTax in the newest 10-K and the old tags never reach FY0…FY−3.
-    // FY_YEARS = 6 since the life-cycle phase 1b; this fixture reaches back five years.
-    expect(s.fy.map(y => y.end).slice(0, 4)).toEqual(['2026-09-26', '2025-09-27', '2024-09-28', '2023-09-30'])
-    expect(s.fy.length).toBeLessThanOrEqual(6)
+    // FY_YEARS = 6 since the life-cycle phase 1b; this fixture reaches back five fiscal years.
+    expect(s.fy.map(y => y.end)).toEqual(['2026-09-26', '2025-09-27', '2024-09-28', '2023-09-30', '2022-09-24'])
     expect(s.fy[0].rev).toBe(478_834_000_000)
     expect(s.src.rev).toEqual({ end: '2026-09-26', filed: '2026-11-03', form: '10-K', accn: expect.stringMatching(/^0000320193-26-/) })
     expect(s.flags).toEqual([])

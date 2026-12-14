@@ -119,8 +119,11 @@ export function lifeCycle(i: LifeCycleInput): LtLifeCycle {
   const baseOk = fy.length > 2 && ok(fy[0].rev) && ok(fy[2].rev) && fy[0].rev > 0 && fy[2].rev >= LC_TREND_BASE * fy[0].rev
   const omTrend = ok(om0) && ok(om2) && baseOk ? om0 - om2 : null
   const om = i.fin ? null : ok(i.om) ? i.om : null
-  const capexInt = divPos(t?.capex, t?.rev)
-  const reinvest = ok(t?.capex) && ok(t?.da) ? divPos(t!.capex - t!.da!, t?.rev) : null
+  // CapEx here reads capexAll (also PaymentsToAcquireProductiveAssets); older series without it fall back to capex.
+  const cx = (v: { capex: Num; capexAll?: Num } | null | undefined): Num => v ? (ok(v.capexAll) ? v.capexAll : v.capex) : null
+  const tCapex = cx(t)
+  const capexInt = divPos(tCapex, t?.rev)
+  const reinvest = ok(tCapex) && ok(t?.da) ? divPos(tCapex - t!.da!, t?.rev) : null
   const ocfNiExSbc = ok(t?.ocf) && ok(t?.sbc) && ok(i.ni) && i.ni > 0 ? (t!.ocf - t!.sbc!) / i.ni : null
   const intCov = ok(t?.op) && ok(t?.intExp) && t!.intExp! > 0 ? t!.op / t!.intExp! : null
   // Invested capital: equity + debt − cash − short-term investments (sti counts as 0 when not tagged, as in cashDebt).
@@ -137,7 +140,7 @@ export function lifeCycle(i: LifeCycleInput): LtLifeCycle {
   const y3 = fy.slice(0, 3)
   const sum = (f: (y: (typeof fy)[number]) => Num): Num =>
     y3.length === 3 && y3.every(y => ok(f(y))) ? y3.reduce((a, y) => a + (f(y) as number), 0) : null
-  const fcfOf = (y: (typeof fy)[number]): Num => (ok(y.ocf) && ok(y.capex) ? y.ocf - y.capex : null)
+  const fcfOf = (y: (typeof fy)[number]): Num => { const c = cx(y); return ok(y.ocf) && ok(c) ? y.ocf - c : null }
   const sumOver = over(sum(y => y.buyback), sum(y => y.ni), sum(fcfOf))
   const vt1: LtLifeCycle['vt']['vt1'] = !ok(i.buyback) ? null : ttmOver ? (sumOver ? 'warn' : 'check') : false
   // VT2: buybacks while debt did not fall (and there is debt).

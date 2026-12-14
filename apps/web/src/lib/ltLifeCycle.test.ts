@@ -285,6 +285,21 @@ describe('phase 1b measures and signs', () => {
 })
 
 describe('ltFacts phase 1b on SEC fixtures', () => {
+  it('NVDA: capex (read by fcf / fcfY and the rules) stays as before; capexAll adds PaymentsToAcquireProductiveAssets', () => {
+    const s = facts('nvda')
+    expect(s.ttm?.capex).toBeNull()
+    expect(s.ttm?.capexAll).toBeGreaterThan(0)
+  })
+  it('D&A: a tag that includes amortization wins over plain Depreciation, even when Depreciation was filed later', () => {
+    const row = (val: number, filed: string, accn: string) => ({ start: '2025-01-01', end: '2025-12-31', val, filed, form: '10-K', accn })
+    const raw = { cik: 1, entityName: 'T', facts: { 'us-gaap': {
+      Revenues: { units: { USD: [row(1000, '2026-02-01', '0000000001-26-000001')] } },
+      DepreciationDepletionAndAmortization: { units: { USD: [row(90, '2026-02-01', '0000000001-26-000001')] } },
+      Depreciation: { units: { USD: [row(70, '2026-03-01', '0000000001-26-000002')] } },
+    } } }
+    const s = toSeries(raw, '2026-12-14')!
+    expect(s.fy[0].da).toBe(90)
+  })
   it('KO: six fiscal years, previous debt and equity, yearly diluted shares, D&A, dividends, SBC, interest', () => {
     const s = facts('ko')
     expect(s.fy).toHaveLength(6)
