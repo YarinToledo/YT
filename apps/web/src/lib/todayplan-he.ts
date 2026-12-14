@@ -36,6 +36,7 @@ export const TODAYPLAN_HE: Record<string, string> = {
   'Half day ({reason}): NYSE closes at {et} NY, {israel} Israel': 'יום מסחר מקוצר ({reason}): הבורסה נסגרת ב-{et} בניו יורק, {israel} בישראל',
   'The NYSE holiday calendar for {year} is not built in: every weekday is treated as a session': 'לוח החגים של הבורסה ל-{year} לא מובנה: כל יום חול נחשב יום מסחר',
   'TWS is disconnected: statuses are frozen until it reconnects': 'TWS מנותק: הסטטוסים קפואים עד שיתחבר מחדש',
+  'The IBKR account is open on another device: no new data and statuses are frozen until you sign out there': 'חשבון IBKR פתוח במכשיר אחר: אין נתונים חדשים, והסטטוסים קפואים עד שתצא מהחשבון שם',
   'No fresh data for {min} min: statuses are frozen and no alerts will come': 'אין נתונים חדשים כבר {min} דק׳: הסטטוסים קפואים ולא יגיעו התראות',
   'No fresh data from the IBKR worker: statuses are frozen and no alerts will come': 'אין נתונים חדשים מהוורקר של IBKR: הסטטוסים קפואים ולא יגיעו התראות',
   'IBKR data {min} min delayed · as of {et} NY / {israel} Israel': 'נתוני IBKR מתעכבים ב-{min} דק׳ · נכון ל-{et} בניו יורק / {israel} בישראל',

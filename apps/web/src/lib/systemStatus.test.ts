@@ -9,7 +9,7 @@ const NOW = Z('2026-12-02T15:00:00Z')
 
 const beat = (over: Partial<SystemBeat> = {}, at = NOW - 5 * 60_000): SystemBeat => ({
   v: 2, at: new Date(at).toISOString(), workerAt: null, connected: true, phase: 'open', lagS: 900, delayed: true,
-  focus: {}, budget: null, jobs: {}, errors: [], asOf: '09:44', stale: false, ...over,
+  focus: {}, budget: null, jobs: {}, errors: [], asOf: '09:44', stale: false, blocked: null, ...over,
 })
 
 function rows(m: SystemStatusModel): Record<string, StatusRow> {
@@ -101,6 +101,21 @@ describe('systemStatus', () => {
     expect([status(beat({ connected: true })).tws.text.key, status(beat({ connected: true })).tws.mark]).toEqual(['Connected', 'ok'])
     expect([status(beat({ connected: false })).tws.text.key, status(beat({ connected: false })).tws.mark]).toEqual(['Disconnected', 'warn'])
     expect([status(beat({ connected: null })).tws.text.key, status(beat({ connected: null })).tws.mark]).toEqual(['Unknown', 'unknown'])
+  })
+
+  it('TWS: another login holds the data (worker BLOCK) reads as blocked on another device, not disconnected', () => {
+    const r = status(beat({ connected: false, blocked: true }))
+    expect([r.tws.text.key, r.tws.mark]).toEqual(['Blocked · the IBKR account is open on another device', 'warn'])
+    expect(r.tws.detail[0].key).toContain('Sign out of the account on the other device')
+    expect([r.data.text.key, r.data.mark]).toEqual(['Paused · held by another login · last data {et} New York ({israel} Israel)', 'warn'])
+    expect(status(beat({ connected: false, blocked: true, asOf: null })).data.text.key).toBe('Paused · held by another login')
+    // the summary headlines the blocked row
+    const m = systemStatus({ beat: beat({ connected: false, blocked: true }), loaded: true, now: NOW, demo: false })
+    expect(m.kind === 'status' && m.summary.text.key).toBe('Blocked · the IBKR account is open on another device')
+    // blocked=false or missing keeps the plain disconnect
+    expect(status(beat({ connected: false, blocked: false })).tws.text.key).toBe('Disconnected')
+    // an old blocked report
+    expect(flat(status(beat({ connected: false, blocked: true }, NOW - 30 * 60_000)).tws.text)).toBe('Unknown · the last report (16:30) said the account was open on another device')
   })
 
   it('TWS: outside trading a disconnect explains the nightly restart; an old report makes it unknown', () => {

@@ -173,9 +173,15 @@ export function systemStatus({ beat, loaded, now, demo, unconfigured = false, ch
   if (!beat || !fresh) {
     tws = { id: 'tws', label: ROW_LABELS.tws, mark: 'unknown', detail: twsDetail,
       text: !beat || beat.connected == null ? { key: 'Unknown' }
-        : { key: beat.connected ? 'Unknown · the last report ({time}) said connected' : 'Unknown · the last report ({time}) said disconnected', vars: { time: stamp! } } }
+        : { key: beat.connected ? 'Unknown · the last report ({time}) said connected'
+          : beat.blocked === true ? 'Unknown · the last report ({time}) said the account was open on another device'
+            : 'Unknown · the last report ({time}) said disconnected', vars: { time: stamp! } } }
   } else if (beat.connected === true) {
     tws = { id: 'tws', label: ROW_LABELS.tws, mark: 'ok', text: { key: 'Connected' }, detail: twsDetail }
+  } else if (beat.connected === false && beat.blocked === true) {
+    // worker.py BLOCK: TWS runs, but IBKR gives the market data to another login of the same account.
+    tws = { id: 'tws', label: ROW_LABELS.tws, mark: 'warn', text: { key: 'Blocked · the IBKR account is open on another device' },
+      detail: [{ key: 'IBKR sends market data to one login at a time. Sign out of the account on the other device (TWS, the IBKR app or the website); the service checks again by itself (every minute during trading) and catches up.' }, twsRule] }
   } else if (beat.connected === false) {
     if (win.kind !== 'session') twsDetail.push({ key: 'Outside trading a nightly TWS restart is expected, so no alert is sent.' })
     tws = { id: 'tws', label: ROW_LABELS.tws, mark: 'warn', text: { key: 'Disconnected' }, detail: twsDetail }
@@ -191,8 +197,11 @@ export function systemStatus({ beat, loaded, now, demo, unconfigured = false, ch
     data = { id: 'data', label: ROW_LABELS.data, mark: 'unknown', text: { key: 'Unknown · no current report from the service' }, detail: dataDetail }
   } else if (beat.connected === false) {
     // The worker sends stale=false while TWS is disconnected, but no new data arrives then: the as-of time is frozen.
-    data = { id: 'data', label: ROW_LABELS.data, mark: times ? 'warn' : 'unknown', detail: dataDetail,
-      text: times ? { key: 'Not up to date · last data {et} New York ({israel} Israel)', vars: times } : { key: 'Unknown' } }
+    // Blocked (another login holds the data): certainly no data, so it is a warning even without an as-of time.
+    const blocked = beat.blocked === true
+    data = { id: 'data', label: ROW_LABELS.data, mark: times || blocked ? 'warn' : 'unknown', detail: dataDetail,
+      text: times ? { key: blocked ? 'Paused · held by another login · last data {et} New York ({israel} Israel)' : 'Not up to date · last data {et} New York ({israel} Israel)', vars: times }
+        : { key: blocked ? 'Paused · held by another login' : 'Unknown' } }
   } else if (beat.stale === true) {
     data = { id: 'data', label: ROW_LABELS.data, mark: 'warn', detail: dataDetail,
       text: times ? { key: 'Not up to date · last data {et} New York ({israel} Israel)', vars: times } : { key: 'Not up to date' } }
@@ -234,6 +243,10 @@ export const STATUS_KEYS: readonly string[] = Object.freeze([
   'No report from the service yet', 'Running · last report {time}', 'No report since {time} ({ago} ago)',
   'Telegram alerts on a TWS disconnect only during trading, once it has lasted {n} min.',
   'Unknown', 'Unknown · the last report ({time}) said connected', 'Unknown · the last report ({time}) said disconnected',
+  'Unknown · the last report ({time}) said the account was open on another device',
+  'Blocked · the IBKR account is open on another device',
+  'IBKR sends market data to one login at a time. Sign out of the account on the other device (TWS, the IBKR app or the website); the service checks again by itself (every minute during trading) and catches up.',
+  'Paused · held by another login · last data {et} New York ({israel} Israel)', 'Paused · held by another login',
   'Connected', 'Disconnected', 'Outside trading a nightly TWS restart is expected, so no alert is sent.', 'The service did not report the TWS connection.',
   'Market data reaches the service only around the session; outside it this row usually shows unknown.',
   'Unknown · no current report from the service', 'Not up to date · last data {et} New York ({israel} Israel)', 'Not up to date',

@@ -118,7 +118,7 @@ describe('session bars and heartbeat', () => {
       budget: { used_10m: 31, cap_10m: 54, deferred: ['XYZ', 3] }, jobs: { gap: { at: '09:36', n: 7 } }, errors: ['162 pacing', { code: '1100' }, 5],
     }, '2026-12-02T15:20:30Z')!
     expect(v2).toEqual({
-      v: 2, at: '2026-12-02T15:20:30Z', workerAt: '2026-12-02T10:20:21-05:00', connected: true, phase: 'open', lagS: 915, delayed: true, asOf: '10:05', stale: false, focus: { ABC: 5 },
+      v: 2, at: '2026-12-02T15:20:30Z', workerAt: '2026-12-02T10:20:21-05:00', connected: true, phase: 'open', lagS: 915, delayed: true, asOf: '10:05', stale: false, blocked: null, focus: { ABC: 5 },
       budget: { used10m: 31, cap10m: 54, deferred: ['XYZ'] }, jobs: { gap: { at: '09:36', n: 7 } }, errors: ['162 pacing', '1100'],
     })
     expect(parseHeartbeat({ connected: true })).toBeNull()
@@ -356,6 +356,12 @@ describe('page states', () => {
       .find(b => b.id === 'stale')!.vars).toEqual({ min: 45 })
     expect(parseHeartbeat({ as_of: '10:35', stale: true }, '2026-12-02T16:15:00Z')).toMatchObject({ asOf: '10:35', stale: true })
     expect(parseHeartbeat({ as_of: 'soon', stale: 'yes' }, '2026-12-02T16:15:00Z')).toMatchObject({ asOf: null, stale: null })
+    // blocked: the account is open on another device (worker BLOCK), a different banner text than a TWS disconnect
+    const blockedHb = hb({ connected: false, blocked: true }, '11:15')
+    expect(planState({ source: 'live', day: DAY, now: at('11:20'), heartbeat: blockedHb, asOf: '11:05', plans: 3 }).find(b => b.id === 'disconnected')!.key)
+      .toBe('The IBKR account is open on another device: no new data and statuses are frozen until you sign out there')
+    expect(parseHeartbeat({ connected: false, blocked: true }, '2026-12-02T16:15:00Z')).toMatchObject({ connected: false, blocked: true })
+    expect(parseHeartbeat({ connected: false, blocked: 'yes' }, '2026-12-02T16:15:00Z')).toMatchObject({ blocked: null })
     // heartbeat older than 20 min
     const old = planState({ source: 'live', day: DAY, now: at('11:30'), heartbeat: hb({ connected: true }, '11:00'), asOf: '11:25', plans: 3 })
     expect(old.find(b => b.id === 'stale')!.vars).toEqual({ min: 30 })
