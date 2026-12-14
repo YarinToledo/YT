@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,6 +28,9 @@ case "$a" in
   dns) echo 'pg_dump: error: could not translate host name "db.example.supabase.com" to address: nodename nor servname provided' >&2; exit 1 ;;
   conn) echo 'pg_dump: error: connection to server at "1.2.3.4", port 5432 failed: could not connect to server: Connection refused' >&2; exit 1 ;;
   auth) echo 'pg_dump: error: connection to server failed: FATAL:  password authentication failed for user "postgres"' >&2; exit 1 ;;
+  pct) echo 'pg_dump: error: invalid percent-encoded token: "secret-pw%zz"' >&2; exit 1 ;;
+  urldns) echo 'pg_dump: error: could not translate host name "postgresql://postgres:secret-pw@db.example.supabase.com" to address' >&2; exit 1 ;;
+  empty) exit 0 ;;
 esac
 `)
   writeFileSync(join(bin, 'osascript'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${root}/notified"\n`)
@@ -42,12 +45,13 @@ esac
   const run = (extra: Record<string, string> = {}) => {
     const r = spawnSync('bash', [SCRIPT], {
       encoding: 'utf8',
-      env: { PATH: `${bin}:${process.env.PATH}`, HOME: root, BACKUP_ENV_FILE: env, BACKUP_DIR: out, BACKUP_RETRY_DELAYS: '0 0 0 0 0', ...extra },
+      env: { PATH: `${bin}:${process.env.PATH}`, HOME: root, BACKUP_ENV_FILE: env, BACKUP_DIR: out, BACKUP_RETRY_DELAYS: '0 0 0 0 0', BACKUP_LOG: join(root, 'backup.log'), ...extra },
     })
     return { code: r.status, log: r.stdout + r.stderr }
   }
   const read = (f: string) => (existsSync(join(root, f)) ? readFileSync(join(root, f), 'utf8') : '')
-  return { run, calls: () => Number(read('calls') || 0), args: () => read('args'), notified: () => read('notified'), dumps: () => readdirSync(out).sort() }
+  const mode = (f: string) => statSync(join(root, f)).mode & 0o777
+  return { root, mode, run, calls: () => Number(read('calls') || 0), args: () => read('args'), notified: () => read('notified'), dumps: () => readdirSync(out).sort() }
 }
 /** The script names a dump by the local date (`date +%F`). */
 const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
@@ -118,5 +122,47 @@ describe('com.tradepilot.backup.plist', () => {
     expect(interval).not.toContain('Weekday')
     expect(interval).toMatch(/<key>Hour<\/key>\s*<integer>10<\/integer>/)
     expect(interval).toMatch(/<key>Minute<\/key>\s*<integer>0<\/integer>/)
+  })
+})
+
+describe('backup-db.sh keeps the password out of the log (qa follow-up to #79)', () => {
+  it('never copies pg_dump\'s message: a percent-encoding error that echoes the password is logged as its class only', () => {
+    const s = setup(['pct'])
+    const r = s.run()
+    expect(r.code).toBe(1)
+    expect(s.calls()).toBe(1) // not a network error: no retry
+    expect(r.log).toMatch(/pg_dump failed \(other\)/)
+    expect(r.log).not.toContain('secret-pw')
+  })
+  it('a network error that names the connection string is retried and logged as its class only', () => {
+    const s = setup(['urldns', 'ok'])
+    const r = s.run()
+    expect(r.code).toBe(0)
+    expect(s.calls()).toBe(2)
+    expect(r.log).toMatch(/pg_dump failed \(network\)/)
+    expect(r.log).not.toMatch(/secret-pw|postgresql:\/\//)
+  })
+  it('an authentication error is logged as auth', () => {
+    const r = setup(['auth']).run()
+    expect(r.log).toMatch(/pg_dump failed \(auth\)/)
+    expect(r.log).not.toMatch(/FATAL|postgres"/)
+  })
+  it('makes the log file and the dumps private (600)', () => {
+    const s = setup(['ok'])
+    writeFileSync(join(s.root, 'backup.log'), 'older line\n')
+    chmodSync(join(s.root, 'backup.log'), 0o644)
+    expect(s.run().code).toBe(0)
+    expect(s.mode('backup.log')).toBe(0o600)
+    expect(s.mode(`dumps/${today}.sql.gz`)).toBe(0o600)
+  })
+})
+
+describe('backup-db.sh refuses an empty dump (qa follow-up to #79)', () => {
+  it('pg_dump exiting 0 with no output keeps nothing and fails', () => {
+    const s = setup(['empty'], [{ name: '2026-01-01.sql.gz', ageDays: 9 }])
+    const r = s.run()
+    expect(r.code).toBe(1)
+    expect(s.dumps()).toEqual(['2026-01-01.sql.gz'])
+    expect(r.log).toMatch(/empty or corrupt/)
   })
 })

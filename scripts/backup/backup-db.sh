@@ -6,7 +6,13 @@
 # and keeps the newest BACKUP_KEEP files. Reads SUPABASE_DB_URL from scripts/backup/.env.
 # A DNS or connection error (the Mac just woke, no network yet) is retried for about 15 minutes; any other error fails
 # at once. When a run fails and no dump is newer than 8 days, a macOS notification says so. Every log line is stamped.
+# pg_dump's own error text is never logged (it can hold the password), only its class: network, auth or other.
 set -euo pipefail
+# Dumps, temp files and the log are readable by this user only.
+umask 077
+LOG_FILE="${BACKUP_LOG:-$HOME/Library/Logs/tradepilot-backup.log}"
+# launchd creates the log before the script runs, with its own permissions; make it private.
+[[ -f "$LOG_FILE" ]] && chmod 600 "$LOG_FILE" 2>/dev/null || true
 
 log() { printf '[%s] backup-db: %s\n' "$(date '+%F %T %Z')" "$*"; }
 
@@ -48,7 +54,7 @@ STALE_DAYS=8     # no dump younger than this after a failed run: alert
 recent_dump() { find "$BACKUP_DIR" -maxdepth 1 -name '????-??-??.sql.gz' -mtime "-$1" 2>/dev/null | sort | tail -n 1; }
 
 notify_stale() {
-  local msg="No database backup in the last $STALE_DAYS days. See ~/Library/Logs/tradepilot-backup.log"
+  local msg="No database backup in the last $STALE_DAYS days. See the backup log in ~/Library/Logs"
   log "ALERT: $msg"
   # The message is fixed text: never the connection string or pg_dump's output.
   if command -v osascript >/dev/null 2>&1; then
@@ -105,15 +111,19 @@ ERR="$(mktemp)"
 
 # A network error the first minutes after wake (DNS not ready, no route, refused, timeout) is worth another try;
 # authentication, permission or a missing table is not.
+AUTH_ERROR='password authentication failed|authentication failed|permission denied|no pg_hba.conf entry|role .* does not exist|SSL'
 NETWORK_ERROR='could not translate host name|could not connect|connection refused|connection timed out|timeout expired|network is unreachable|no route to host|server closed the connection unexpectedly|temporary failure in name resolution|nodename nor servname'
 attempts=$(( ${#RETRY_DELAYS[@]} + 1 ))
 for (( i = 1; i <= attempts; i++ )); do
   if pg_dump "$SUPABASE_DB_URL" --data-only --no-owner --no-privileges "${TABLE_ARGS[@]}" 2>"$ERR" | gzip -9 > "$TMP"; then
     break
   fi
-  # pg_dump's own message, minus anything that looks like a connection string.
-  sed -E 's#postgres(ql)?://[^[:space:]"]*#<db-url>#g' "$ERR" >&2
-  if ! grep -qiE "$NETWORK_ERROR" "$ERR"; then
+  # Only the class of the error: pg_dump's text can hold the password (a URL, or an invalid percent-encoded token).
+  if grep -qiE "$NETWORK_ERROR" "$ERR"; then kind=network
+  elif grep -qiE "$AUTH_ERROR" "$ERR"; then kind=auth
+  else kind=other; fi
+  log "pg_dump failed ($kind); its message is not logged because it can contain the password." >&2
+  if [[ $kind != network ]]; then
     log "attempt $i failed: not a network error; not retrying." >&2
     exit 1
   fi
@@ -125,8 +135,9 @@ for (( i = 1; i <= attempts; i++ )); do
   log "attempt $i of $attempts failed (network); retrying in ${wait_s}s." >&2
   sleep "$wait_s"
 done
-# An empty or truncated dump must not replace a good one.
-if [[ ! -s "$TMP" ]] || ! gzip -t "$TMP"; then
+# An empty or truncated dump must not replace a good one. gzip of no input is still a valid, non-empty file, so
+# check that the uncompressed dump has data.
+if [[ ! -s "$TMP" ]] || ! gzip -t "$TMP" || [[ "$(gzip -cd "$TMP" | head -c 1 | wc -c | tr -d ' ')" != 1 ]]; then
   log "dump is empty or corrupt; nothing kept." >&2
   exit 1
 fi
