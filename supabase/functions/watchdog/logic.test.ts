@@ -235,3 +235,26 @@ describe('data held by another IBKR login', () => {
     expect(decide(beat('2026-12-02T16:00:00Z', false), prev, at('2026-12-02T16:00:00Z')).text).toContain('TWS לא מחובר')
   })
 })
+
+describe('TWS logged in to a live account (worker refuses: paper only)', () => {
+  const b = parseBeat({ v: 2, connected: false, blocked: false, live_account: true }, '2026-12-02T15:58:00Z')!
+  it('reads live_account from the heartbeat', () => {
+    expect(b).toEqual({ at: '2026-12-02T15:58:00Z', connected: false, liveAccount: true })
+    expect(parseBeat({ v: 2, connected: false, live_account: 'yes' }, '2026-12-02T15:58:00Z')).toEqual({ at: '2026-12-02T15:58:00Z', connected: false })
+  })
+  it('tells at once (no DISCONNECT_CONFIRM_MIN wait) that TWS is on a live account, not that it is disconnected', () => {
+    const d = decide(b, INITIAL_STATE, at('2026-12-02T15:59:00Z'))
+    expect(d.send).toBe('down')
+    expect(d.next.status).toBe('disconnected')
+    expect(d.text).toContain('חשבון live')
+    expect(d.text).toContain('paper')
+    expect(d.text).not.toContain('TWS לא מחובר')
+    expect(d.text).not.toContain('מכשיר אחר')
+  })
+  it('back on paper: the usual message that TWS is connected again', () => {
+    const d = decide(b, INITIAL_STATE, at('2026-12-02T15:59:00Z'))
+    const back = decide(beat('2026-12-02T16:20:00Z', true), d.next, at('2026-12-02T16:20:00Z'))
+    expect(back.send).toBe('back')
+    expect(back.text).toContain('TWS מחובר שוב')
+  })
+})

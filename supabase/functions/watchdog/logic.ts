@@ -23,6 +23,8 @@ export interface Beat {
   at: string                   // the row's created_at, else the worker's own `at`
   connected: boolean | null    // payload.connected (TWS connected, its link to IBKR up, and the data not held elsewhere)
   blocked?: boolean            // payload.blocked: another IBKR login holds the market data (worker.py BLOCK)
+  liveAccount?: boolean        // payload.live_account: the worker refused TWS because it is logged in to a live account
+                               // (paper only); then connected and blocked are both false
 }
 
 /** The stored state (table worker_watchdog, one row). */
@@ -64,7 +66,10 @@ export function parseBeat(payload: unknown, createdAt: unknown): Beat | null {
   const p = payload as Record<string, unknown>
   const at = okTime(createdAt) ?? okTime(p.at)
   if (!at) return null
-  return { at, connected: typeof p.connected === 'boolean' ? p.connected : null, ...(p.blocked === true ? { blocked: true } : {}) }
+  return {
+    at, connected: typeof p.connected === 'boolean' ? p.connected : null,
+    ...(p.blocked === true ? { blocked: true } : {}), ...(p.live_account === true ? { liveAccount: true } : {}),
+  }
 }
 
 /** A stored state row (snake_case) → WatchState; anything unusable → INITIAL_STATE. */
@@ -159,11 +164,13 @@ export function decide(beat: Beat | null, prev: WatchState, now: number): Decisi
   if (check.status === 'disconnected') {
     // hysteresis: wait until the disconnect has lasted DISCONNECT_CONFIRM_MIN; a connected beat in between clears it
     const pending = prev.since ?? beat?.at ?? nowIso
-    if (now - Date.parse(pending) < DISCONNECT_CONFIRM_MIN * 60_000) {
+    // A live-account refusal is the worker's own decision, not a flaky link: no reason to wait before telling the user.
+    const live = beat?.liveAccount === true
+    if (!live && now - Date.parse(pending) < DISCONNECT_CONFIRM_MIN * 60_000) {
       return { send: null, text: null, next: { ...base, status: 'ok', since: pending }, check }
     }
     return {
-      send: 'down', text: downMessage(check, pending, now, beat?.blocked === true),
+      send: 'down', text: downMessage(check, pending, now, beat?.blocked === true, live),
       next: { ...base, status: 'disconnected', since: pending, lastSent: nowIso }, check,
     }
   }
@@ -203,7 +210,13 @@ const WINDOW_HE: Record<Window['kind'], string> = {
   closed: 'ביום ללא מסחר',
 }
 
-export function downMessage(check: Check, since: string | null, now: number, blocked = false): string {
+export function downMessage(check: Check, since: string | null, now: number, blocked = false, liveAccount = false): string {
+  if (check.status === 'disconnected' && liveAccount) {
+    return [
+      `⛔ <b>TOLEDO TRADING TEAM</b>: TWS מחובר לחשבון live, וה-worker סירב להתחבר אליו מאז ${since ? israelStamp(since, now) : 'עכשיו'} (שעון ישראל).`,
+      'ה-worker עובד רק מול חשבון paper. אין נתונים חדשים ולא יגיעו התראות תוכנית עד ש-TWS יתחבר עם משתמש ה-paper.',
+    ].join('\n')
+  }
   if (check.status === 'disconnected' && blocked) {
     return [
       `⚠️ <b>TOLEDO TRADING TEAM</b>: IBKR מעביר את נתוני השוק למכשיר אחר מאז ${since ? israelStamp(since, now) : 'עכשיו'} (שעון ישראל), כי החשבון פתוח שם.`,
