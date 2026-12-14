@@ -214,7 +214,7 @@ export const LONGTERM_HE: Record<string, string> = {
   'The dividend for the latest year is missing.': 'חסר נתון דיבידנד לשנה האחרונה.',
   'The dividend stopped in FY{y} (reported 0).': 'הדיבידנד הופסק ב־FY{y} (דווח 0).',
   'The dividend stopped in the latest fiscal year (reported 0).': 'הדיבידנד הופסק בשנת הכספים האחרונה (דווח 0).',
-  'No dividend in the last two years (stopped?); 0 assumed.': 'לא שולם דיבידנד בשנתיים האחרונות (הופסק?); הונח 0.',
+  'No dividend in the last two years (paid before); 0 assumed.': 'לא שולם דיבידנד בשנתיים האחרונות (שולם בעבר); הונח 0.',
   'No dividend since FY{y} at least (paid before); 0 assumed.': 'לא שולם דיבידנד מאז FY{y} לפחות (שולם בעבר); הונח 0.',
   'The dividend stopped (reported 0).': 'הדיבידנד הופסק (דווח 0).',
   'By FY{y}: the TTM has no full dividend line.': 'לפי FY{y}: ל־TTM אין נתון דיבידנד מלא.',

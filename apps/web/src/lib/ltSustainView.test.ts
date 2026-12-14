@@ -20,9 +20,11 @@ describe('sustainNotes: why the number is what it is (damodaran-additions-spec �
   it('the same without a known year says "the latest fiscal year", and never invents one', () => {
     expect(keys(gs({ div: 'stopped', divBasis: 'fy0', payout: 0 }))).toContain('The dividend stopped in the latest fiscal year (reported 0).')
   })
-  it('no dividend line in the last two years but an older one paid: "stopped?", 0 assumed (not "reported 0")', () => {
+  it('no dividend line in the last two years but an older one paid: "paid before", 0 assumed (not "stopped?", not "reported 0")', () => {
     const k = keys(gs({ div: 'stopped', divBasis: null, payout: 0 }))
-    expect(k).toContain('No dividend in the last two years (stopped?); 0 assumed.')
+    expect(k).toContain('No dividend in the last two years (paid before); 0 assumed.')
+    expect(translate('he', 'No dividend in the last two years (paid before); 0 assumed.')).toBe('לא שולם דיבידנד בשנתיים האחרונות (שולם בעבר); הונח 0.')
+    expect(k.join()).not.toContain('stopped?')
     expect(k.join()).not.toContain('reported 0')
   })
   it('no dividend in FY0 and FY−1, an older year paid: with the year, "no dividend since FY{y−1} at least", never "stopped in FY"', () => {
@@ -77,6 +79,12 @@ describe('SustainNote', () => {
     expect(html(s, 0.21)).not.toContain('lt-sust-warn')
     expect(html(s, 0.23)).toContain('lt-sust-warn')
     expect(html(s, 0.23)).toContain('upper bound')
+  })
+  it('JPM (qa): no dividend tag, gSustMax 18.32%, g 25%: the bound line and the warning', () => {
+    const h = html(gs({ div: 'missing', why: 'no_div_tag', roe: 0.1832, payout: null, gSust: null, gSustBB: null, gSustMax: 0.1832 }), 0.25)
+    expect(h).toContain('at most 18.3% (upper bound: ROE)')
+    expect(h).toContain('Dividend unknown (no tag in the SEC filings)')
+    expect(h).toContain('lt-sust-warn')
   })
   it('stopped in FY0 shows the year', () => {
     expect(html(gs({ div: 'stopped', divBasis: 'fy0', payout: 0, gSust: 0.2, gSustBB: 0.2 }), 0.1, '2025')).toContain('The dividend stopped in FY2025 (reported 0).')

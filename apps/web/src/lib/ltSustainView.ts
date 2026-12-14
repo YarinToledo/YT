@@ -20,7 +20,7 @@ export function sustainNotes(gs: LtSustain, fyYear: string | null): SustainNoteT
     else if (gs.divBasis === 'ttm') out.push({ key: 'The dividend stopped (reported 0).' })
     else {
       const prev = fyYear && /^\d{4}$/.test(fyYear) ? String(Number(fyYear) - 1) : null
-      out.push(prev ? { key: 'No dividend since FY{y} at least (paid before); 0 assumed.', vars: { y: prev } } : { key: 'No dividend in the last two years (stopped?); 0 assumed.' })
+      out.push(prev ? { key: 'No dividend since FY{y} at least (paid before); 0 assumed.', vars: { y: prev } } : { key: 'No dividend in the last two years (paid before); 0 assumed.' })
     }
   } else if (gs.divBasis === 'fy0') {
     out.push(fy('By FY{y}: the TTM has no full dividend line.', 'By the latest fiscal year: the TTM has no full dividend line.'))
@@ -44,7 +44,7 @@ export const SUSTAIN_KEYS: readonly string[] = [
   'The dividend for the latest year is missing.',
   'The dividend stopped in FY{y} (reported 0).',
   'The dividend stopped in the latest fiscal year (reported 0).',
-  'No dividend in the last two years (stopped?); 0 assumed.',
+  'No dividend in the last two years (paid before); 0 assumed.',
   'No dividend since FY{y} at least (paid before); 0 assumed.',
   'The dividend stopped (reported 0).',
   'By FY{y}: the TTM has no full dividend line.',
