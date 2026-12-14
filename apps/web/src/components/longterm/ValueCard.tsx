@@ -1,6 +1,7 @@
-import { useMemo, type ReactElement } from 'react'
+import { useId, useMemo, useState, type ReactElement } from 'react'
 import { useT } from '../../lib/i18n'
-import type { LtLifeCycle } from '../../lib/ltTypes'
+import type { LtLifeCycle, LtMetrics } from '../../lib/ltTypes'
+import { gCurrencyWarning, gUsd } from '../../lib/ltCurrency'
 import { calculatorValidity } from '../../lib/ltValidity'
 import { ValidityNote } from './LifeCycle'
 import { money, num2, signedPct } from '../../lib/format'
@@ -46,7 +47,7 @@ const SRC_SECOND = 'lesson5-options@1:18:18–1:25:04'
  * margin over the price, the implied %/year, the pass against the minimum margin and the warnings. With `inputs`
  * passed, it adds lesson 5's second way (invest3 §3.2) and the workshops' relative checks (PEG, forward path, GAAP gap,
  * the "P/E under 10" anchor; invest3 §2.6), and labels the method the value rule gates on (value.method). */
-export default function ValueCard({ outcome, criteria, price, epsNote, inputs, eps, asOf, rules, lc }: {
+export default function ValueCard({ outcome, criteria, price, epsNote, inputs, eps, asOf, rules, lc, currency }: {
   outcome: ValueOutcome
   criteria: LtCriteria
   price: number | null
@@ -62,6 +63,8 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
   rules?: RuleResult[] | null
   /** The company's life-cycle stage (m.lc): the "validity range" line next to the calculator. Information only. */
   lc?: LtLifeCycle | null
+  /** The filings' currency and flags (m.cur, m.flags): the g currency warning. Information only. */
+  currency?: Pick<LtMetrics, 'cur' | 'flags'> | null
 }) {
   const t = useT()
   const min = criteria.value.minMarginPct, pref = criteria.value.preferredMarginPct
@@ -78,6 +81,8 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
   // "Validity range": how far the calculator fits the company's life-cycle stage (life-cycle-stage-spec §5, G2).
   const validity = calculatorValidity(lc)
   const validityLine = validity && <p className="lt-validity-line"><span className="subtle">{t('Validity range')}:</span> <ValidityNote v={validity} /></p>
+  const curWarn = gCurrencyWarning(currency)
+  const curNote = curWarn && <CurrencyNote cur={curWarn.cur} ltgPct={inputs?.ltgPct ?? null} />
 
   let course: ReactElement
   if (!outcome.ok) {
@@ -86,6 +91,7 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
         <h3 className="card-title">{t('Course calculator')}</h3>
         {extra && gateNote}
         {validityLine}
+        {curNote}
         <p className="warning">{t('The calculator needs: {list}', { list: outcome.missing.map(m => t(MISSING_TEXT[m])).join(', ') })}</p>
         <p className="hint">{t('Fair value = EPS × (1 + growth)^5 × P/E ÷ (1 + WACC)^5; margin = fair value ÷ price − 1 (invest-summary@00:19–03:07).')}</p>
       </article>
@@ -102,6 +108,7 @@ export default function ValueCard({ outcome, criteria, price, epsNote, inputs, e
         </div>
         {extra && gateNote}
         {validityLine}
+        {curNote}
         <div className="lt-tiles">
           <div className="lt-tile"><span>{t('Fair value (middle)')}</span><b dir="ltr">{money(v.fair.mid)}</b></div>
           <div className="lt-tile"><span>{t('Margin over the price')}</span><b dir="ltr" className={v.pass ? 'positive' : 'warn'}>{pc(v.marginPct.mid)}</b></div>
@@ -317,5 +324,34 @@ function RelativeCard({ criteria: c, price, eps, inputs, asOf, rules }: {
       )}
       <p className="hint">{t('P/E basis: adjusted TTM EPS when typed, else GAAP TTM (assumption). Score and info checks; none of them gates.')}</p>
     </article>
+  )
+}
+
+/** The g currency warning (damodaran-additions-spec §ג, Damodaran V-s8): the filings are in another currency, or the
+ * company files a 20-F / 40-F. Two optional inflation fields with no defaults; with both, g in dollars is shown as
+ * information. Nothing is saved and the calculator keeps the g that was entered. */
+function CurrencyNote({ cur, ltgPct }: { cur: string; ltgPct: number | null }) {
+  const t = useT()
+  const id = useId()
+  const [us, setUs] = useState('')
+  const [local, setLocal] = useState('')
+  const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')) / 100)
+  const gu = gUsd(ltgPct == null ? null : ltgPct / 100, num(us), num(local))
+  return (
+    <div className="warning lt-cur">
+      <p>{cur === 'USD'
+        ? <>{t('Foreign filer: the filings are in dollars, but the business may grow in a local currency.')} {t('A WACC in dollars needs g in dollars:')}</>
+        : t('The filings are in {cur}. If the g entered is EPS growth in the local currency, a WACC in dollars needs g in dollars:', { cur })}</p>
+      <p className="lt-formula" dir="ltr">g_USD = (1 + g_local) × (1 + π_US) ÷ (1 + π_local) − 1</p>
+      <div className="lt-cur-fields">
+        <label htmlFor={`${id}-us`}>{t('US inflation % (optional)')}</label>
+        <input id={`${id}-us`} inputMode="decimal" dir="ltr" value={us} onChange={e => setUs(e.target.value)} />
+        <label htmlFor={`${id}-loc`}>{t('Local inflation % (optional)')}</label>
+        <input id={`${id}-loc`} inputMode="decimal" dir="ltr" value={local} onChange={e => setLocal(e.target.value)} />
+      </div>
+      <p className="hint">{gu == null
+        ? t('No inflation rate is filled in for you: enter both to see g in dollars.')
+        : t('g in dollars: {g}. Information only: the calculator uses the g entered.', { g: signedPct(gu, 2) })}</p>
+    </div>
   )
 }
