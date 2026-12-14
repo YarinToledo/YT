@@ -14,6 +14,7 @@ import { OPPORTUNITIES_HE } from './opportunities-he'
 import { ANALYZE_HE } from './analyze-he'
 import { TIMESTATS_HE } from './timestats-he'
 import { ALERTS_HE } from './alerts-he'
+import { MINI_HE } from './mini-he'
 
 export type Lang = 'en' | 'he'
 const KEY = 'tradepilot-lang'
@@ -38,6 +39,7 @@ const HE: Record<string, string> = {
   ...ANALYZE_HE,
   ...TIMESTATS_HE,
   ...ALERTS_HE,
+  ...MINI_HE,
   "Unrealized P&L": "רווח והפסד לא ממומש",
   "Estimated portfolio value": "שווי תיק משוער",
   "Based on recorded capital and trades \u00b7 USD": "לפי ההון והעסקאות שנרשמו · דולר",
