@@ -40,3 +40,34 @@ export async function reserveAiRoute(route: AiRoute, day: string, env: { url: st
   const next = count(await r.json(), max)
   return next === null ? null : { today: next, max }
 }
+
+export type AiGate =
+  | { deny: { status: 429 | 502; body: Record<string, unknown> } }
+  | { allow: { today: number; max: number }; prune: boolean }
+
+/** What a Claude route answers before Claude runs. The counter unreachable, failing or unconfigured → 502 (fail
+ * closed: Claude is not called); the cap used up → 429; otherwise allow. Old counters are pruned on the day's first
+ * call only (prune), not on every call. */
+export async function aiGate(route: AiRoute, day: string, env: { url: string; serviceKey: string }, fetcher: Fetch = fetch): Promise<AiGate> {
+  let usage: { today: number; max: number } | null
+  try { usage = await reserveAiRoute(route, day, env, fetcher) } catch {
+    return { deny: { status: 502, body: { error: 'Usage counter unavailable' } } }
+  }
+  if (!usage) {
+    const max = AI_ROUTE_MAX[route]
+    return { deny: { status: 429, body: { error: 'Daily AI limit reached', key: 'ai_daily_max', route, usage: { today: max, max } } } }
+  }
+  return { allow: usage, prune: usage.today === 1 }
+}
+
+/** The site sends at most 12 (HotStocks runRank); a little room above that. */
+export const RANK_MAX_CANDIDATES = 20
+/** Why a rank request is refused before it uses the cap, or null when it may go on. */
+export function rankRequestError(rank: unknown): string | null {
+  const r = rank && typeof rank === 'object' ? rank as { candidates?: unknown; trader?: unknown } : null
+  const c = r?.candidates
+  if (!Array.isArray(c) || c.length === 0 || c.length > RANK_MAX_CANDIDATES) return 'Invalid candidates'
+  if (!c.every(x => x && typeof x === 'object' && typeof (x as { symbol?: unknown }).symbol === 'string' && (x as { symbol: string }).symbol.trim())) return 'Invalid candidates'
+  if (JSON.stringify({ candidates: c, trader: r?.trader }).length > 60_000) return 'Context too large'
+  return null
+}
