@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import ValueCard from './ValueCard'
+import ImpliedHeadline from './ImpliedHeadline'
 import InputsForm from './InputsForm'
 import { SourceChips } from './RulesTab'
 import { LifeCycleCard, StageChip, ValidityNote } from './LifeCycle'
@@ -248,6 +249,7 @@ function StockView({ ctx, s, screen }: { ctx: LtCtx; s: string; screen: LtScreen
           <dt>{t('Sector')}</dt><dd>{sector ?? '—'}{sectorSrc && <span className="subtle"> · {sectorSrc}</span>}</dd>
           <dt>{t('P/E today')}</dt><dd dir="ltr">{px != null && eps.eps != null && eps.eps > 0 ? num2(px / eps.eps, 1) : '—'}</dd>
         </dl>
+        <ImpliedHeadline outcome={outcome} />
         {px == null && (
           <div className="field lt-typed-price">
             <label htmlFor="lt-typed-price">{t('No price loaded. Type one to run the calculator (not saved).')}</label>
