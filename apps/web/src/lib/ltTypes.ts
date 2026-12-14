@@ -29,6 +29,35 @@ export interface Series {
   flags: string[]
 }
 
+/** Corporate life-cycle stage (ltLifeCycle, life-cycle-stage-spec §3). 'n/a' = financials; 'unknown' = missing data or
+ * an operating loss without growth (why says which). A description of the filings, not a recommendation. */
+export type LtStage = 'n/a' | 'unknown' | 'start-up' | 'young growth' | 'high growth' | 'mature growth' | 'mature stable' | 'decline'
+
+/** Stage, the measures behind it and the value-trap signs (ltLifeCycle.lifeCycle). Information only: no rule reads it.
+ * Fractions like LtMetrics. gBasis '1y' marks a provisional stage; near is the stage across a growth threshold within
+ * ±2 points. vt1 is 'check' (TTM) or 'warn' (TTM and the 3-year sum); vt2, vt3 and vt6 stay null until phase 1b. */
+export interface LtLifeCycle {
+  v: 1
+  stage: LtStage
+  why: string | null
+  near: LtStage | null
+  provisional: boolean
+  gBasis: '3y' | '1y' | null
+  g3: Num
+  g1: Num
+  gUse: Num
+  om: Num
+  omTrend: Num
+  capexInt: Num
+  roic: Num
+  fcfNi: Num
+  revM: Num
+  /** TTM end (om, capexInt, roic, revM) and the newest fiscal-year end (g3, omTrend). */
+  end: string | null
+  fyEnd: string | null
+  vt: { vt1: 'check' | 'warn' | false | null; vt2: boolean | null; vt3: boolean | null; vt4: boolean | null; vt5: boolean | null; vt6: boolean | null }
+}
+
 /** Per-company metrics (ltMetrics.computeMetrics). Income values are TTM; margins and growth are fractions. */
 export interface LtMetrics {
   v: 1
@@ -69,6 +98,8 @@ export interface LtMetrics {
   liabChg: Num
   buyback: Num
   profYears: Num
+  /** Life-cycle stage and value-trap signs; absent on metrics stored before it existed. No rule reads it. */
+  lc?: LtLifeCycle
   basis: 'ttm' | 'fy'
   end: string | null
   filed: string | null

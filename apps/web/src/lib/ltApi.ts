@@ -18,6 +18,7 @@ import {
 import { barCloses, toCloses, type Closes } from './ltTrack'
 import type { LtCriteria } from './ltCriteria'
 import { courseValue, valueOpts, type ValueOutcome } from './ltValue'
+import { toLifeCycle } from './ltLifeCycle'
 import { orderRows, screenOne, sectorStats, valueCtx, type LtRulesCtx, type SectorStats } from './ltRules'
 import type { Trade } from './types'
 import { calendarKnown, prevSessionDay, sessionsBetween } from './marketClock'
@@ -92,6 +93,9 @@ export function toMetrics(r: Record<string, unknown>): LtMetrics | null {
   out.end = str(m.end)
   out.filed = str(m.filed)
   out.flags = Array.isArray(m.flags) ? m.flags.filter((f): f is string => typeof f === 'string') : []
+  const lc = toLifeCycle(m.lc)
+  if (lc) out.lc = lc
+  else delete out.lc
   return out
 }
 

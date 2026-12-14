@@ -2,6 +2,7 @@
  * Margins, growth and ratios are fractions. A value that needs a missing or non-positive input is null, never guessed:
  * the rules then show na/unknown. Price is USD, so cap, P/E and P/S are null when the filings use another currency. */
 import type { LtMetrics, Num, Series } from './ltTypes'
+import { lifeCycle } from './ltLifeCycle'
 
 /** |price/EPS − cap/NI| above this share of price/EPS marks mixed share classes (A). It cannot catch an ADR ratio: a
  * per-ADS price against per-ordinary-share EPS and share count skews both sides alike. Foreign filers (20-F/40-F) are
@@ -69,11 +70,13 @@ export function computeMetrics(i: MetricsInput): LtMetrics {
   const fy = s?.fy ?? []
   const cashAll = ok(b?.cash) ? b!.cash! + (b!.sti ?? 0) : null
   const debt = b?.debt ?? null
+  const om = divPos(t?.op, rev)
+  const revY = growth(rev, p?.rev)
   return {
     v: 1, s: i.s, name: i.name, sector: i.sector, sectorSrc: i.sectorSrc, fin, cur: s?.currency ?? 'USD',
     price, day: i.day, cap, rev, ni, eps, ocf, fcf,
-    gm: gmOf(t ?? undefined), om: divPos(t?.op, rev), nm: divPos(ni, rev), ocfm: divPos(ocf, rev),
-    revY: growth(rev, p?.rev), revQ: growth(s?.q?.cur.rev, s?.q?.yearAgo?.rev), epsY: growth(eps, p?.eps), fcfY: growth(fcf, fcfPrev),
+    gm: gmOf(t ?? undefined), om, nm: divPos(ni, rev), ocfm: divPos(ocf, rev),
+    revY, revQ: growth(s?.q?.cur.rev, s?.q?.yearAgo?.rev), epsY: growth(eps, p?.eps), fcfY: growth(fcf, fcfPrev),
     pe: v.pe, ps: v.ps,
     cashDebt: ok(debt) && debt > 0 ? div(cashAll, debt) : null,
     debtCap: divPos(debt, cap),
@@ -87,6 +90,7 @@ export function computeMetrics(i: MetricsInput): LtMetrics {
     liabChg: b && s?.balPrev ? sub(divPos(b.liab, b.assets), divPos(s.balPrev.liab, s.balPrev.assets)) : null,
     buyback: t?.buyback ?? null,
     profYears: fy.length ? fy.filter(y => ok(y.ni) && y.ni > 0).length : null,
+    lc: lifeCycle({ series: s, fin, revY, om, fcf, ni, buyback: t?.buyback ?? null }),
     basis: t?.basis ?? 'fy', end: t?.end ?? null, filed: s?.src.ni?.filed ?? s?.src.rev?.filed ?? null,
     flags: [...flags].sort(),
   }
