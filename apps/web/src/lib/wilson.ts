@@ -18,7 +18,7 @@ export function wilson(p: number | null | undefined, n: number): { lo: number; h
 
 /** The English keys WinRange shows, for the Hebrew test. */
 export const WILSON_KEYS: readonly string[] = [
-  'range {lo}–{hi} · n={n}',
+  'range {range} · n={n}',
   'small sample',
   'no sample',
   '95% range of the win rate (Wilson). Past trades; it does not predict the next ones.',

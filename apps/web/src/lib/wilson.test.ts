@@ -41,7 +41,8 @@ describe('WinRange', () => {
   const html = (p: number | null, n: number) => renderToStaticMarkup(createElement(LangProvider, null, createElement(WinRange, { p, n })))
   it('n ≥ 20: the range and n, not grey', () => {
     const h = html(0.56, 50)
-    expect(h.replace(/[\u2066-\u2069]/g, '')).toContain('42%–69%')
+    // The whole range is one left-to-right isolate, so a right-to-left line cannot reorder its two ends.
+    expect(h).toContain('\u206642%–69%\u2069')
     expect(h).toContain('n=50')
     expect(h).not.toContain('small')
   })
@@ -53,7 +54,7 @@ describe('WinRange', () => {
     expect(html(null, 0)).not.toContain('NaN')
   })
   it('every new text has Hebrew', () => {
-    for (const k of WILSON_KEYS) expect(translate('he', k, { lo: '1%', hi: '2%', n: 3 })).not.toBe(translate('en', k, { lo: '1%', hi: '2%', n: 3 }))
+    for (const k of WILSON_KEYS) expect(translate('he', k, { range: '1%–2%', n: 3 })).not.toBe(translate('en', k, { range: '1%–2%', n: 3 }))
   })
 })
 

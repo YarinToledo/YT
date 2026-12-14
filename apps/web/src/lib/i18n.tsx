@@ -42,7 +42,7 @@ const HE: Record<string, string> = {
   ...ALERTS_HE,
   ...MINI_HE,
   ...LIFECYCLE_HE,
-  'range {lo}–{hi} · n={n}': 'טווח {lo}–{hi} · n={n}',
+  'range {range} · n={n}': 'טווח {range} · n={n}',
   'small sample': 'מדגם קטן',
   'no sample': 'אין מדגם',
   '95% range of the win rate (Wilson). Past trades; it does not predict the next ones.': 'טווח 95% לאחוז ההצלחה (Wilson). עסקאות עבר; הוא לא חוזה את הבאות.',
