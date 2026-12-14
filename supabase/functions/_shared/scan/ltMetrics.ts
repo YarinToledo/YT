@@ -5,6 +5,7 @@
 import type { LtMetrics, Num, Series } from './ltTypes.ts'
 import { lifeCycle } from './ltLifeCycle.ts'
 import { industry } from './ltIndustry.ts'
+import { sustainableGrowth } from './ltSustainable.ts'
 
 /** |price/EPS − cap/NI| above this share of price/EPS marks mixed share classes (A). It cannot catch an ADR ratio: a
  * per-ADS price against per-ordinary-share EPS and share count skews both sides alike. Foreign filers (20-F/40-F) are
@@ -97,6 +98,7 @@ export function computeMetrics(i: MetricsInput): LtMetrics {
     profYears: fy.length ? fy.slice(0, 4).filter(y => ok(y.ni) && y.ni > 0).length : null,
     lc: lifeCycle({ series: s, fin, revY, om, fcf, ni, buyback: t?.buyback ?? null }),
     ind: s ? industry(s, { sector: i.sector, subIndustry: i.subIndustry, sic: i.sic }) : undefined,
+    gs: sustainableGrowth(s) ?? undefined,
     basis: t?.basis ?? 'fy', end: t?.end ?? null, filed: s?.src.ni?.filed ?? s?.src.rev?.filed ?? null,
     flags: [...flags].sort(),
   }
