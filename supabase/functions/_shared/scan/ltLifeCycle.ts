@@ -113,13 +113,14 @@ export function lifeCycle(i: LifeCycleInput): LtLifeCycle {
   const g1 = ok(i.revY) ? i.revY : null
   const gUse = g5 ?? g3 ?? g1
   const gBasis: LtLifeCycle['gBasis'] = g5 !== null ? '5y' : g3 !== null ? '3y' : g1 !== null ? '1y' : null
-  // Fiscal-year operating margins clamped to ±LC_OM_CLAMP (omC); `last` is the oldest kept year up to FY−3 (FY−2 at least).
+  // Fiscal-year operating margins clamped to ±LC_OM_CLAMP (omC). v2.2: `last`, the start of the window for decline and
+  // VT5, is the growth window: FY−5 on a 5-year basis, FY−3 on 3 years, else the oldest kept year (FY−2 at least).
   const omC = (k: number): Num => {
     const m = fy.length > k ? divPos(fy[k].op, fy[k].rev) : null
     return ok(m) ? Math.max(-LC_OM_CLAMP, Math.min(LC_OM_CLAMP, m)) : null
   }
-  const last = Math.min(fy.length - 1, 3)
-  const om0 = omC(0), om2 = omC(2), omLast = last >= 2 ? omC(last) : null
+  const last: number | null = gBasis === '5y' ? 5 : gBasis === '3y' ? 3 : fy.length >= 3 ? fy.length - 1 : null
+  const om0 = omC(0), om2 = omC(2), omLast = last !== null ? omC(last) : null
   const baseOk = fy.length > 2 && ok(fy[0].rev) && ok(fy[2].rev) && fy[0].rev > 0 && fy[2].rev >= LC_TREND_BASE * fy[0].rev
   const omTrend = ok(om0) && ok(om2) && baseOk ? om0 - om2 : null
   const om = i.fin ? null : ok(i.om) ? i.om : null
@@ -164,7 +165,7 @@ export function lifeCycle(i: LifeCycleInput): LtLifeCycle {
   const vt6 = !ok(i.buyback) || !ok(sh0) || !ok(sh1) ? null : i.buyback > 0 && sh0 >= sh1
   const vt4 = ok(gUse) ? gUse < LC_INFL : null
   // VT5: with six fiscal years (phase 1b), the least-squares slope of the clamped margins ≤ −LC_VT5_SLOPE a year;
-  // otherwise the newest margin at least LC_VT5_DROP below the oldest kept (FY−3, else FY−2).
+  // otherwise the newest margin at least LC_VT5_DROP below the margin at `last` (v2.2: the growth window).
   const ys = fy.length >= 6 ? [0, 1, 2, 3, 4, 5].map(omC) : []
   const slope = ys.length === 6 && ys.every(ok) ? marginSlope(ys as number[]) : null
   const vt5 = slope !== null ? slope <= -LC_VT5_SLOPE : ok(om0) && ok(omLast) ? om0 <= omLast - LC_VT5_DROP : null

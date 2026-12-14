@@ -29,6 +29,45 @@ const input = (s: Series, over: Partial<LifeCycleInput> = {}): LifeCycleInput =>
 const steady = (g: number, m: number): [number, number][] =>
   [0, 1, 2, 3].map(k => { const r = 1000 / (1 + g) ** k; return [r, r * m] })
 
+describe('v2.2: `last` follows the growth window (decline and VT5)', () => {
+  // Operating margins in %, newest first, flat revenue so g5 = 0 and gBasis = '5y' (last = FY−5).
+  const at = (ms: number[], over: Partial<LifeCycleInput> = {}) =>
+    lifeCycle(input(series(ms.map(m => [1000, 10 * m] as [number, number])), { revY: 0, ...over }))
+  it('(a) [−10, −4, −3, −2, +2, +3]: 2 of 5 prior years profitable → unknown, loss without growth', () => {
+    const lc = at([-10, -4, -3, -2, 2, 3])
+    expect(lc.gBasis).toBe('5y')
+    expect(lc.stage).toBe('unknown')
+    expect(lc.why).toBe('loss_no_growth')
+  })
+  it('(b) [−10, −4, −3, +1, +2, +3]: FY−5 profitable, 3 of 5 → decline', () => {
+    expect(at([-10, -4, -3, 1, 2, 3]).stage).toBe('decline')
+  })
+  it('(c) [−10, −4, −3, +3, −2, −1]: FY−5 negative → unknown (FY−3 alone would not decide it)', () => {
+    expect(at([-10, -4, -3, 3, -2, -1]).stage).toBe('unknown')
+  })
+  it('the case that changes from v2.1: [−10, +1, +2, +3, −1, −2] was decline on FY−3, now unknown on FY−5', () => {
+    expect(at([-10, 1, 2, 3, -1, -2]).stage).toBe('unknown')
+  })
+  it('3-year basis reads FY−3; 1-year basis the oldest kept year; under three years no window', () => {
+    // four years → g3, last = FY−3
+    expect(at([-10, 1, 3, 5]).gBasis).toBe('3y')
+    expect(at([-10, 1, 3, 5]).stage).toBe('decline')
+    // three years → g1 basis, last = FY−2
+    expect(at([-10, -5, 2]).gBasis).toBe('1y')
+    expect(at([-10, -5, 2]).stage).toBe('decline')
+    // two years → no `last`: never decline by a loss after profits, VT5 null
+    expect(at([-10, 5]).stage).toBe('unknown')
+    expect(at([-10, 5]).vt.vt5).toBeNull()
+  })
+  it('VT5 on a 5-year basis without a full slope compares FY0 with FY−5', () => {
+    // a missing FY−2 margin (revenue 0) blocks the slope; FY−5 = 20%, FY0 = 16% → on
+    const s = series([[1000, 160], [1000, 170], [0, 0], [1000, 200], [1000, 200], [1000, 200]])
+    const lc = lifeCycle(input(s, { revY: 0 }))
+    expect(lc.gBasis).toBe('5y')
+    expect(lc.vt.vt5).toBe(true)
+  })
+})
+
 describe('decline v2.1: a loss after mostly profitable years', () => {
   // Operating margins in %, newest first (FY0 … FY−n), flat revenue and revY 0 so gUse = 0 (with three years gUse = g1).
   const at = (ms: number[]) => lifeCycle(input(series(ms.map(m => [1000, 10 * m] as [number, number])), { revY: 0 }))
