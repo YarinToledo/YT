@@ -4,7 +4,8 @@
 
 export const TERM_IDS = ['fair_value', 'margin', 'implied_return', 'exit_pe', 'wacc', 'g', 'roe',
   'eps', 'pe', 'peg', 'ltg', 'pb', 'ev_ebitda', 'roic', 'gross_margin', 'operating_margin', 'net_margin', 'gaap_adj', 'ocf_ni', 'fcf', 'div_yield', 'debt_cap', 'debt_equity', 'current_ratio', 'quick_ratio', 'market_cap',
-  'cagr', 'roa', 'sbc', 'moving_average', 'support_resistance', 'rsi', 'macd', 'atr', 'bollinger', 'rel_volume', 'gap', 'sc_swing', 'scr', 'scm', 'day_after', 'ssr', 'r', 'win_rate', 'expectancy', 'profit_factor', 'drawdown', 'ttm', 'qqq_spy', 'leveraged_etf', 'margin_account'] as const
+  'cagr', 'roa', 'sbc', 'moving_average', 'support_resistance', 'rsi', 'macd', 'atr', 'bollinger', 'rel_volume', 'gap', 'sc_swing', 'scr', 'scm', 'day_after', 'ssr', 'r', 'win_rate', 'expectancy', 'profit_factor', 'drawdown', 'ttm', 'qqq_spy', 'leveraged_etf', 'margin_account',
+  'implied_growth'] as const
 export type TermId = typeof TERM_IDS[number]
 
 /** formula: shown as its own left-to-right line, untranslated, so a Hebrew line cannot reorder it. */
@@ -223,7 +224,7 @@ export const GLOSSARY: Record<TermId, { title: string; def: string; formula?: st
   expectancy: {
     title: "Expectancy",
     def: "How much you make or lose on average per trade if you repeat it many times. A positive expectancy is the basic condition for a profitable strategy.",
-    formula: "Win rate × Target − (1 − Win rate) − Costs (in R)",
+    formula: "$: Net P&L ÷ Closed trades; R: Win rate × Target − (1 − Win rate) − Costs",
   },
   profit_factor: {
     title: "Profit factor",
@@ -252,6 +253,12 @@ export const GLOSSARY: Record<TermId, { title: string; def: string; formula?: st
     // Not "Margin": that key is the value margin (מרווח) on the long-term screens.
     title: "Margin account",
     def: "A loan from the broker to buy more than the account holds, with the account's securities as collateral. You can lose more than you deposited. The site warns when a position is worth more than the account equity.",
+  },
+  // The reverse DCF of #117 (glossary-en.md and glossary-he.md, learning, 15.12.2026 21:34), copied as written.
+  implied_growth: {
+    title: "Implied growth",
+    def: "The yearly EPS growth over the five years at which the calculator's fair value equals today's price exactly. Above the analysts' g means the price assumes more growth than they expect. Derived, not taught in the course.",
+    formula: "g₀ = (P × (1 + r)^5 ÷ (EPS × Exit P/E))^(1/5) − 1",
   },
 }
 
