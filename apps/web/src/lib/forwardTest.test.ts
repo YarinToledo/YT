@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { breakevenWinRate, forwardTest, latestPlans, type FtGroup } from './forwardTest'
+import { actualBreakeven, breakevenWinRate, forwardTest, latestPlans, type FtGroup } from './forwardTest'
 import { wilson } from './wilson'
 import { PLAN_STRATEGY_IDS, type Plan, type PlanStatus, type PlanStrategy, type ExitReason } from './planTypes'
 
@@ -131,5 +131,48 @@ describe('forwardTest', () => {
       B: { n: 2, wins: 1, winRate: 0.5, lo: 0.0945, hi: 0.9055, grossAvg: -0.25, netAvg: -0.45, netTotal: -0.9, breakeven: 0.4, small: true },
       notTriggered: 1, open: 1, noR: 0,
     })
+  })
+})
+
+describe('qa notes on #101', () => {
+  it('(a) break-even from the actual averages, on net R: L̄n ÷ (W̄n + L̄n), the cost is already inside net R', () => {
+    // net wins 1.3 and 0.3 → W̄n 0.8; net losses −1.2 and −0.7 → L̄n 0.95
+    expect(actualBreakeven([1.3, 0.3, -1.2, -0.7])).toBeCloseTo(0.95 / 1.75, 10)
+    expect(actualBreakeven([1.3, 0.3])).toBeNull()       // no loss
+    expect(actualBreakeven([-1.2, -0.7])).toBeNull()     // no win
+    expect(actualBreakeven(null)).toBeNull()             // no cost → no net R
+  })
+  it('(a) the actual break-even splits trades like the win rate: a small gross win that is a net loss is a loss', () => {
+    // c 0.2: nets 0.6, −1.2, −0.1 → W̄n 0.6, L̄n 0.65 (gross-based would count 0.1 as a win)
+    const g = group(forwardTest([plan({ status: 'eod', r: 0.8 }), plan({ status: 'stopped', r: -1 }), plan({ status: 'eod', r: 0.1 })], 0.2), 'scr')
+    expect(g.wins).toBe(1)
+    expect(g.breakeven).toBeCloseTo(0.4, 10)                           // target 2R
+    expect(g.breakevenActual).toBeCloseTo(0.65 / 1.25, 10)
+    expect(group(forwardTest([plan({ status: 'eod', r: 0.8 }), plan({ status: 'stopped', r: -1 })], null), 'scr').breakevenActual).toBeNull()
+  })
+  it('(b) a plan without quality is in neither A nor B but in its own group', () => {
+    const g = group(forwardTest([plan({ status: 'target', r: 2, quality: null }), plan({ status: 'stopped', r: -1, quality: 'A' })], 0.2), 'scr')
+    expect([g.n, g.byQuality.A.n, g.byQuality.B.n, g.byQuality.none.n]).toEqual([2, 1, 0, 1])
+  })
+  it('(c) targets are rounded to 0.01 before they are compared', () => {
+    const g = group(forwardTest([plan({ status: 'target', r: 2, targetR: 2.0000001 }), plan({ status: 'stopped', r: -1, targetR: 1.9999999 })], 0.2), 'scr')
+    expect(g.breakeven).toBeCloseTo(0.4, 10)
+  })
+  it('(d) net R exactly 0 is not a win', () => {
+    const g = group(forwardTest([plan({ status: 'eod', r: 0.25 })], 0.25), 'scr')
+    expect([g.n, g.wins, g.netTotal]).toEqual([1, 0, 0])
+  })
+  it('(d) a partial exit is counted once: exit.r already blends it', () => {
+    const p = { ...plan({ status: 'target', r: 1.75 }), partial: { fraction: 0.75, r: 2, price: 12, done: true, time: '11:00' } }
+    const g = group(forwardTest([p], 0.2), 'scr')
+    expect([g.n, g.grossAvg]).toEqual([1, 1.75])
+  })
+  it('(d) two rows of the same day with the same key: the closed copy wins, in either order', () => {
+    const open = plan({ key: 'k', status: 'triggered' })
+    const closed = plan({ key: 'k', status: 'target', r: 2 })
+    for (const order of [[open, closed], [closed, open]]) {
+      const out = latestPlans([{ day: '2026-12-01', plans: [order[0]] }, { day: '2026-12-01', plans: [order[1]] }])
+      expect(out.map(p => [p.key, p.status])).toEqual([['k', 'target']])
+    }
   })
 })

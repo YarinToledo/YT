@@ -12,13 +12,20 @@ import { SMALL_SAMPLE, wilson } from './wilson'
 /** One saved day of plans (a `day_plan` row's day and plans, from any symbol). */
 export interface PlanDay { day: string; plans: readonly Plan[] }
 
+/** How far a snapshot got: closed > filled > not filled. Breaks a tie between two copies of one key on the same day. */
+const progress = (p: Plan) => (p.exit != null ? 2 : p.fill != null ? 1 : 0)
+
 /** One plan per key, from the latest day it was saved on: a multi-day plan is saved again each session, and the last
- * snapshot has its outcome. Order: by first appearance in that latest-first pass. */
+ * snapshot has its outcome. Two copies on the same day: the one that got further (closed, then filled) wins, in either
+ * order. Order: by first appearance in that latest-first pass. */
 export function latestPlans(days: readonly PlanDay[]): Plan[] {
   const sorted = [...days].sort((a, b) => b.day.localeCompare(a.day))
-  const seen = new Map<string, Plan>()
-  for (const d of sorted) for (const p of d.plans) if (!seen.has(p.key)) seen.set(p.key, p)
-  return [...seen.values()]
+  const seen = new Map<string, { day: string; plan: Plan }>()
+  for (const d of sorted) for (const p of d.plans) {
+    const had = seen.get(p.key)
+    if (!had || (had.day === d.day && progress(p) > progress(had.plan))) seen.set(p.key, { day: d.day, plan: p })
+  }
+  return [...seen.values()].map(x => x.plan)
 }
 
 /** The win rate at which the expectancy (lib/expectancy.ts: p × target − (1 − p) − cost) is zero:
@@ -26,6 +33,21 @@ export function latestPlans(days: readonly PlanDay[]): Plan[] {
 export function breakevenWinRate(targetR: number | null, costR: number | null): number | null {
   if (targetR == null || !(targetR > 0) || costR == null || !Number.isFinite(costR)) return null
   return (1 + costR) / (targetR + 1)
+}
+
+/** The break-even win rate from the actual results, on net R: L̄n ÷ (W̄n + L̄n), where W̄n is the average net R of the
+ * winners (net R > 0, the win rate's own split) and L̄n the average size of the losers (net R ≤ 0, as a positive
+ * number). The cost is already inside net R, so it is not added again. Unlike breakevenWinRate it does not assume every
+ * win is the full target and every loss −1R (partial exits, eod exits), and it compares directly with winRate.
+ * Null without net R (no cost), or without at least one winner and one loser. */
+export function actualBreakeven(netRs: readonly number[] | null): number | null {
+  if (!netRs) return null
+  const wins = netRs.filter(r => r > 0)
+  const losses = netRs.filter(r => r <= 0).map(r => -r)
+  if (!wins.length || !losses.length) return null
+  const w = wins.reduce((x, y) => x + y, 0) / wins.length
+  const l = losses.reduce((x, y) => x + y, 0) / losses.length
+  return w + l > 0 ? l / (w + l) : null
 }
 
 export interface FtGroup {
@@ -42,8 +64,10 @@ export interface FtGroup {
   netAvg: number | null
   /** Sum of net R (0 with no trades); null when the cost is not known. */
   netTotal: number | null
-  /** breakevenWinRate when every trade has the same target R; else null. */
+  /** breakevenWinRate ("by the target") when every trade has the same target R (rounded to 0.01); else null. */
   breakeven: number | null
+  /** actualBreakeven ("by the actual results"). */
+  breakevenActual: number | null
 }
 
 export interface FtStrategy extends FtGroup {
@@ -54,7 +78,8 @@ export interface FtStrategy extends FtGroup {
   open: number
   /** Closed without a usable exit R (shown as not checked). */
   noR: number
-  byQuality: Record<PlanQuality, FtGroup>
+  /** A, B, and `none` for plans without a quality (in neither A nor B). */
+  byQuality: Record<PlanQuality | 'none', FtGroup>
 }
 
 export interface ForwardTest {
@@ -74,7 +99,7 @@ function summarize(trades: readonly Plan[], costR: number | null): FtGroup {
   const net = known ? gross.map(r => r - costR!) : null
   const wins = net ? net.filter(r => r > 0).length : null
   const winRate = wins != null && n > 0 ? wins / n : null
-  const targets = new Set(trades.map(p => p.targetR))
+  const targets = new Set(trades.map(p => (p.targetR == null ? null : Math.round(p.targetR * 100) / 100)))
   const target = targets.size === 1 ? [...targets][0] : null
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
   return {
@@ -85,6 +110,7 @@ function summarize(trades: readonly Plan[], costR: number | null): FtGroup {
     netAvg: net && n > 0 ? sum(net) / n : null,
     netTotal: net ? sum(net) : null,
     breakeven: n > 0 ? breakevenWinRate(target ?? null, known ? costR : null) : null,
+    breakevenActual: actualBreakeven(net),
   }
 }
 
@@ -103,6 +129,7 @@ export function forwardTest(plans: readonly Plan[], costR: number | null): Forwa
       byQuality: {
         A: summarize(trades.filter(p => p.quality === 'A'), costR),
         B: summarize(trades.filter(p => p.quality === 'B'), costR),
+        none: summarize(trades.filter(p => p.quality !== 'A' && p.quality !== 'B'), costR),
       },
     }
   })
