@@ -311,3 +311,20 @@ describe('connection state (conn, worker #95)', () => {
     for (const k of STATUS_KEYS) expect(k).not.toMatch(/\blive\b|חי/i)
   })
 })
+
+describe('connection state: qa on #97', () => {
+  const RULE = 'Telegram alerts on a TWS disconnect only during trading, once it has lasted {n} min.'
+  const since = new Date(NOW - 20 * 60_000).toISOString()
+  it('"Since" is not shown when the connection is fine (ok, no_slot)', () => {
+    for (const c of ['ok', 'no_slot'] as const) {
+      const r = status(beat({ conn: c, connSince: since })).tws
+      expect(r.detail.map(l => l.key), c).not.toContain('Since {time}')
+    }
+  })
+  it('the TWS alert rule stays in the detail with every conn state', () => {
+    for (const c of CONN_STATES) {
+      const r = status(beat({ conn: c, connected: c === 'ok' || c === 'no_slot', connSince: since })).tws
+      expect(r.detail.map(l => l.key), c).toContain(RULE)
+    }
+  })
+})

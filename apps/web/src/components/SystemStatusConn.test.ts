@@ -33,8 +33,9 @@ describe('SystemStatus row with conn', () => {
     expect(html(beat({ conn: null, connected: false }))).not.toContain('sys-todo')
   })
 
-  it('the Hebrew wording asked for: hotspot or VPN, and open TWS and log in', () => {
-    expect(translate('he', CONN_VIEW.other_ip.todo!)).toBe('IBKR נותן את הנתונים לחיבור אחר. התנתק מטלפון או אתר, ובדוק שהמק לא מחובר דרך נקודה חמה או VPN.')
-    expect(translate('he', CONN_VIEW.tws_down.todo!)).toBe('פתח את TWS במק והתחבר לחשבון ה־paper.')
+  it('the Hebrew wording (manager and qa on #97): hotspot or VPN, in the phone or the website, the demo (paper) account', () => {
+    expect(translate('he', CONN_VIEW.other_ip.todo!)).toBe('IBKR נותן את הנתונים לחיבור אחר. התנתק בטלפון או באתר, ובדוק שהמק לא מחובר דרך נקודה חמה או VPN.')
+    expect(translate('he', CONN_VIEW.tws_down.todo!)).toBe('פתח את TWS במק והתחבר לחשבון הדמו (paper).')
+    expect(translate('he', CONN_VIEW.live_account.todo!)).toBe('השירות לא עובד מול חשבון אמיתי. התנתק מ־TWS והתחבר לחשבון הדמו (paper).')
   })
 })
