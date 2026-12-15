@@ -62,6 +62,14 @@ describe('loadForwardPlans', () => {
   it('an error is an error, never an empty summary', async () => {
     expect((await loadForwardPlans(NOW, fakeDb([], true).db)).state).toBe('error')
   })
+  it('a throw while loading is shown as an error too (the catch branch), sync or async', async () => {
+    const syncThrow = { from: () => { throw new Error('boom') } } as unknown as Db
+    expect(await loadForwardPlans(NOW, syncThrow)).toEqual({ state: 'error' })
+    const q: Record<string, unknown> = {}
+    for (const m of ['select', 'eq', 'gte', 'order']) q[m] = () => q
+    q.range = () => Promise.reject(new Error('network'))
+    expect(await loadForwardPlans(NOW, { from: () => q } as unknown as Db)).toEqual({ state: 'error' })
+  })
   it('demo mode (no database) uses the demo day, marked as sample data', async () => {
     const r = await loadForwardPlans(NOW, null)
     expect(r.state).toBe('demo')
@@ -117,6 +125,14 @@ describe('/forward-test: page', () => {
     expect(card).toContain('A: n=1, 100%')
     expect(card).toContain('B: n=1, 0%')
     expect(card).toContain('No quality: n=1, 100%')
+  })
+
+  it('a partial eod win: the two break-even lines differ and each shows its own value', async () => {
+    const { FtView } = await import('./ForwardTest')
+    // $100 risk → 0.20R cost. Nets 0.6 and −1.2. By the target 2R: 1.2 ÷ 3 = 40%. Actual: 1.2 ÷ 1.8 = 67%.
+    const h = wrap(createElement(FtView, { read: { state: 'ok', plans: [plan(1, 'eod', 0.8), plan(2, 'stopped', -1)] } }))
+    expect(h).toContain('Break-even win rate by the target: 40%')
+    expect(h).toContain('Break-even win rate by the actual results: 67%')
   })
 
   it('strategies without trades are one line each; a missing cost reads "Not checked"', async () => {
