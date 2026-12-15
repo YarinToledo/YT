@@ -36,7 +36,17 @@ export function alertWindow(now: number): { kind: AlertWindow; limitMin: number 
 export interface SystemBeat extends Heartbeat {
   asOf: string | null
   stale: boolean | null
+  /** worker.py conn_state (#95): what is wrong with the connection and who has to act. Null when the worker does not
+   * send it (before #95) or sends a value not in CONN_STATES. */
+  conn: ConnState | null
+  /** When `conn` last changed (ISO), or null. */
+  connSince: string | null
 }
+
+/** The heartbeat's `conn` values (worker.py conn_state; first match wins there in the order live_account, tws_down,
+ * ibkr_link, other_ip, no_slot, ok). */
+export const CONN_STATES = Object.freeze(['ok', 'no_slot', 'tws_down', 'live_account', 'ibkr_link', 'other_ip'] as const)
+export type ConnState = typeof CONN_STATES[number]
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 
@@ -48,6 +58,8 @@ export function parseSystemBeat(payload: unknown, createdAt: string | null = nul
     ...hb,
     asOf: typeof p.as_of === 'string' && TIME_RE.test(p.as_of) ? p.as_of : null,
     stale: typeof p.stale === 'boolean' ? p.stale : null,
+    conn: typeof p.conn === 'string' && (CONN_STATES as readonly string[]).includes(p.conn) ? p.conn as ConnState : null,
+    connSince: typeof p.conn_since === 'string' && !Number.isNaN(Date.parse(p.conn_since)) ? p.conn_since : null,
   }
 }
 
@@ -88,7 +100,21 @@ export const MARK_SYMBOL: Readonly<Record<Mark, string>> = Object.freeze({ ok: '
 export const MARK_LABEL: Readonly<Record<Mark, string>> = Object.freeze({ ok: 'OK', warn: 'Needs attention', unknown: 'Unknown' })
 
 export type RowId = 'service' | 'tws' | 'data'
-export interface StatusRow { id: RowId; label: string; mark: Mark; text: Line; detail: Line[] }
+export interface StatusRow {
+  id: RowId; label: string; mark: Mark; text: Line; detail: Line[]
+  /** What to do about it, shown above the detail lines (TWS row, from `conn`). */
+  todo?: Line
+}
+
+/** The TWS row for each `conn` state of a current report: its line, mark and what to do (null when nothing is). */
+export const CONN_VIEW: Readonly<Record<ConnState, { mark: Mark; text: string; todo: string | null; note?: string }>> = Object.freeze({
+  ok: { mark: 'ok', text: 'Connected', todo: null },
+  no_slot: { mark: 'ok', text: 'Connected · some symbols wait for a request slot', todo: null, note: 'Fine: IBKR limits requests, so some symbols wait their turn. Nothing to do.' },
+  tws_down: { mark: 'warn', text: 'Not connected', todo: 'Open TWS on the Mac and log in to the paper account.' },
+  live_account: { mark: 'warn', text: 'Logged in to a real-money account', todo: 'The service does not work with a real-money account. Log out of TWS and log in to the paper account.' },
+  ibkr_link: { mark: 'warn', text: 'Lost its link to IBKR', todo: "This is usually the internet. Check the Mac's connection; TWS reconnects by itself." },
+  other_ip: { mark: 'warn', text: 'The IBKR account is open on another connection', todo: 'IBKR gives the data to another connection. Log out on the phone or the website, and check that the Mac is not connected through a hotspot or a VPN.' },
+})
 
 export type SystemStatusModel =
   | { kind: 'demo'; text: Line; unconfigured?: boolean }
@@ -170,7 +196,18 @@ export function systemStatus({ beat, loaded, now, demo, unconfigured = false, ch
   const twsRule: Line = { key: 'Telegram alerts on a TWS disconnect only during trading, once it has lasted {n} min.', vars: { n: WATCHDOG.disconnectMin } }
   const twsDetail: Line[] = [twsRule]
   let tws: StatusRow
-  if (!beat || !fresh) {
+  if (beat && !fresh && beat.conn) {
+    tws = { id: 'tws', label: ROW_LABELS.tws, mark: 'unknown', detail: twsDetail,
+      text: { key: 'Unknown · the last report ({time}) said: {state}', vars: { time: stamp!, state: { key: CONN_VIEW[beat.conn].text } } } }
+  } else if (beat && fresh && beat.conn) {
+    // worker #95: one word for what is wrong and who has to act; it replaces the connected/blocked reading.
+    const v = CONN_VIEW[beat.conn]
+    const detail: Line[] = []
+    if (v.note) detail.push({ key: v.note })
+    if (v.mark === 'warn' && beat.connSince) detail.push({ key: 'Since {time}', vars: { time: israelStamp(beat.connSince, now) } })
+    if (beat.conn === 'tws_down' && win.kind !== 'session') detail.push({ key: 'Outside trading a nightly TWS restart is expected, so no alert is sent.' })
+    tws = { id: 'tws', label: ROW_LABELS.tws, mark: v.mark, text: { key: v.text }, detail: [...detail, twsRule], ...(v.todo ? { todo: { key: v.todo } } : {}) }
+  } else if (!beat || !fresh) {
     tws = { id: 'tws', label: ROW_LABELS.tws, mark: 'unknown', detail: twsDetail,
       text: !beat || beat.connected == null ? { key: 'Unknown' }
         : { key: beat.connected ? 'Unknown · the last report ({time}) said connected'
@@ -252,5 +289,7 @@ export const STATUS_KEYS: readonly string[] = Object.freeze([
   'Unknown · no current report from the service', 'Not up to date · last data {et} New York ({israel} Israel)', 'Not up to date',
   'Delayed about {min} min · as of {et} New York ({israel} Israel)', 'Delayed · as of {et} New York ({israel} Israel)',
   'As of {et} New York ({israel} Israel)', 'System OK · last report {time}',
+  ...new Set(Object.values(CONN_VIEW).flatMap(v => [v.text, v.todo, v.note].filter((k): k is string => !!k))),
+  'Since {time}', 'Unknown · the last report ({time}) said: {state}',
   'Could not check the status right now (last check {time})', 'Could not check the status right now',
 ])
