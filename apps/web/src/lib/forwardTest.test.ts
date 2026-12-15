@@ -135,17 +135,20 @@ describe('forwardTest', () => {
 })
 
 describe('qa notes on #101', () => {
-  it('(a) break-even from the actual averages: (L̄ + c) ÷ (W̄ + L̄), gross wins and losses', () => {
-    // wins 1.5 and 0.5 → W̄ 1; losses −1 and −0.5 → L̄ 0.75; c 0.2 → 0.95 ÷ 1.75
-    expect(actualBreakeven([1.5, 0.5, -1, -0.5], 0.2)).toBeCloseTo(0.95 / 1.75, 10)
-    expect(actualBreakeven([1.5, 0.5], 0.2)).toBeNull()       // no loss
-    expect(actualBreakeven([-1, -0.5], 0.2)).toBeNull()       // no win
-    expect(actualBreakeven([1, -1], null)).toBeNull()         // no cost
+  it('(a) break-even from the actual averages, on net R: L̄n ÷ (W̄n + L̄n), the cost is already inside net R', () => {
+    // net wins 1.3 and 0.3 → W̄n 0.8; net losses −1.2 and −0.7 → L̄n 0.95
+    expect(actualBreakeven([1.3, 0.3, -1.2, -0.7])).toBeCloseTo(0.95 / 1.75, 10)
+    expect(actualBreakeven([1.3, 0.3])).toBeNull()       // no loss
+    expect(actualBreakeven([-1.2, -0.7])).toBeNull()     // no win
+    expect(actualBreakeven(null)).toBeNull()             // no cost → no net R
   })
-  it('(a) both break-evens on a group: by the target and by the actual results (an eod exit below the target)', () => {
-    const g = group(forwardTest([plan({ status: 'eod', r: 0.8 }), plan({ status: 'stopped', r: -1 })], 0.2), 'scr')
-    expect(g.breakeven).toBeCloseTo(0.4, 10)                          // target 2R
-    expect(g.breakevenActual).toBeCloseTo(1.2 / 1.8, 10)              // W̄ 0.8, L̄ 1
+  it('(a) the actual break-even splits trades like the win rate: a small gross win that is a net loss is a loss', () => {
+    // c 0.2: nets 0.6, −1.2, −0.1 → W̄n 0.6, L̄n 0.65 (gross-based would count 0.1 as a win)
+    const g = group(forwardTest([plan({ status: 'eod', r: 0.8 }), plan({ status: 'stopped', r: -1 }), plan({ status: 'eod', r: 0.1 })], 0.2), 'scr')
+    expect(g.wins).toBe(1)
+    expect(g.breakeven).toBeCloseTo(0.4, 10)                           // target 2R
+    expect(g.breakevenActual).toBeCloseTo(0.65 / 1.25, 10)
+    expect(group(forwardTest([plan({ status: 'eod', r: 0.8 }), plan({ status: 'stopped', r: -1 })], null), 'scr').breakevenActual).toBeNull()
   })
   it('(b) a plan without quality is in neither A nor B but in its own group', () => {
     const g = group(forwardTest([plan({ status: 'target', r: 2, quality: null }), plan({ status: 'stopped', r: -1, quality: 'A' })], 0.2), 'scr')

@@ -35,18 +35,19 @@ export function breakevenWinRate(targetR: number | null, costR: number | null): 
   return (1 + costR) / (targetR + 1)
 }
 
-/** The break-even win rate from the actual results: (L̄ + c) ÷ (W̄ + L̄), where W̄ is the average gross R of the
- * winners (gross R > 0) and L̄ the average size of the losers (gross R ≤ 0, as a positive number). Unlike
- * breakevenWinRate it does not assume every win is the full target and every loss −1R (partial exits, eod exits).
- * Null without a cost, or without at least one winner and one loser. */
-export function actualBreakeven(grossRs: readonly number[], costR: number | null): number | null {
-  if (costR == null || !Number.isFinite(costR)) return null
-  const wins = grossRs.filter(r => r > 0)
-  const losses = grossRs.filter(r => r <= 0).map(r => -r)
+/** The break-even win rate from the actual results, on net R: L̄n ÷ (W̄n + L̄n), where W̄n is the average net R of the
+ * winners (net R > 0, the win rate's own split) and L̄n the average size of the losers (net R ≤ 0, as a positive
+ * number). The cost is already inside net R, so it is not added again. Unlike breakevenWinRate it does not assume every
+ * win is the full target and every loss −1R (partial exits, eod exits), and it compares directly with winRate.
+ * Null without net R (no cost), or without at least one winner and one loser. */
+export function actualBreakeven(netRs: readonly number[] | null): number | null {
+  if (!netRs) return null
+  const wins = netRs.filter(r => r > 0)
+  const losses = netRs.filter(r => r <= 0).map(r => -r)
   if (!wins.length || !losses.length) return null
-  const w = wins.reduce((a, b) => a + b, 0) / wins.length
-  const l = losses.reduce((a, b) => a + b, 0) / losses.length
-  return w + l > 0 ? (l + costR) / (w + l) : null
+  const w = wins.reduce((x, y) => x + y, 0) / wins.length
+  const l = losses.reduce((x, y) => x + y, 0) / losses.length
+  return w + l > 0 ? l / (w + l) : null
 }
 
 export interface FtGroup {
@@ -109,7 +110,7 @@ function summarize(trades: readonly Plan[], costR: number | null): FtGroup {
     netAvg: net && n > 0 ? sum(net) / n : null,
     netTotal: net ? sum(net) : null,
     breakeven: n > 0 ? breakevenWinRate(target ?? null, known ? costR : null) : null,
-    breakevenActual: actualBreakeven(gross, known ? costR : null),
+    breakevenActual: actualBreakeven(net),
   }
 }
 
