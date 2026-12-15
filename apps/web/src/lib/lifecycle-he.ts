@@ -51,6 +51,7 @@ export const LIFECYCLE_HE: Record<string, string> = {
   '(Operating cash flow − stock-based pay) ÷ net income': '(תזרים מפעילות − תגמול במניות) ÷ רווח נקי',
   'Operating income ÷ interest expense': 'רווח תפעולי ÷ הוצאות ריבית',
   'Without stock-based pay: {x}': 'בלי תגמול במניות: {x}',
+  'Interest coverage (operating income ÷ interest expense)': 'כיסוי ריבית (רווח תפעולי ÷ הוצאות ריבית)',
   'The operating margin trends down by {n} points a year or more since FY{y} ({k} years back).': 'המרווח התפעולי יורד במגמה של {n} נק׳ בשנה או יותר מאז FY{y} ({k} שנים אחורה).',
   'The operating margin trends down by {n} points a year or more over the last {k} fiscal years.': 'המרווח התפעולי יורד במגמה של {n} נק׳ בשנה או יותר ב־{k} השנים הפיסקליות האחרונות.',
   'The operating margin trends down by {n} points a year or more.': 'המרווח התפעולי יורד במגמה של {n} נק׳ בשנה או יותר.',
