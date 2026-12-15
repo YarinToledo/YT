@@ -6,26 +6,31 @@
  * Net R = gross R − the round-trip cost in R (planRisk costR at the risk unit; the caller passes it). A win is net R
  * above 0. These are the rules on market bars, not the user's fills, and not a recommendation. */
 import type { Plan, PlanQuality, PlanStatus, PlanStrategy } from './planTypes'
-import { PLAN_STRATEGY_IDS } from './planTypes'
+import { PLAN_STRATEGY_IDS, isClosedStatus } from './planTypes'
 import { SMALL_SAMPLE, wilson } from './wilson'
 
 /** One saved day of plans (a `day_plan` row's day and plans, from any symbol). */
 export interface PlanDay { day: string; plans: readonly Plan[] }
 
-/** How far a snapshot got: closed > filled > not filled. Breaks a tie between two copies of one key on the same day. */
-const progress = (p: Plan) => (p.exit != null ? 2 : p.fill != null ? 1 : 0)
+/** How far a snapshot got: closed with an exit (3) > filled (2) > over without a fill, e.g. expired (1) > still
+ * waiting or forming (0). A plan only moves forward, so a later snapshot that got less far is not its outcome. */
+function progress(p: Plan): number {
+  if (p.exit != null) return 3
+  if (p.fill != null) return 2
+  return isClosedStatus(p.status) ? 1 : 0
+}
 
-/** One plan per key, from the latest day it was saved on: a multi-day plan is saved again each session, and the last
- * snapshot has its outcome. Two copies on the same day: the one that got further (closed, then filled) wins, in either
- * order. Order: by first appearance in that latest-first pass. */
+/** One plan per key: the snapshot that got furthest, and among equals the one from the latest day (a multi-day plan is
+ * saved again each session). Two copies on the same day with the same progress: the first one read. Order: by first
+ * appearance in a latest-first pass. */
 export function latestPlans(days: readonly PlanDay[]): Plan[] {
   const sorted = [...days].sort((a, b) => b.day.localeCompare(a.day))
-  const seen = new Map<string, { day: string; plan: Plan }>()
+  const seen = new Map<string, Plan>()
   for (const d of sorted) for (const p of d.plans) {
     const had = seen.get(p.key)
-    if (!had || (had.day === d.day && progress(p) > progress(had.plan))) seen.set(p.key, { day: d.day, plan: p })
+    if (!had || progress(p) > progress(had)) seen.set(p.key, p)
   }
-  return [...seen.values()].map(x => x.plan)
+  return [...seen.values()]
 }
 
 /** The win rate at which the expectancy (lib/expectancy.ts: p × target − (1 − p) − cost) is zero:
