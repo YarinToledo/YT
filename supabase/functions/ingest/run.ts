@@ -5,12 +5,12 @@
 export const KINDS = new Set(['orb', 'hot_snapshot', 'heartbeat', 'daily_scan', 'opening_bars', 'session_bars'])
 /** One row per (kind, day, symbol): re-sends update it instead of appending. */
 export const UPSERT = new Set(['orb', 'daily_scan', 'opening_bars', 'session_bars'])
-/** Days each kind is kept (by trading_day; day-plan spec §2). day_plan rows are pruned here too. */
+/** Days each kind is kept (by trading_day; day-plan spec §2). day_plan rows are not pruned here: the day-plan
+ * function deletes them only after their final plans are recorded in plan_results (day-plan/results.ts). */
 export const RETENTION: [string[], number][] = [
   [['hot_snapshot', 'heartbeat'], 3],
   [['session_bars'], 5],
   [['daily_scan', 'opening_bars', 'orb'], 10],
-  [['day_plan'], 30],
 ]
 
 export interface SignalWrite { kind: string; trading_day: string; symbol: string | null; payload: unknown; updated_at: string }

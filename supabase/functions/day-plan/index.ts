@@ -19,6 +19,7 @@ import { sendTelegram } from '../_shared/telegram.ts'
 import { recordAlert, toAppAlert, type AppAlertKind } from '../_shared/appAlerts.ts'
 import { LOSS_FLOWS_LIMIT, LOSS_TRADES_LIMIT, lossPaths, lossState, sendLossAlert, type CashFlowRow, type ClosedTradeRow, type LossSettingsRow, type LossState } from './loss.ts'
 import { cacheUsable, EARNINGS_KEY, earningsAlert, earningsMessage, fetchRange, FMP_EARNINGS, parseCached, parseFmpEarnings, unsentEarnRows, type Calendar } from './earnings.ts'
+import { contentRangeTotal, dayPlanPagePath, loadAllPages, recordAndPrune } from './results.ts'
 import {
   alertRowsAfterHead, contextFrom, daysBefore, etMidnightIso, eventMessages, freeMsgSlots, KEEP_DAYS, parseRequest, readHoldings, runLive, runPreopen, SCAN_READ_LIMIT,
   SENT_LOOKBACK_DAYS, splitUpserts, upsertBatches, type AlertRow, type RunResult, type SettingsRow, type SignalRow, type StoredAlert,
@@ -301,12 +302,26 @@ Deno.serve(async (req: Request) => {
     }
 
     if (mode === 'eod' && res.day) {
-      // Retention (spec §2): day_plan and plan_alerts rows older than KEEP_DAYS. Errors are ignored.
-      const cutoff = daysBefore(res.day, KEEP_DAYS)
-      await Promise.all([
-        db(`plan_alerts?trading_day=lt.${cutoff}`, { method: 'DELETE' }).catch(() => null),
-        db(`market_signals?kind=eq.day_plan&trading_day=lt.${cutoff}`, { method: 'DELETE' }).catch(() => null),
-      ])
+      // Retention (spec §2): plan_alerts and day_plan rows older than KEEP_DAYS, after the final plans of today and of
+      // the rows about to go are recorded in plan_results (results.ts); a failed record keeps the day_plan rows.
+      await recordAndPrune({
+        load: (day, cutoff) => loadAllPages(async (offset, size) => {
+          const r = await check(await db(dayPlanPagePath(day, cutoff, offset, size), { prefer: 'count=exact' }))
+          return { rows: (await r.json()) as SignalRow[], total: contentRangeTotal(r.headers.get('content-range')) }
+        }),
+        insert: async rows => {
+          const r = await db('plan_results?on_conflict=plan_key', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal', body: rows })
+          if (r.ok) return { status: r.status, code: null }
+          const text = await r.text()
+          console.error(`day-plan: plan_results insert HTTP ${r.status}: ${text.slice(0, 200)}`)
+          let code: unknown = null
+          try { code = (JSON.parse(text) as { code?: unknown }).code } catch { /* not JSON */ }
+          return { status: r.status, code: typeof code === 'string' ? code : null }
+        },
+        pruneAlerts: cutoff => db(`plan_alerts?trading_day=lt.${cutoff}`, { method: 'DELETE' }),
+        prunePlans: cutoff => db(`market_signals?kind=eq.day_plan&trading_day=lt.${cutoff}`, { method: 'DELETE' }),
+        log: m => console.error(m),
+      }, res.day, daysBefore(res.day, KEEP_DAYS), res.msg.riskUsd, new Date(now).toISOString())
     }
 
     const events = kept.map(e => ({ key: e.key, event: e.event }))

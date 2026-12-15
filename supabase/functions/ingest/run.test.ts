@@ -69,7 +69,9 @@ describe('ingest handler', () => {
   it('kinds, upserts and retention are as before', () => {
     expect([...KINDS].sort()).toEqual(['daily_scan', 'heartbeat', 'hot_snapshot', 'opening_bars', 'orb', 'session_bars'])
     expect([...UPSERT].sort()).toEqual(['daily_scan', 'opening_bars', 'orb', 'session_bars'])
-    expect(RETENTION).toEqual([[['hot_snapshot', 'heartbeat'], 3], [['session_bars'], 5], [['daily_scan', 'opening_bars', 'orb'], 10], [['day_plan'], 30]])
+    expect(RETENTION).toEqual([[['hot_snapshot', 'heartbeat'], 3], [['session_bars'], 5], [['daily_scan', 'opening_bars', 'orb'], 10]])
+    // day_plan is pruned only by day-plan, after its plans are recorded in plan_results
+    expect(RETENTION.flatMap(([k]) => k)).not.toContain('day_plan')
   })
   it('snapshot: a mixed batch, its writes (upsert first) and the prunes', async () => {
     const { d, writes, prunes } = deps()
