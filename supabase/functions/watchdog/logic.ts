@@ -18,6 +18,12 @@ export const DISCONNECT_CONFIRM_MIN = 10
 
 export type WatchStatus = 'ok' | 'silent' | 'disconnected'
 
+/** The worker's connection state (heartbeat `conn`, worker.py conn_state; first match wins there). ok and no_slot are
+ * fine (no_slot: symbols waited for a request slot); the other four are a cause with one thing for the user to do. */
+export const CONN_STATES = ['ok', 'no_slot', 'tws_down', 'live_account', 'ibkr_link', 'other_ip'] as const
+export type Conn = typeof CONN_STATES[number]
+export type Cause = Exclude<Conn, 'ok' | 'no_slot'>
+
 /** The newest heartbeat, reduced to what the watchdog needs. */
 export interface Beat {
   at: string                   // the row's created_at, else the worker's own `at`
@@ -25,6 +31,8 @@ export interface Beat {
   blocked?: boolean            // payload.blocked: another IBKR login holds the market data (worker.py BLOCK)
   liveAccount?: boolean        // payload.live_account: the worker refused TWS because it is logged in to a live account
                                // (paper only); then connected and blocked are both false
+  conn?: Conn                  // payload.conn, when the worker sends one we know
+  connSince?: string           // payload.conn_since: when conn last changed (the worker's ET time)
 }
 
 /** The stored state (table worker_watchdog, one row). */
@@ -66,10 +74,26 @@ export function parseBeat(payload: unknown, createdAt: unknown): Beat | null {
   const p = payload as Record<string, unknown>
   const at = okTime(createdAt) ?? okTime(p.at)
   if (!at) return null
+  // conn_since only with a conn we know (qa 1), and never after the beat itself: a Mac clock running ahead (qa G)
+  const conn = (CONN_STATES as readonly unknown[]).includes(p.conn) ? p.conn as Conn : null
+  const since = conn ? okTime(p.conn_since) : null
+  const connSince = since == null ? null : Date.parse(since) > Date.parse(at) ? at : since
   return {
     at, connected: typeof p.connected === 'boolean' ? p.connected : null,
     ...(p.blocked === true ? { blocked: true } : {}), ...(p.live_account === true ? { liveAccount: true } : {}),
+    ...(conn ? { conn } : {}),
+    ...(connSince ? { connSince } : {}),
   }
+}
+
+/** What is wrong with the connection, or null when nothing is. The worker's `conn` decides when it sent one; an older
+ * worker's flags otherwise (live_account, then blocked, then connected=false read as TWS down). */
+export function causeOf(beat: Beat | null): Cause | null {
+  if (!beat) return null
+  if (beat.conn) return beat.conn === 'ok' || beat.conn === 'no_slot' ? null : beat.conn
+  if (beat.liveAccount) return 'live_account'
+  if (beat.connected === false) return beat.blocked ? 'other_ip' : 'tws_down'
+  return null
 }
 
 /** A stored state row (snake_case) → WatchState; anything unusable → INITIAL_STATE. */
@@ -107,7 +131,8 @@ export interface Check {
 
 /** The worker's status now. Silent: no beat for longer than the window's limit (or none ever seen); once silent, it stays
  * silent until a beat newer than the last one seen arrives, so a longer limit (the close, the weekend) does not turn the
- * same old beat into a false "back". Disconnected: a fresh beat says connected=false. A disconnected beat raises an alert only in the session window (A: TWS restarts
+ * same old beat into a false "back". Disconnected: the newest beat has a cause (causeOf: the worker's conn, else the
+ * older flags). A disconnected beat raises an alert only in the session window (A: TWS restarts
  * itself every night and IBKR has weekend maintenance); outside it an already-open 'disconnected' stays open, so a quiet
  * evening does not send a false "back". A live-account refusal (worker: paper only) counts in any window: it is the
  * user's own login, not a nightly restart, and it stays until TWS is logged in again with the paper user. */
@@ -119,7 +144,10 @@ export function classify(beat: Beat | null, prev: WatchState, now: number): Chec
   let status: WatchStatus = 'ok'
   const staleSincePrev = prev.status === 'silent' && !newerThan(beatAt, prev.lastBeatAt ?? prev.since)
   if (ageMin == null || ageMin > window.limitMin || staleSincePrev) status = 'silent'
-  else if (fresh && beat!.connected === false && (window.kind === 'session' || prev.status === 'disconnected' || beat!.liveAccount === true)) status = 'disconnected'
+  else {
+    const cause = fresh ? causeOf(beat) : null
+    if (cause && (window.kind === 'session' || prev.status === 'disconnected' || cause === 'live_account')) status = 'disconnected'
+  }
   return { status, window, beatAt, ageMin }
 }
 
@@ -163,15 +191,18 @@ export function decide(beat: Beat | null, prev: WatchState, now: number): Decisi
     return { send: null, text: null, next: { ...base, status: check.status, since: prev.since ?? check.beatAt }, check }
   }
   if (check.status === 'disconnected') {
-    // hysteresis: wait until the disconnect has lasted DISCONNECT_CONFIRM_MIN; a connected beat in between clears it
-    const pending = prev.since ?? beat?.at ?? nowIso
+    // hysteresis: wait until the disconnect has lasted DISCONNECT_CONFIRM_MIN, counted from the start already pending
+    // (kept while the cause flips: each flip moves conn_since, qa D), else from when the worker says the state began
+    // (conn_since: a state that began at night counts in full once the window opens), else from this beat; a good beat
+    // in between clears it
+    const pending = prev.since ?? beat?.connSince ?? beat?.at ?? nowIso
+    const cause = causeOf(beat)
     // A live-account refusal is the worker's own decision, not a flaky link: no reason to wait before telling the user.
-    const live = beat?.liveAccount === true
-    if (!live && now - Date.parse(pending) < DISCONNECT_CONFIRM_MIN * 60_000) {
+    if (cause !== 'live_account' && now - Date.parse(pending) < DISCONNECT_CONFIRM_MIN * 60_000) {
       return { send: null, text: null, next: { ...base, status: 'ok', since: pending }, check }
     }
     return {
-      send: 'down', text: downMessage(check, pending, now, beat?.blocked === true, live),
+      send: 'down', text: downMessage(check, pending, now, cause),
       next: { ...base, status: 'disconnected', since: pending, lastSent: nowIso }, check,
     }
   }
@@ -211,23 +242,23 @@ const WINDOW_HE: Record<Window['kind'], string> = {
   closed: 'ביום ללא מסחר',
 }
 
-export function downMessage(check: Check, since: string | null, now: number, blocked = false, liveAccount = false): string {
-  if (check.status === 'disconnected' && liveAccount) {
-    return [
-      `⛔ <b>TOLEDO TRADING TEAM</b>: TWS מחובר לחשבון live, וה-worker סירב להתחבר אליו מאז ${since ? israelStamp(since, now) : 'עכשיו'} (שעון ישראל).`,
-      'ה-worker עובד רק מול חשבון paper. אין נתונים חדשים ולא יגיעו התראות תוכנית עד ש-TWS יתחבר עם משתמש ה-paper.',
-    ].join('\n')
-  }
-  if (check.status === 'disconnected' && blocked) {
-    return [
-      `⚠️ <b>TOLEDO TRADING TEAM</b>: IBKR מעביר את נתוני השוק למכשיר אחר מאז ${since ? israelStamp(since, now) : 'עכשיו'} (שעון ישראל), כי החשבון פתוח שם.`,
-      'אין נתונים חדשים ולא יגיעו התראות תוכנית עד שתצא מהחשבון במכשיר השני. אחרי שתצא, המערכת תחזור ותשלים את הנתונים לבד.',
-    ].join('\n')
-  }
+/** Per cause: the title and the one thing to do, worded as the site's status panel (apps/web i18n, PR #97). */
+export const CAUSE_HE: Record<Cause, { title: string; todo: string }> = {
+  tws_down: { title: 'לא מחובר', todo: 'פתח את TWS במק והתחבר לחשבון הדמו (paper).' },
+  live_account: { title: 'מחובר לחשבון אמיתי', todo: 'השירות לא עובד מול חשבון אמיתי. התנתק מ־TWS והתחבר לחשבון הדמו (paper).' },
+  ibkr_link: { title: 'איבד את הקשר ל־IBKR', todo: 'בדרך כלל זו בעיה באינטרנט. בדוק את החיבור של המק. TWS מתחבר מחדש לבד.' },
+  other_ip: { title: 'חשבון IBKR פתוח בחיבור אחר', todo: 'IBKR נותן את הנתונים לחיבור אחר. התנתק בטלפון או באתר, ובדוק שהמק לא מחובר דרך נקודה חמה או VPN.' },
+}
+
+export const SILENT_TODO = 'העֵר את המק, בדוק שהוא מחובר לרשת ושה־worker רץ.'
+
+export function downMessage(check: Check, since: string | null, now: number, cause: Cause | null = null): string {
   if (check.status === 'disconnected') {
+    const c = CAUSE_HE[cause ?? 'tws_down']
     return [
-      `⚠️ <b>TOLEDO TRADING TEAM</b>: ה-worker רץ, אבל TWS לא מחובר ל-IBKR מאז ${since ? israelStamp(since, now) : 'עכשיו'} (שעון ישראל).`,
-      'אין נתונים חדשים ולא יגיעו התראות תוכנית עד שהחיבור יחזור. כדאי לבדוק את TWS או IB Gateway.',
+      `${cause === 'live_account' ? '⛔' : '⚠️'} <b>TOLEDO TRADING TEAM</b>: TWS: ${c.title} מאז ${since ? israelStamp(since, now) : 'עכשיו'} (שעון ישראל).`,
+      'אין נתונים חדשים ולא יגיעו התראות תוכנית עד שזה יסתדר.',
+      `מה לעשות: ${c.todo}`,
     ].join('\n')
   }
   const first = since == null
@@ -236,7 +267,7 @@ export function downMessage(check: Check, since: string | null, now: number, blo
   return [
     first,
     `המגבלה ${WINDOW_HE[check.window.kind]} היא ${durationHe(check.window.limitMin)} בלי סימן חיים. אין נתונים חדשים ולא יגיעו התראות תוכנית.`,
-    'כדאי לבדוק שה-Mac ער ומחובר לרשת ושה-worker רץ.',
+    `מה לעשות: ${SILENT_TODO}`,
   ].join('\n')
 }
 

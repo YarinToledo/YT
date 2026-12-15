@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   dueScanDay, scanDecision,
-  authorize, classify, decide, DISCONNECT_CONFIRM_MIN, durationHe, INITIAL_STATE, israelStamp, parseBeat, parseState, silenceWindow,
+  authorize, causeOf, classify, CONN_STATES, decide, DISCONNECT_CONFIRM_MIN, durationHe, INITIAL_STATE, israelStamp, parseBeat, parseState, silenceWindow,
   SILENT_CLOSED_MIN, SILENT_SESSION_MIN, SILENT_WEEKDAY_MIN, type Beat, type WatchState,
 } from './logic.ts'
 
@@ -121,7 +121,7 @@ describe('decide', () => {
     expect(still.send).toBeNull()
     const down = decide(beat('2026-12-02T16:08:00Z', false), still.next, at('2026-12-02T16:10:00Z'))
     expect(down.send).toBe('down')
-    expect(down.text).toContain('TWS לא מחובר')
+    expect(down.text).toContain('TWS: לא מחובר')
     expect(down.next).toMatchObject({ status: 'disconnected', since: '2026-12-02T15:58:00Z' })
     const back = decide(beat('2026-12-02T16:18:00Z', true), down.next, at('2026-12-02T16:20:00Z'))
     expect(back.send).toBe('back')
@@ -227,12 +227,12 @@ describe('data held by another IBKR login', () => {
     expect(first.send).toBeNull()                                   // a short look at the phone sends nothing
     const down = decide({ ...b, at: '2026-12-02T16:10:00Z' }, first.next, at('2026-12-02T16:10:00Z'))
     expect(down.send).toBe('down')
-    expect(down.text).toContain('מכשיר אחר')
-    expect(down.text).not.toContain('TWS לא מחובר')
+    expect(down.text).toContain('חיבור אחר')
+    expect(down.text).not.toContain('TWS: לא מחובר')
   })
-  it('keeps the old text for a plain disconnect', () => {
+  it('a plain disconnect from an older worker (no conn) reads as TWS down', () => {
     const prev: WatchState = { ...INITIAL_STATE, since: '2026-12-02T15:40:00Z' }
-    expect(decide(beat('2026-12-02T16:00:00Z', false), prev, at('2026-12-02T16:00:00Z')).text).toContain('TWS לא מחובר')
+    expect(decide(beat('2026-12-02T16:00:00Z', false), prev, at('2026-12-02T16:00:00Z')).text).toContain('TWS: לא מחובר')
   })
 })
 
@@ -246,10 +246,10 @@ describe('TWS logged in to a live account (worker refuses: paper only)', () => {
     const d = decide(b, INITIAL_STATE, at('2026-12-02T15:59:00Z'))
     expect(d.send).toBe('down')
     expect(d.next.status).toBe('disconnected')
-    expect(d.text).toContain('חשבון live')
+    expect(d.text).toContain('חשבון אמיתי')
     expect(d.text).toContain('paper')
-    expect(d.text).not.toContain('TWS לא מחובר')
-    expect(d.text).not.toContain('מכשיר אחר')
+    expect(d.text).not.toContain('TWS: לא מחובר')
+    expect(d.text).not.toContain('חיבור אחר')
   })
   it('back on paper: the usual message that TWS is connected again', () => {
     const d = decide(b, INITIAL_STATE, at('2026-12-02T15:59:00Z'))
@@ -266,8 +266,148 @@ describe('live account outside the session window', () => {
     const d = decide(live, INITIAL_STATE, at(sat))
     expect(d.check.window.kind).toBe('closed')
     expect(d.send).toBe('down')
-    expect(d.text).toContain('חשבון live')
+    expect(d.text).toContain('חשבון אמיתי')
     expect(decide(beat(sat, false), INITIAL_STATE, at(sat)).send).toBeNull()
   })
 })
 
+
+// The worker's connection state (heartbeat `conn`, `conn_since`; worker.py conn_state). One cause per message, with the
+// same "what to do" wording as the site's status panel (apps/web i18n, PR #97).
+describe('connection state (conn) from the worker', () => {
+  const SESSION = '2026-12-02T16:00:00Z'   // 11:00 ET, Wednesday session; 18:00 Israel
+  const hb = (conn: string, connSince: string | null, at = SESSION, extra: Record<string, unknown> = {}) =>
+    parseBeat({ v: 2, connected: conn === 'ok' || conn === 'no_slot', conn, conn_since: connSince, ...extra }, at)!
+
+  it('reads conn and conn_since; an unknown conn or a bad time is left out', () => {
+    expect(parseBeat({ v: 2, connected: false, conn: 'other_ip', conn_since: '2026-12-02T10:40:00-05:00' }, SESSION))
+      .toEqual({ at: SESSION, connected: false, conn: 'other_ip', connSince: '2026-12-02T10:40:00-05:00' })
+    expect(parseBeat({ v: 2, connected: true, conn: 'sideways', conn_since: '2026-12-02T10:40:00-05:00' }, SESSION))
+      .toEqual({ at: SESSION, connected: true })
+    expect(parseBeat({ v: 2, connected: true, conn: 'ok', conn_since: 'yesterday' }, SESSION)).toEqual({ at: SESSION, connected: true, conn: 'ok' })
+    for (const c of CONN_STATES) expect(parseBeat({ conn: c }, SESSION)!.conn).toBe(c)
+    expect(CONN_STATES).toEqual(['ok', 'no_slot', 'tws_down', 'live_account', 'ibkr_link', 'other_ip'])
+  })
+
+  it('conn wins over the older flags: ok and no_slot are fine, the four others are a cause', () => {
+    expect(causeOf(hb('ok', null))).toBeNull()
+    expect(causeOf(hb('no_slot', null))).toBeNull()
+    expect(causeOf(parseBeat({ connected: false, blocked: true, conn: 'ok' }, SESSION))).toBeNull()
+    for (const c of ['tws_down', 'live_account', 'ibkr_link', 'other_ip'] as const) expect(causeOf(hb(c, null))).toBe(c)
+  })
+
+  it('without conn (an older worker) the old flags still decide', () => {
+    expect(causeOf(parseBeat({ connected: false, live_account: true, blocked: true }, SESSION))).toBe('live_account')
+    expect(causeOf(parseBeat({ connected: false, blocked: true }, SESSION))).toBe('other_ip')
+    expect(causeOf(parseBeat({ connected: false }, SESSION))).toBe('tws_down')
+    expect(causeOf(parseBeat({ connected: true }, SESSION))).toBeNull()
+    expect(causeOf(parseBeat({ connected: null }, SESSION))).toBeNull()
+    expect(causeOf(parseBeat({ connected: false, conn: 'sideways' }, SESSION))).toBe('tws_down')
+    expect(causeOf(null)).toBeNull()
+  })
+
+  it.each([
+    ['tws_down', 'לא מחובר', 'פתח את TWS במק והתחבר לחשבון הדמו (paper).'],
+    ['ibkr_link', 'איבד את הקשר ל־IBKR', 'בדרך כלל זו בעיה באינטרנט. בדוק את החיבור של המק. TWS מתחבר מחדש לבד.'],
+    ['other_ip', 'חשבון IBKR פתוח בחיבור אחר', 'IBKR נותן את הנתונים לחיבור אחר. התנתק בטלפון או באתר, ובדוק שהמק לא מחובר דרך נקודה חמה או VPN.'],
+    ['live_account', 'מחובר לחשבון אמיתי', 'השירות לא עובד מול חשבון אמיתי. התנתק מ־TWS והתחבר לחשבון הדמו (paper).'],
+  ])('%s in the session: one message with its title, since when, and the one thing to do', (conn, title, todo) => {
+    const d = decide(hb(conn, '2026-12-02T10:45:00-05:00'), INITIAL_STATE, at(SESSION))   // 15 min ago
+    expect(d.send).toBe('down')
+    expect(d.text).toContain(`TWS: ${title} מאז 17:45 (שעון ישראל)`)
+    expect(d.text).toContain(`מה לעשות: ${todo}`)
+    expect(d.next).toMatchObject({ status: 'disconnected', since: '2026-12-02T10:45:00-05:00' })
+    const again = decide(hb(conn, '2026-12-02T10:45:00-05:00', '2026-12-02T16:05:00Z'), d.next, at('2026-12-02T16:05:00Z'))
+    expect(again.send).toBeNull()
+  })
+
+  it('the 10 minutes run from conn_since, so a state that began before this run counts', () => {
+    const young = decide(hb('other_ip', '2026-12-02T10:55:00-05:00'), INITIAL_STATE, at(SESSION))   // 5 min
+    expect(young.send).toBeNull()
+    expect(young.next).toMatchObject({ status: 'ok', since: '2026-12-02T10:55:00-05:00' })
+    const confirmed = decide(hb('other_ip', '2026-12-02T10:55:00-05:00', '2026-12-02T16:05:00Z'), young.next, at('2026-12-02T16:05:00Z'))
+    expect(confirmed.send).toBe('down')
+    const noSince = decide(hb('other_ip', null), INITIAL_STATE, at(SESSION))
+    expect(noSince.send).toBeNull()
+    expect(noSince.next.since).toBe(SESSION)
+  })
+
+  it('live_account is sent at once, also outside the session; the other causes stay quiet at night and on weekends', () => {
+    const night = '2026-12-03T08:00:00Z'   // 03:00 ET: TWS restarts every night
+    const sat = '2026-12-12T15:00:00Z'     // weekend maintenance
+    for (const t of [night, sat]) {
+      for (const c of ['tws_down', 'ibkr_link', 'other_ip']) expect(decide(hb(c, '2026-12-01T00:00:00Z', t), INITIAL_STATE, at(t)).send).toBeNull()
+      const live = decide(hb('live_account', t, t), INITIAL_STATE, at(t))
+      expect(live.send).toBe('down')
+      expect(live.text).toContain('מחובר לחשבון אמיתי')
+    }
+  })
+
+  it('a state that began at night and is still there in the pre-open window is reported then', () => {
+    const preOpen = '2026-12-02T14:05:00Z'   // 09:05 ET, 25 min before the open
+    const d = decide(hb('tws_down', '2026-12-02T03:00:00-05:00', preOpen), INITIAL_STATE, at(preOpen))
+    expect(d.send).toBe('down')
+    expect(d.text).toContain('מאז 10:00')
+  })
+
+  it('a change of cause while still down sends nothing new (until the cause is stored)', () => {
+    const down = decide(hb('tws_down', '2026-12-02T10:45:00-05:00'), INITIAL_STATE, at(SESSION))
+    expect(down.send).toBe('down')
+    const other = decide(hb('other_ip', '2026-12-02T11:02:00-05:00', '2026-12-02T16:20:00Z'), down.next, at('2026-12-02T16:20:00Z'))
+    expect(other.send).toBeNull()
+    expect(other.next).toMatchObject({ status: 'disconnected', since: '2026-12-02T10:45:00-05:00' })
+  })
+
+  it('no_slot after a cause is "back"', () => {
+    const down = decide(hb('ibkr_link', '2026-12-02T10:45:00-05:00'), INITIAL_STATE, at(SESSION))
+    const back = decide(hb('no_slot', '2026-12-02T11:10:00-05:00', '2026-12-02T16:12:00Z'), down.next, at('2026-12-02T16:12:00Z'))
+    expect(back.send).toBe('back')
+    expect(back.text).toContain('TWS מחובר שוב')
+  })
+
+  it('only the newest beat counts: a bad row older than the last beat seen opens nothing', () => {
+    const prev: WatchState = { ...INITIAL_STATE, lastBeatAt: '2026-12-02T15:58:00Z' }
+    const old = hb('tws_down', '2026-12-02T10:30:00-05:00', '2026-12-02T15:50:00Z')
+    expect(classify(old, prev, at(SESSION)).status).toBe('ok')
+    expect(decide(old, prev, at(SESSION)).send).toBeNull()
+  })
+
+  it('qa D: a cause that flips every 4 minutes (conn_since moving) is still reported 10 minutes after it began', () => {
+    // tws_down ↔ ibkr_link every 4 min from 10:40 ET; the watchdog runs every 5 min. conn_since is always the last flip,
+    // so counting from it would never reach 10 minutes; counting from the first bad beat seen does.
+    let state: WatchState = INITIAL_STATE
+    const sent: { send: string; at: number }[] = []
+    const start = Date.parse('2026-12-02T15:40:00Z')   // 10:40 ET
+    for (let run = 0; run <= 8; run++) {
+      const t = start + run * 5 * 60_000
+      const flips = Math.floor((t - start) / (4 * 60_000))
+      const since = new Date(start + flips * 4 * 60_000).toISOString()
+      const d = decide(hb(flips % 2 ? 'ibkr_link' : 'tws_down', since, new Date(t).toISOString()), state, t)
+      if (d.send) sent.push({ send: d.send, at: (t - start) / 60_000 })
+      state = d.next
+    }
+    expect(sent).toEqual([{ send: 'down', at: 10 }])
+    expect(state).toMatchObject({ status: 'disconnected', since: '2026-12-02T15:40:00.000Z' })
+  })
+
+  it('qa 1: with an unknown conn, conn_since is not used: an old one does not skip the 10 minutes', () => {
+    const b = parseBeat({ v: 2, connected: false, conn: 'sideways', conn_since: '2026-12-02T09:00:00-05:00' }, SESSION)!
+    const d = decide(b, INITIAL_STATE, at(SESSION))
+    expect(d.send).toBeNull()
+    expect(d.next.since).toBe(SESSION)
+  })
+
+  it('qa G: a conn_since after the beat itself (the Mac clock ahead) is capped at the beat time', () => {
+    expect(parseBeat({ v: 2, connected: false, conn: 'tws_down', conn_since: '2026-12-02T11:30:00-05:00' }, SESSION))
+      .toEqual({ at: SESSION, connected: false, conn: 'tws_down', connSince: SESSION })
+    const d = decide(hb('tws_down', '2026-12-02T11:30:00-05:00'), INITIAL_STATE, at(SESSION))
+    expect(d.send).toBeNull()
+    expect(d.next.since).toBe(SESSION)
+  })
+
+  it('the silent message says what to do too', () => {
+    const d = decide(beat('2026-12-02T15:30:00Z'), INITIAL_STATE, at(SESSION))
+    expect(d.send).toBe('down')
+    expect(d.text).toContain('מה לעשות: העֵר את המק, בדוק שהוא מחובר לרשת ושה־worker רץ.')
+  })
+})

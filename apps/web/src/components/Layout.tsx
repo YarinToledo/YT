@@ -22,6 +22,7 @@ const PAGES = [
   { path: '/more', title: 'Tools', ico: 'more' },
   { path: '/positions', title: 'Open Positions', ico: 'positions' },
   { path: '/journal', title: 'Trade Journal', ico: 'journal' },
+  { path: '/forward-test', title: 'Forward test', ico: 'analytics' },
   { path: '/watch', title: 'Market Watch', ico: 'watch' },
   { path: '/agents', title: 'Seven-specialist Research Desk', ico: 'research' },
   { path: '/hot', title: 'Hot Stocks', ico: 'hot' },

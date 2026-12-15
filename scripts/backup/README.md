@@ -13,7 +13,7 @@ lt_sector_medians. Shared market data is not included.
 ## 2. Dump on the Mac (about weekly; checked daily at 10:00)
 
 `backup-db.sh` runs `pg_dump --data-only` of the user-owned tables above (and research_theses) plus the day-plan
-tables (market_signals, plan_alerts) into `~/TradePilot-backups/YYYY-MM-DD.sql.gz` and keeps the newest 12.
+tables (market_signals, plan_alerts, and plan_results, the permanent record of final plans) into `~/TradePilot-backups/YYYY-MM-DD.sql.gz` and keeps the newest 12.
 `apps/web/src/lib/backupCoverage.test.ts` fails when a migration adds a table with `user_id` that is not in its list.
 
 - **Daily, skip when fresh:** launchd starts it every day at 10:00. It exits at once while the newest dump is under 7
