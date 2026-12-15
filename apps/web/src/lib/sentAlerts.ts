@@ -133,3 +133,19 @@ export const KIND_LABEL: Readonly<Record<AlertKind, string>> = Object.freeze({
   target: 'Target reached', eod: 'Closed at end of day', expired: 'Expired', preopen: 'Pre-open plan', summary: 'End-of-day summary',
   loss: 'Daily loss limit', earnings: 'Earnings report warning', other: 'Other alert',
 })
+
+/** The English i18n key for the watchdog's status (the Alerts page and /today). */
+export const WATCHDOG_TEXT: Readonly<Record<WatchdogStatus, string>> = Object.freeze({
+  ok: 'OK: the service reports on time',
+  silent: 'Alerting: the service stopped reporting',
+  disconnected: 'Alerting: TWS is disconnected',
+})
+
+/** The alerts of one trading day (New York, as plan_alerts.trading_day): how many, and the newest three. Null when the
+ * alerts were not read (demo, no permission, error). */
+export function todayAlerts(read: AlertsRead, day: string): { count: number; latest: SentAlert[]; watchdog: WatchdogState | null } | null {
+  if (read.state !== 'ok') return null
+  const alerts = read.days.find(d => d.day === day)?.alerts ?? []
+  const latest = [...alerts].sort((a, b) => (b.sentAt ?? '').localeCompare(a.sentAt ?? '')).slice(0, 3)
+  return { count: alerts.length, latest, watchdog: read.watchdog }
+}

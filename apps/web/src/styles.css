@@ -1537,3 +1537,12 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
 .lt-ind-ke input{max-width:120px}
 .lt-fin-note{display:block;font-size:12px;color:#e7c98c}
 .lesson-wr{display:block;margin-top:4px}
+
+/* Today screen (/today): cards in one column, the link to the full screen at the end of the card head. */
+.today-page .card-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.today-link{font-size:.9em;white-space:nowrap}
+.sys-headline p{margin:0}
+.sys-headline .sys-todo{margin-top:4px}
+.today-details{margin-top:8px}
+.today-details summary{cursor:pointer;color:var(--muted,inherit)}
+.today-alerts{list-style:none;margin:6px 0;padding:0;display:grid;gap:4px}

@@ -5,14 +5,9 @@ import { px } from '../lib/format'
 import { useLang } from '../lib/i18n'
 import { STRATEGY_HE } from '../lib/planAlerts'
 import { PLAN_STRATEGIES } from '../lib/planTypes'
-import { KIND_LABEL, loadSentAlerts, type AlertsRead, type SentAlert, type WatchdogState } from '../lib/sentAlerts'
+import { KIND_LABEL, loadSentAlerts, WATCHDOG_TEXT, type AlertsRead, type SentAlert, type WatchdogState } from '../lib/sentAlerts'
 import { israelStamp } from '../lib/systemStatus'
 
-const WATCHDOG_TEXT: Readonly<Record<string, string>> = Object.freeze({
-  ok: 'OK: the service reports on time',
-  silent: 'Alerting: the service stopped reporting',
-  disconnected: 'Alerting: TWS is disconnected',
-})
 
 function Watchdog({ w, now }: { w: WatchdogState | null; now: number }) {
   const { t } = useLang()

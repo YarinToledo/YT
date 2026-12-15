@@ -12,6 +12,7 @@ export type Section = typeof PRIMARY[number]['to']
 
 export const WORKSPACE_LINKS = {
   '/plan': [
+    { to: '/today', label: 'Today' },
     { to: '/plan', label: "Today's plan" },
     { to: '/opportunities', label: 'Opportunities & watch' },
     { to: '/journal', label: 'Trade Journal' },

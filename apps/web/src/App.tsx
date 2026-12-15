@@ -23,6 +23,7 @@ const Research = lazy(() => import('./pages/Research'))
 const Agents = lazy(() => import('./pages/Agents'))
 const Opportunities = lazy(() => import('./pages/Opportunities'))
 const More = lazy(() => import('./pages/More'))
+const Today = lazy(() => import('./pages/Today'))
 const TodayPlan = lazy(() => import('./pages/TodayPlan'))
 const LongTerm = lazy(() => import('./pages/LongTerm'))
 const Alerts = lazy(() => import('./pages/Alerts'))
@@ -53,6 +54,7 @@ function Shell({ email }: { email: string | null }) {
           <Route path="scanner" element={<Navigate to="/opportunities?src=scan" replace />} />
           <Route path="research" element={<Lazy><Research /></Lazy>} />
           <Route path="agents" element={<Lazy><Agents /></Lazy>} />
+          <Route path="today" element={<Lazy><Today /></Lazy>} />
           <Route path="plan" element={<Lazy><TodayPlan /></Lazy>} />
           <Route path="long-term" element={<Lazy><LongTerm /></Lazy>} />
           <Route path="risk" element={<Lazy><Risk /></Lazy>} />
