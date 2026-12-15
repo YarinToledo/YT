@@ -10,6 +10,8 @@ import { checksStatus, emptyKind, freshness as freshnessOf, scanState, validLeve
 import type { Bar } from '../lib/indicators'
 import type { ScanRaw } from '../lib/market'
 import MiniChart from './MiniChart'
+import LessonWinRange from './LessonWinRange'
+import { LESSON_WIN } from '../lib/wilson'
 import EntryGuide from './EntryGuide'
 import ResultCard, { ResultDataTime } from './opportunities/ResultCard'
 import EmptyStateScan from './opportunities/EmptyStateScan'
@@ -18,7 +20,7 @@ import type { OpeningData } from '../lib/tws'
 
 const ORDER: StrategyId[] = ['scSwing', 'dayAfter', 'bollinger', 'gap', 'scm', 'scr']
 const RULES: Record<StrategyId, string> = {
-  scSwing: 'Entry above the inside bar’s high, stop at its low; move the stop each day to the previous day’s low; target 2R–5R (lesson: 3R, 56% over 53 trades).',
+  scSwing: 'Entry above the inside bar’s high, stop at its low; move the stop each day to the previous day’s low; target 2R–5R (lesson: 3R, 56%).',
   dayAfter: 'Days 2–4 after the big day: entry above the high of the first 30-minute candle, stop at its low, target 1.7R (lesson: 61%). Check that there was real news.',
   bollinger: 'Mean reversion back toward the middle band: look for an open outside the band, enter on the 30-minute chart, hold up to 10 days.',
   gap: 'Same-day strategy: entry above the first 5-minute candle’s high, stop at its low, 2R or close by the end of the day. Shown for review: the entry window has passed.',
@@ -198,7 +200,7 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
               {ruleIds.map(s => (
                 <div key={s}>
                   <dt>{t(STRATEGY_TAG[s])} <small className="subtle">{t(STRATEGY_TIMING[s] === 'next' ? 'For the next session' : 'Today’s movers · same-day strategy')}</small></dt>
-                  <dd className="hint">{t(RULES[s])}</dd>
+                  <dd className="hint">{t(RULES[s])}{LESSON_WIN[s] && <LessonWinRange p={LESSON_WIN[s]!.p} n={LESSON_WIN[s]!.n} />}</dd>
                 </div>
               ))}
             </dl>

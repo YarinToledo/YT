@@ -45,6 +45,8 @@ const HE: Record<string, string> = {
   'range {range} · n={n}': 'טווח {range} · n={n}',
   'small sample': 'מדגם קטן',
   'no sample': 'אין מדגם',
+  'n not known. For example, at n=20 the range is {a}, at n=50 {b}, at n=100 {c}.': 'n לא ידוע. לדוגמה, ב־n=20 הטווח הוא {a}, ב־n=50 ‏{b}, ב־n=100 ‏{c}.',
+  'Lesson: {p}': 'בשיעור: {p}',
   '95% range of the win rate (Wilson). Past trades; it does not predict the next ones.': 'טווח 95% לאחוז ההצלחה (Wilson). עסקאות עבר; הוא לא חוזה את הבאות.',
   "Unrealized P&L": "רווח והפסד לא ממומש",
   "Estimated portfolio value": "שווי תיק משוער",
