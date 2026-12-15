@@ -274,7 +274,7 @@ function StockView({ ctx, s, screen }: { ctx: LtCtx; s: string; screen: LtScreen
 
       <LifeCycleCard lc={m?.lc} cur={m?.cur} filed={m?.filed} cyclical={inputs?.checklist?.cyclical} g2Pass={row?.rules.find(r => r.id === 'value')?.st === 'pass'} />
 
-      <IndustryCard ind={m?.ind ?? null} manualCyclical={inputs?.checklist?.cyclical} cap={m?.cap ?? null} cur={m?.cur ?? null} value={outcome.ok ? outcome.value : null} />
+      <IndustryCard ind={m?.ind ?? null} manualCyclical={inputs?.checklist?.cyclical} cap={m?.cap ?? null} cur={m?.cur ?? null} flags={m?.flags ?? []} value={outcome.ok ? outcome.value : null} />
 
       {row ? <RuleEvidence row={row} draft={typing} lc={m?.lc} fin={m?.ind?.fin ?? null} /> : m == null && Object.keys(ctx.data.metrics).length > 0 && (
         <p className="card hint">{t('{s} is not in the collected data yet, so the rule screen has not checked it. “Collect its data” adds it to the next build.', { s })}</p>

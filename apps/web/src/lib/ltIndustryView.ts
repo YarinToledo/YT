@@ -20,8 +20,9 @@ export interface IndustryView {
   roeAvgN: number
   /** P/BV = cap ÷ equity, only for bank and insurance and only with USD filings (the equity's currency). */
   pbv: Num
-  /** True when a bank or insurer files in another currency, so P/BV is not computed. */
-  pbvCurrency: boolean
+  /** Why P/BV is not computed for a bank or insurer: 'currency' (the filings are not in USD), 'adr' (a 20-F / 40-F filer
+   * whose ADS ratio is unknown, so there is no market cap); null otherwise. */
+  pbvWhy: 'currency' | 'adr' | null
   /** null when the cyclical tag is off: EPSnorm is computed for every stock but shown only under the tag. */
   norm: NormView | null
 }
@@ -29,9 +30,10 @@ export interface IndustryView {
 const ok = (x: Num | undefined): x is number => typeof x === 'number' && Number.isFinite(x)
 
 /** cur: the filings' currency (LtMetrics.cur), the currency of ind.equity. */
-export function industryView(ind: LtIndustry, manual: boolean | null | undefined, cap: Num, cur: string | null | undefined): IndustryView {
+export function industryView(ind: LtIndustry, manual: boolean | null | undefined, cap: Num, cur: string | null | undefined, flags: readonly string[] = []): IndustryView {
   const cyc = cyclicalShown(manual, ind.cycAuto)
   const bankLike = ind.fin === 'bank' || ind.fin === 'insurance'
+  const pbvWhy = !bankLike ? null : cur != null && cur !== 'USD' ? 'currency' : flags.includes('foreign_filer') ? 'adr' : null
   let norm: NormView | null = null
   if (cyc.cyclical) {
     norm = ok(ind.epsNorm) && ok(ind.nmAvg) && ind.nmAvg > 0
@@ -41,8 +43,8 @@ export function industryView(ind: LtIndustry, manual: boolean | null | undefined
   return {
     fin: ind.fin, bankLike, cyc, manualOff: manual === false && ind.cycAuto,
     roe: ind.roe, roeAvg: ind.roeAvg, roeAvgN: ind.roeAvgN,
-    pbv: bankLike && cur === 'USD' ? pbv({ cap, ind }) : null,
-    pbvCurrency: bankLike && cur != null && cur !== 'USD',
+    pbv: bankLike && cur === 'USD' && pbvWhy == null ? pbv({ cap, ind }) : null,
+    pbvWhy,
     norm,
   }
 }
@@ -51,9 +53,11 @@ export function industryView(ind: LtIndustry, manual: boolean | null | undefined
  * 'bad' when it is not a number, 'low' when ke ≤ g, else the value (ROE − g) ÷ (ke − g). */
 export type JustifiedView = { kind: 'empty' } | { kind: 'bad' } | { kind: 'low' } | { kind: 'value'; x: number }
 export function justifiedView(roe: Num, g: Num, keText: string): JustifiedView {
-  const tx = keText.trim()
-  if (tx === '' || !ok(roe) || !ok(g)) return { kind: 'empty' }
-  const ke = Number(tx.replace(',', '.')) / 100
+  const raw = keText.trim()
+  if (raw === '' || !ok(roe) || !ok(g)) return { kind: 'empty' }
+  // A trailing % is accepted: the field is already in percent ("10%" = "10").
+  const tx = raw.replace(/\s*%$/, '')
+  const ke = tx === '' ? NaN : Number(tx.replace(',', '.')) / 100
   if (!Number.isFinite(ke)) return { kind: 'bad' }
   if (ke <= g) return { kind: 'low' }
   const x = pbvJustified(roe, g, ke)
@@ -83,6 +87,7 @@ export const INDUSTRY_TEXT = {
   keLow: 'ke must be above g.',
   keBad: 'Type ke as a number, in percent.',
   pbvCur: 'Not available (different reporting currency)',
+  pbvAdr: 'Not available: a foreign filer (20-F or 40-F) whose ADS ratio is not known, so there is no market cap',
   tier1: 'Tier 1',
   tier1Na: 'Not available in the SEC data we read',
   finNote: 'For banks and insurers, debt, OCF/NI and the liquidity ratios (S9–S12) do not apply: debt is their raw material. The results are unchanged (Damodaran, LB-10).',
