@@ -1582,7 +1582,9 @@ def probe_every(now: datetime, d: Day) -> timedelta:
     """How often to ask whether the data is back: often from the open until the evening jobs end, else rarely."""
     if not probe_busy(now, d):
         return timedelta(seconds=BLOCK_PROBE_IDLE_S)
-    tries = BLOCK.get("tries", 0)  # 60 s three times, then 2, 4, 5 minutes: a long block costs few request slots
+    # 60 s three times, then 2, 4, 5 minutes: a long block costs few request slots. Until a probe in these busy hours
+    # has gone out (in_busy), the count is the evening's, which note_probe resets: the first one waits 60 s.
+    tries = BLOCK.get("tries", 0) if BLOCK.get("in_busy") else 0
     return timedelta(seconds=BLOCK_PROBE_S if tries < 3 else min(BLOCK_PROBE_MAX_S, BLOCK_PROBE_S * 2 ** (tries - 2)))
 
 

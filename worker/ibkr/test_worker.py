@@ -779,6 +779,7 @@ class BlockedDataTests(unittest.TestCase):
     def test_probes_back_off_to_5_minutes(self):
         d = self.day()
         waits = []
+        worker.BLOCK["in_busy"] = True  # probes already went out in the busy hours
         for tries in range(8):
             worker.BLOCK["tries"] = tries
             waits.append(worker.probe_every(at(DAY, "12:00:00"), d).total_seconds())
@@ -794,6 +795,20 @@ class BlockedDataTests(unittest.TestCase):
         self.assertEqual(worker.BLOCK["tries"], 2)
         worker.unblock("test")
         self.assertEqual(worker.BLOCK["tries"], 0)
+
+    def test_the_first_busy_probe_is_not_held_by_the_evening_count(self):
+        """The evening count is still there until the first busy probe resets it: probe_every must not wait for it."""
+        d = self.day()
+        worker.on_ib_error(1, 162, BLOCKED)
+        for t in ("16:50:00", "17:30:00", "18:00:00", "18:30:00", "19:00:00"):
+            worker.note_probe(at(DAY, t), d)
+        worker.note_probe(at(DAY, "23:00:00"), d)                   # idle: in_busy False, tries kept
+        self.assertGreaterEqual(worker.BLOCK["tries"], 3)
+        self.assertEqual(worker.probe_every(at(DAY, "09:30:10"), d), timedelta(seconds=60))
+
+    def test_the_main_loop_notes_each_probe(self):
+        with open(os.path.join(HERE, "worker.py")) as fh:
+            self.assertIn("note_probe(now, d)\n                jobs.start(\"probe\", job_probe(ib)", fh.read())
 
     def test_idle_probes_do_not_count_and_the_session_starts_fresh(self):
         """A block from the evening: the night's probes leave the backoff alone, so the open probes every minute."""
