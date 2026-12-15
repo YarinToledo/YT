@@ -206,6 +206,8 @@ LINK = {"ok": True}  # False after TWS reports it lost its connection to IBKR (1
 # data). TWS itself stays connected, so nothing else tells. Cleared by a probe that brings bars, or by a new connection.
 BLOCK: dict = {"on": False, "since": None}
 LIVE = {"why": ""}  # set while the worker refuses the TWS session as not paper (not_paper), cleared on a paper connect
+# The heartbeat's `conn` (conn_state) and when it last changed: the watchdog alerts on a state held for some minutes.
+CONN: dict = {"state": "ok", "since": None}
 # The backup bar source (BACKUP_SOURCE), set in main(); None = off. last_ok/symbols/failing feed the heartbeat.
 BACKUP: dict = {"src": None, "last_ok": None, "symbols": 0, "failing": False}
 
@@ -752,20 +754,54 @@ def on_ib_error(req_id: int, code: int, message: str, contract=None) -> None:
         log.info("TWS connection to IBKR restored (%d)", code)
 
 
+def conn_state(*, tws: bool, link_ok: bool, blocked: bool, live_why: str, deferred: list) -> str:
+    """What is wrong with the connection, first match wins: live_account (the worker refused a non-paper session, so
+    TWS also reads as down), tws_down (no TWS session: closed, restarting or not logged in), ibkr_link (TWS lost IBKR,
+    1100), other_ip (162: the account is open on another device; BLOCK can outlive a TWS session, so it comes after
+    tws_down), no_slot (fine, but symbols waited for a request slot in the last 10 minutes), ok."""
+    if live_why:
+        return "live_account"
+    if not tws:
+        return "tws_down"
+    if not link_ok:
+        return "ibkr_link"
+    if blocked:
+        return "other_ip"
+    return "no_slot" if deferred else "ok"
+
+
+def note_conn(state: str, at: str) -> bool:
+    """Record `state` in CONN; True when it changed (then `since` moves to `at`)."""
+    if CONN["since"] is not None and CONN["state"] == state:
+        return False
+    CONN.update(state=state, since=at)
+    return True
+
+
+def current_conn(tws: bool, budget: dict | None = None) -> str:
+    budget = PACER.budget() if budget is None else budget
+    return conn_state(tws=tws, link_ok=LINK["ok"], blocked=bool(BLOCK["on"]), live_why=LIVE["why"],
+                      deferred=budget["deferred"])
+
+
 def heartbeat_row(connected: bool, d: Day, now: datetime, tws: bool = True) -> dict:
     """`tws`: the worker is connected to TWS. `blocked` is reported only then: BLOCK clears on SPY bars or a new
     connection, so with TWS down it could still be set, and the screen would say "open on another device" instead of
-    "TWS disconnected". `live_account`: the worker refused the TWS session because it is not paper."""
+    "TWS disconnected". `live_account`: the worker refused the TWS session because it is not paper. `conn`/`conn_since`:
+    conn_state and when it last changed."""
     s, jt = d.session, d.times
     polling_until = None if jt is None else (jt.final_at if CFG.day_plan else jt.hot[1])
     stale = bool(connected and polling_until is not None and now <= polling_until
                  and d.clock.stale(now, s.open_at, s.close_at))
+    budget = PACER.budget()
+    conn = current_conn(tws, budget)
+    note_conn(conn, wall_et().isoformat())
     payload = {
-        "v": 2, "connected": connected, "blocked": bool(BLOCK["on"] and tws), "live_account": bool(LIVE["why"]), "at": wall_et().isoformat(), "phase": phase_at(now, s),
+        "v": 2, "connected": connected, "conn": conn, "conn_since": CONN["since"], "blocked": bool(BLOCK["on"] and tws), "live_account": bool(LIVE["why"]), "at": wall_et().isoformat(), "phase": phase_at(now, s),
         "lag_s": d.clock.lag_s, "delayed": is_delayed(d.clock.lag_s),
         "as_of": d.clock.as_of.strftime("%H:%M") if d.clock.as_of else None, "stale": stale,
         # copies: the row is serialized in another thread while jobs keep running
-        "focus": d.focus.active(now), "budget": PACER.budget(), "jobs": dict(d.jobs), "errors": list(d.errors),
+        "focus": d.focus.active(now), "budget": budget, "jobs": dict(d.jobs), "errors": list(d.errors),
         "day_plan": CFG.day_plan, "orb": CFG.orb,
         "calendar": {"covered": s.covered, "open": s.open, "early": s.early, "name": s.name},
     }
@@ -1836,7 +1872,9 @@ async def main() -> None:
 
         ok = connected and usable(ib)
         tws = ib.isConnected()
-        state = (ok, bool(BLOCK["on"] and tws), bool(LIVE["why"]))
+        conn = current_conn(tws)
+        # no_slot comes and goes with every cycle: it rides on the regular beat and does not send one by itself
+        state = (ok, bool(BLOCK["on"] and tws), bool(LIVE["why"]), "ok" if conn == "no_slot" else conn)
         # a change is reported at once, so the screen and the Telegram alert do not wait for the next 15 minutes
         if now - last_beat >= timedelta(minutes=15) or state != last_state:
             await push([heartbeat_row(ok, d, now, tws)])
