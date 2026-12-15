@@ -5,8 +5,9 @@
 -- plan reached a final status (planTypes.ts CLOSED_STATUSES): stopped / target / eod (an exit), expired, blocked, near.
 -- near is kept too (a near miss that never became an order; the site shows it as "not triggered").
 --
--- Written only by the day-plan Edge Function with the service role (a later PR: at eod, before the retention delete;
--- a failed write blocks the delete). Read by the signed-in user. Not deleted by anything.
+-- Written only by the day-plan Edge Function with the service role (at eod, before the retention delete; a failed write
+-- keeps the day_plan rows). Read by the signed-in user. Append-only: no role may update, delete or truncate it, and a
+-- trigger refuses those even to the owner and to roles that bypass RLS.
 -- This is a single-user app with sign-ups disabled and plans are not per user, so read access follows market_signals
 -- (using (true)). No secret is stored.
 --
@@ -49,6 +50,8 @@ do $$ begin
   revoke insert, update, delete, truncate, references, trigger on table public.plan_results from authenticated;
   grant select on table public.plan_results to authenticated;
   grant select, insert on table public.plan_results to service_role;
+  -- Supabase's default privileges give service_role every privilege on a new table; it keeps only select and insert
+  revoke update, delete, truncate, references, trigger on table public.plan_results from service_role;
 exception when undefined_object then null;   -- roles exist on Supabase; skip elsewhere
 end $$;
 drop policy if exists "signed-in users read plan results" on public.plan_results;
@@ -57,15 +60,30 @@ do $$ begin
 exception when undefined_object then null;
 end $$;
 
+-- Append-only for every role, the owner and roles that bypass RLS included: an update, delete or truncate raises.
+create or replace function public.plan_results_append_only() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  raise exception 'plan_results is append-only (% refused)', tg_op;
+end $$;
+drop trigger if exists plan_results_no_update_delete on public.plan_results;
+create trigger plan_results_no_update_delete before update or delete on public.plan_results
+  for each row execute function public.plan_results_append_only();
+drop trigger if exists plan_results_no_truncate on public.plan_results;
+create trigger plan_results_no_truncate before truncate on public.plan_results
+  for each statement execute function public.plan_results_append_only();
+
 -- Backfill from the day_plan rows still stored. A number field that is not a JSON number reads as null (no cast error);
--- a plan whose required fields do not fit the checks above is skipped, not fatal.
+-- a plan whose required fields do not fit the checks above is skipped, not fatal. No cast can fail: entryDay that is not
+-- a real date (2026-02-30) and sessionsHeld outside integer read as null, so the row is kept with that field empty.
+-- The nested CASEs fix the order (a condition joined by AND is not evaluated left to right for sure).
 insert into public.plan_results
   (plan_key, result_day, entry_day, symbol, strategy, side, quality, status, filled, entry, stop, risk,
    exit_price, exit_reason, r_gross, r_max, sessions_held, risk_usd, plan)
 select distinct on (p->>'key')
   p->>'key',
   m.trading_day,
-  case when (p->>'entryDay') ~ '^\d{4}-\d{2}-\d{2}$' then (p->>'entryDay')::date end,
+  case when (p->>'entryDay') ~ '^\d{4}-\d{2}-\d{2}$' then case when pg_input_is_valid(p->>'entryDay', 'date') then (p->>'entryDay')::date end end,
   p->>'symbol',
   p->>'strategy',
   p->>'side',
@@ -79,7 +97,8 @@ select distinct on (p->>'key')
   case when p->'exit'->>'reason' in ('stop', 'target', 'eod', 'hold') then p->'exit'->>'reason' end,
   case when jsonb_typeof(p->'exit'->'r') = 'number' then (p->'exit'->>'r')::numeric end,
   case when jsonb_typeof(p->'rMax') = 'number' then (p->>'rMax')::numeric end,
-  case when jsonb_typeof(p->'sessionsHeld') = 'number' then (p->>'sessionsHeld')::numeric::integer end,
+  case when jsonb_typeof(p->'sessionsHeld') = 'number' then
+    case when round((p->>'sessionsHeld')::numeric) between -2147483648 and 2147483647 then round((p->>'sessionsHeld')::numeric)::integer end end,
   null,
   p
 from public.market_signals m
