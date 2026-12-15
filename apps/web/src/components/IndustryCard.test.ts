@@ -9,7 +9,7 @@ import { FIN_RULE_IDS, INDUSTRY_KEYS, industryView, justifiedView } from '../lib
 import { screenAll } from '../lib/ltRules'
 import type { LtIndustry } from '../lib/ltTypes'
 import { courseValue, fairValue } from '../lib/ltValue'
-import IndustryCard from './longterm/IndustryCard'
+import IndustryCard, { JustifiedCell } from './longterm/IndustryCard'
 import { RuleEvidence } from './longterm/StockTab'
 
 describe('industry tags change no rule (damodaran-additions-spec §ב: information only)', () => {
@@ -141,13 +141,49 @@ describe('justified P/BV: no default ke, ke above g, USD only (qa on #86)', () =
     expect(industryView(bank, undefined, 30e9, 'USD').pbv).toBeCloseTo(1.5, 9)
     const eur = industryView(bank, undefined, 30e9, 'EUR')
     expect(eur.pbv).toBeNull()
-    expect(eur.pbvCurrency).toBe(true)
+    expect(eur.pbvWhy).toBe('currency')
     const h = html({ ind: bank, cap: 30e9, cur: 'EUR' })
     expect(h).toContain('Not available (different reporting currency)')
     expect(h).not.toContain('1.50×')
   })
   it('the ke field is dir="ltr"', () => {
     expect(html({ ind: bank, cap: 30e9 })).toMatch(/<input id="lt-ind-ke"[^>]*dir="ltr"/)
+  })
+})
+
+describe('IndustryCard notes (qa on #87)', () => {
+  const cell = (j: Parameters<typeof JustifiedCell>[0]['just']) => strip(renderToStaticMarkup(createElement(LangProvider, null, createElement(JustifiedCell, { just: j }))))
+  it('the justified P/BV cell renders each state: the keLow text, the number hint, the ke hint, the value', () => {
+    expect(cell({ kind: 'low' })).toBe('<span class="subtle">ke must be above g.</span>')
+    expect(cell({ kind: 'bad' })).toContain('Type ke as a number, in percent.')
+    expect(cell({ kind: 'empty' })).toContain('Type a ke to compute it: there is no default.')
+    expect(cell({ kind: 'value', x: 1.4 })).toBe('1.40×')
+  })
+  it('the card renders the justified P/BV through JustifiedCell', () => {
+    const src = readFileSync(new URL('./longterm/IndustryCard.tsx', import.meta.url), 'utf8')
+    expect(src).toContain('<JustifiedCell just={just} />')
+  })
+  it('ke typed with a % sign: "10%" and "10 %" are 10%', () => {
+    const r = justifiedView(0.12, 0.05, '10%')
+    expect(r.kind).toBe('value')
+    if (r.kind === 'value') expect(r.x).toBeCloseTo((0.12 - 0.05) / (0.10 - 0.05), 9)
+    expect(justifiedView(0.12, 0.05, '10 %')).toEqual(r)
+    expect(justifiedView(0.12, 0.05, '5%')).toEqual({ kind: 'low' })
+    expect(justifiedView(0.12, 0.05, '%')).toEqual({ kind: 'bad' })
+  })
+  it('a foreign filer (20-F / 40-F) reporting in USD: P/BV is not computed, with the reason instead of "—"', () => {
+    const v = industryView(bank, undefined, null, 'USD', ['foreign_filer', 'adr_ratio_unknown'])
+    expect(v.pbv).toBeNull()
+    expect(v.pbvWhy).toBe('adr')
+    expect(industryView(bank, undefined, 30e9, 'EUR', ['foreign_filer']).pbvWhy).toBe('currency')
+    expect(industryView(bank, undefined, 30e9, 'USD', []).pbvWhy).toBeNull()
+    const h = html({ ind: bank, cap: null, flags: ['foreign_filer'] })
+    expect(h).toContain('Not available: a foreign filer (20-F or 40-F) whose ADS ratio is not known, so there is no market cap')
+    expect(h).not.toMatch(/P\/BV<\/dt><dd>—/)
+  })
+  it('StockTab passes the flags', () => {
+    const src = readFileSync(new URL('./longterm/StockTab.tsx', import.meta.url), 'utf8')
+    expect(src).toContain('flags={m?.flags ?? []}')
   })
 })
 
@@ -170,7 +206,7 @@ describe('RuleEvidence: S9–S12 for banks and insurers (spec §ב.2)', () => {
 describe('StockTab shows IndustryCard and passes fin to RuleEvidence', () => {
   it('wired in the stock tab', () => {
     const src = readFileSync(new URL('./longterm/StockTab.tsx', import.meta.url), 'utf8')
-    expect(src).toContain('<IndustryCard ind={m?.ind ?? null} manualCyclical={inputs?.checklist?.cyclical} cap={m?.cap ?? null} cur={m?.cur ?? null} value={outcome.ok ? outcome.value : null} />')
+    expect(src).toContain('<IndustryCard ind={m?.ind ?? null} manualCyclical={inputs?.checklist?.cyclical} cap={m?.cap ?? null} cur={m?.cur ?? null} flags={m?.flags ?? []} value={outcome.ok ? outcome.value : null} />')
     expect(src).toContain('fin={m?.ind?.fin ?? null}')
   })
 })
