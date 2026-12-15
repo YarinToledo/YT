@@ -668,7 +668,7 @@ class BlockedDataTests(unittest.TestCase):
             p.stop()
 
     def clear(self):
-        worker.BLOCK.update(on=False, since=None, tries=0, cleared=None)
+        worker.BLOCK.update(on=False, since=None, tries=0, cleared=None, in_busy=False)
         worker.LINK["ok"] = True
 
     def day(self) -> worker.Day:
@@ -788,13 +788,27 @@ class BlockedDataTests(unittest.TestCase):
     def test_probe_tries_count_and_reset(self):
         worker.on_ib_error(1, 162, BLOCKED)
         self.assertEqual(worker.BLOCK["tries"], 0)
-        ib = FakeIB([], refuse=True)
-        worker.PACER = worker.Pacer(54)
-        run(worker.job_probe(ib))
-        run(worker.job_probe(ib))
+        d = self.day()
+        worker.note_probe(at(DAY, "12:00:00"), d)
+        worker.note_probe(at(DAY, "12:01:00"), d)
         self.assertEqual(worker.BLOCK["tries"], 2)
         worker.unblock("test")
         self.assertEqual(worker.BLOCK["tries"], 0)
+
+    def test_idle_probes_do_not_count_and_the_session_starts_fresh(self):
+        """A block from the evening: the night's probes leave the backoff alone, so the open probes every minute."""
+        d = self.day()
+        worker.on_ib_error(1, 162, BLOCKED)
+        for t in ("16:50:00", "17:30:00", "18:00:00", "18:30:00"):   # evening, still inside the scan window
+            worker.note_probe(at(DAY, t), d)
+        evening = worker.BLOCK["tries"]
+        self.assertGreaterEqual(evening, 3)
+        for t in ("20:00:00", "23:00:00"):                          # idle: not counted
+            worker.note_probe(at(DAY, t), d)
+        self.assertEqual(worker.BLOCK["tries"], evening)
+        worker.note_probe(at(DAY, "09:31:00"), d)                   # back in the busy hours: from 1 again
+        self.assertEqual(worker.BLOCK["tries"], 1)
+        self.assertEqual(worker.probe_every(at(DAY, "09:31:30"), d), timedelta(seconds=60))
 
     def test_after_the_block_the_cycle_goes_before_the_opening_bars(self):
         cfg = worker.Settings(day_plan=True)
@@ -815,6 +829,44 @@ class BlockedDataTests(unittest.TestCase):
         due = worker.due_jobs(at(DAY, "10:15:00"), d, cfg)
         self.assertIn("opening", due)
         self.assertNotIn("cycle", due)               # one catch-up only
+
+    def catch_up_day(self, cleared: str, gap_tried: str = "09:50:20"):
+        d = worker.new_day(DAY, calendar(), at(DAY, "10:12:00"), day_plan_on=True)
+        d.done.add("gap")
+        d.last_try["gap"] = at(DAY, gap_tried)
+        d.last_slot = worker.slot_at(at(DAY, "10:12:00"), d.times, worker.Settings(day_plan=True))
+        d.last_try["cycle"] = at(DAY, "10:10:20")
+        d.last_try["opening"] = at(DAY, "10:00:00")
+        with mock.patch.object(worker, "wall_et", lambda: at(DAY, cleared).replace(tzinfo=worker.ET)):
+            worker.on_ib_error(1, 162, BLOCKED)
+            worker.unblock("SPY bars arrived")
+        return d
+
+    def test_no_catch_up_when_the_gap_job_ran_after_the_block(self):
+        """The gap job's success already fetched the plan: no second fetch of up to 24 symbols right after it."""
+        d = self.catch_up_day("10:11:00", gap_tried="10:11:30")
+        due = worker.due_jobs(at(DAY, "10:14:00"), d, worker.Settings(day_plan=True))
+        self.assertNotIn("cycle", due)
+        self.assertIn("opening", due)
+
+    def test_no_catch_up_when_cleared_outside_the_cycle_window(self):
+        d = self.catch_up_day("09:20:00")
+        due = worker.due_jobs(at(DAY, "10:14:00"), d, worker.Settings(day_plan=True))
+        self.assertNotIn("cycle", due)
+        self.assertIn("opening", due)
+
+    def test_no_catch_up_without_day_plan(self):
+        d = self.catch_up_day("10:13:30")
+        due = worker.due_jobs(at(DAY, "10:14:00"), d, worker.Settings(day_plan=False))
+        self.assertNotIn("cycle", due)
+        self.assertIn("opening", due)
+
+    def test_no_catch_up_before_the_gap_job_is_done(self):
+        d = self.catch_up_day("10:13:30")
+        d.done.discard("gap")
+        due = worker.due_jobs(at(DAY, "10:14:00"), d, worker.Settings(day_plan=True))
+        self.assertNotIn("cycle", due)
+        self.assertIn("opening", due)
 
     def test_the_main_loop_stops_the_jobs_reports_and_resumes(self):
         """main() itself: a refusal → one heartbeat with blocked, only probes run; bars → a heartbeat, and the jobs go on."""
@@ -1037,7 +1089,7 @@ class ConnStateTests(unittest.TestCase):
             self.assertEqual(p["conn"], "tws_down")
             self.assertEqual(p["v"], 2)
         finally:
-            worker.BLOCK.update(on=False, since=None, tries=0, cleared=None)
+            worker.BLOCK.update(on=False, since=None, tries=0, cleared=None, in_busy=False)
 
     def test_since_is_set_on_the_first_note(self):
         worker.CONN.update(state="ok", since=None)
