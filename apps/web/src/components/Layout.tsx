@@ -14,6 +14,7 @@ import { navSection, PORTFOLIO, PRIMARY, WORKSPACE_LINKS, workspacePage } from '
 
 const PAGES = [
   { path: '/', title: 'My portfolio', ico: 'overview' },
+  { path: '/today', title: 'Today', ico: 'plan' },
   { path: '/plan', title: "Today's trading plan", ico: 'plan' },
   { path: '/long-term', title: 'Long-term portfolio plan', ico: 'longterm' },
   { path: '/opportunities', title: 'Opportunities & watch', ico: 'watch' },

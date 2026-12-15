@@ -1,7 +1,7 @@
 import { useId, useState, useSyncExternalStore } from 'react'
 import { isDemo, unconfiguredDeploy } from '../lib/data'
 import { useT } from '../lib/i18n'
-import { readSystemBeat, MARK_LABEL, MARK_SYMBOL, systemStatus, type Line, type Mark, type StatusRow, type SystemBeat } from '../lib/systemStatus'
+import { readSystemBeat, MARK_LABEL, MARK_SYMBOL, systemStatus, type Line, type Mark, type StatusRow, type SystemBeat, type SystemStatusModel } from '../lib/systemStatus'
 
 // ------------------------------------------------------------------------------------------------ shared heartbeat
 // One polling loop for every SystemStatus on screen: it runs while at least one is mounted and re-reads the newest
@@ -35,12 +35,12 @@ function subscribe(fn: () => void) {
 
 /** The newest worker heartbeat (with as_of and stale), shared and refreshed every 60 s. */
 export function useSystemBeat(): Snap {
-  return useSyncExternalStore(subscribe, () => snap)
+  return useSyncExternalStore(subscribe, () => snap, () => snap)
 }
 
 // ------------------------------------------------------------------------------------------------ rendering
 
-function useLine() {
+export function useLine() {
   const t = useT()
   return function line(l: Line): string {
     const vars: Record<string, string | number> = {}
@@ -49,7 +49,7 @@ function useLine() {
   }
 }
 
-function StatusMark({ mark }: { mark: Mark }) {
+export function StatusMark({ mark }: { mark: Mark }) {
   const t = useT()
   return <span className={`sys-mark ${mark}`} role="img" aria-label={t(MARK_LABEL[mark])} title={t(MARK_LABEL[mark])}>{MARK_SYMBOL[mark]}</span>
 }
@@ -67,6 +67,22 @@ export function Row({ row }: { row: StatusRow }) {
         {row.detail.map((d, i) => <div key={i} className="subtle">{line(d)}</div>)}
       </div>
     </li>
+  )
+}
+
+/** The status in one line for the Today screen: the summary and, right under it, what to do about the row it names.
+ * Demo and loading show their text. */
+export function StatusHeadline({ model }: { model: SystemStatusModel }) {
+  const t = useT()
+  const line = useLine()
+  if (model.kind !== 'status') return <p className="subtle sys-note" role="status">{model.kind === 'demo' && <b>{t('Demo')} · </b>}{line(model.text)}</p>
+  const s = model.summary
+  const row = s.row ? model.rows.find(r => r.id === s.row)! : null
+  return (
+    <div className="sys-headline" role="status">
+      <p><StatusMark mark={s.mark} /> <b>{row ? `${t(row.label)}: ${line(s.text)}` : line(s.text)}</b></p>
+      {row?.todo && <p className="sys-todo">{line(row.todo)}</p>}
+    </div>
   )
 }
 
