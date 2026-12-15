@@ -66,6 +66,21 @@ Check the host and project ref in the URL before you press Enter: it must be the
 **Same project** (the user still exists, same id): truncate the tables you restore, then
 `gunzip -c ~/TradePilot-backups/2026-12-06.sql.gz | psql -v ON_ERROR_STOP=1 --single-transaction "$SUPABASE_DB_URL"`.
 
+`plan_results` is append-only: a trigger refuses `truncate` (and update and delete), even to the owner, so its plain
+`truncate` fails. Turn the trigger off and back on around the truncate and the restore, in the same transaction, so it
+can never stay off (an error rolls everything back, the trigger state included):
+
+```bash
+{ echo 'alter table public.plan_results disable trigger plan_results_no_truncate;'
+  echo 'truncate public.plan_results;'          # plus the other tables you restore
+  gunzip -c ~/TradePilot-backups/2026-12-06.sql.gz
+  echo 'alter table public.plan_results enable trigger plan_results_no_truncate;'
+} | psql -v ON_ERROR_STOP=1 --single-transaction "$SUPABASE_DB_URL"
+```
+
+Afterwards, `select tgenabled from pg_trigger where tgname = 'plan_results_no_truncate'` must return `O` (on).
+A restore into a new project needs none of this: its plan_results is empty.
+
 **New project**: apply the migrations, sign up the user, then rewrite the old id to the new one before restoring:
 
 1. Old id: `gunzip -c <dump>.sql.gz | grep -m1 -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'` gives a
