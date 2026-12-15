@@ -66,13 +66,17 @@ Check the host and project ref in the URL before you press Enter: it must be the
 **Same project** (the user still exists, same id): truncate the tables you restore, then
 `gunzip -c ~/TradePilot-backups/2026-12-06.sql.gz | psql -v ON_ERROR_STOP=1 --single-transaction "$SUPABASE_DB_URL"`.
 
+Truncate `lt_saved_scans` and `lt_scan_runs` in **one** command, `truncate public.lt_saved_scans, public.lt_scan_runs;`:
+runs reference their scan, so Postgres refuses to truncate `lt_saved_scans` on its own.
+
 `plan_results` is append-only: a trigger refuses `truncate` (and update and delete), even to the owner, so its plain
 `truncate` fails. Turn the trigger off and back on around the truncate and the restore, in the same transaction, so it
 can never stay off (an error rolls everything back, the trigger state included):
 
 ```bash
 { echo 'alter table public.plan_results disable trigger plan_results_no_truncate;'
-  echo 'truncate public.plan_results;'          # plus the other tables you restore
+  echo 'truncate public.plan_results;'
+  echo 'truncate public.lt_saved_scans, public.lt_scan_runs;'   # plus the other tables you restore
   gunzip -c ~/TradePilot-backups/2026-12-06.sql.gz
   echo 'alter table public.plan_results enable trigger plan_results_no_truncate;'
 } | psql -v ON_ERROR_STOP=1 --single-transaction "$SUPABASE_DB_URL"

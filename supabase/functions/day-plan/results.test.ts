@@ -203,6 +203,16 @@ describe('recordAndPrune: day_plan rows are deleted only after every row was rea
     expect(calls.filter(c => c.startsWith('plans<'))).toEqual([])
   })
 
+  it('a mixed batch, one row 23514 and one PGRST204, throws: the request error is not skipped as a bad row', async () => {
+    // three rows, so the batch is not refused whole: only the PGRST204 decides
+    const load = async () => [row(TODAY, [plan({ key: 'bad' }), plan({ key: 'schema' }), plan({ key: 'good' })])]
+    const { deps, calls } = setup({ load, insert: r => (r.length > 1 || r[0].plan_key === 'bad' ? CHECK : r[0].plan_key === 'schema' ? st(400, 'PGRST204') : OK) })
+    expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: null, skipped: 0 })
+    expect(calls.filter(c => c.startsWith('insert'))).toEqual(['insert 3', 'insert 1', 'insert 1'])
+    expect(calls.filter(c => c.startsWith('plans<'))).toEqual([])
+    expect(calls.some(c => c.includes('PGRST204') && c.includes('kept'))).toBe(true)
+  })
+
   it('in the row-by-row retry, a failure other than 400 keeps day_plan rows', async () => {
     let n = 0
     const { deps, calls } = setup({ insert: () => (++n === 1 ? CHECK : n === 2 ? OK : st(503)) })
