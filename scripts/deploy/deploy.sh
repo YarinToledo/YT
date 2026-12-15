@@ -6,9 +6,10 @@
 #   FUNCTIONS="market-data ingest"   the functions to deploy, in order
 #   SUPABASE_PROJECT_REF             the project
 #   SUPABASE_ACCESS_TOKEN            read by the supabase CLI (never printed here)
-#   BEFORE                           optional: the commit main was on before this push. When a smoke check fails, the
-#                                    function is deployed again from BEFORE and checked; without BEFORE there is no
-#                                    automatic rollback and the run says how to do it by hand.
+#   ROLLBACK_TO                      optional: the commit of the last full deploy (scripts/deploy/plan.mjs), whose
+#                                    functions were all live. When a smoke check fails, the function is deployed again
+#                                    from it and checked; without it there is no automatic rollback and the run says
+#                                    how to do it by hand.
 #
 # Stops at the first failure: later functions are not deployed. Migrations are never run here.
 set -euo pipefail
@@ -47,23 +48,23 @@ for fn in "${LIST[@]}"; do
   fi
 
   note "- ❌ $fn: smoke failed after deploy"
-  if [[ -z "${BEFORE:-}" || "$BEFORE" =~ ^0+$ ]] || ! git -C "$ROOT" cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-    note "  No previous commit to roll back to (run by hand). Roll back by hand: scripts/deploy/README.md, \"Rolling back\"."
+  if [[ -z "${ROLLBACK_TO:-}" || "$ROLLBACK_TO" =~ ^0+$ ]] || ! git -C "$ROOT" cat-file -e "${ROLLBACK_TO}^{commit}" 2>/dev/null; then
+    note "  No previous deploy to roll back to (a run with named functions, or none on record). Roll back by hand: scripts/deploy/README.md, \"Rolling back\"."
     exit 1
   fi
-  if ! git -C "$ROOT" cat-file -e "${BEFORE}:supabase/functions/$fn/index.ts" 2>/dev/null; then
-    note "  $fn did not exist at $BEFORE: nothing to roll back to. Check it by hand."
+  if ! git -C "$ROOT" cat-file -e "${ROLLBACK_TO}:supabase/functions/$fn/index.ts" 2>/dev/null; then
+    note "  $fn did not exist at $ROLLBACK_TO: nothing to roll back to. Check it by hand."
     exit 1
   fi
   PREV="$(mktemp -d)/prev"
-  git -C "$ROOT" worktree add --quiet --detach "$PREV" "$BEFORE"
-  echo "::group::rollback $fn to ${BEFORE:0:7}"
+  git -C "$ROOT" worktree add --quiet --detach "$PREV" "$ROLLBACK_TO"
+  echo "::group::rollback $fn to ${ROLLBACK_TO:0:7}"
   if deploy "$fn" "$PREV" && smoke "$fn"; then
     echo "::endgroup::"
-    note "  Rolled back to ${BEFORE:0:7}: smoke ok."
+    note "  Rolled back to ${ROLLBACK_TO:0:7}: smoke ok."
   else
     echo "::endgroup::"
-    note "  Rollback to ${BEFORE:0:7} FAILED too. Check the function in the Supabase dashboard now."
+    note "  Rollback to ${ROLLBACK_TO:0:7} FAILED too. Check the function in the Supabase dashboard now."
   fi
   git -C "$ROOT" worktree remove --force "$PREV" || true
   exit 1

@@ -1,19 +1,12 @@
-#!/usr/bin/env node
-// Which Supabase Edge Functions a push changed, for .github/workflows/deploy-functions.yml.
+// Which Supabase Edge Functions a set of changed paths touches. Library for plan.mjs (the workflow's plan step).
 //
 // A function is changed when a file it is built from changed: a file in its own folder, or any file it reaches through
 // relative imports (../_shared/..., and what those import in turn). Tests and snapshots are not deployed, so they
-// change nothing. Migrations are reported apart: the workflow does not deploy a push that carries one.
+// change nothing. Migrations are reported apart.
 //
-//   node scripts/deploy/changed-functions.mjs <before-sha> <after-sha>
-//   → {"functions":["market-data"],"migrations":[]}     exit 0
-//   → exit 2 when <before-sha> is missing, all zeros or not in this clone (say what to do instead on stderr)
-//
-// Plain Node, no dependencies. Reads files and git only; deploys nothing.
-import { execFileSync } from 'node:child_process'
+// Plain Node, no dependencies. Reads files only.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, normalize, relative, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 const FUNCTIONS = 'supabase/functions'
 const MIGRATIONS = 'supabase/migrations/'
@@ -73,24 +66,3 @@ export function selectFunctions(repoRoot, changed) {
   })
   return { functions, migrations }
 }
-
-function main(argv) {
-  const [before, after] = argv
-  const git = (...a) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-  const known = sha => { try { git('cat-file', '-e', `${sha}^{commit}`); return true } catch { return false } }
-  if (!after || !known(after)) {
-    process.stderr.write(`after commit "${after ?? ''}" is not in this clone\n`)
-    return 2
-  }
-  if (!before || /^0+$/.test(before) || !known(before)) {
-    process.stderr.write(`before commit "${before ?? ''}" is missing or not in this clone (first push or force-push): ` +
-      'nothing to compare with. Run the workflow by hand and name the functions to deploy.\n')
-    return 2
-  }
-  const changed = git('diff', '--name-only', '--no-renames', before, after).split('\n').filter(Boolean)
-  const root = git('rev-parse', '--show-toplevel')
-  process.stdout.write(`${JSON.stringify(selectFunctions(root, changed))}\n`)
-  return 0
-}
-
-if (process.argv[1] && fileURLToPath(import.meta.url) === normalize(process.argv[1])) process.exit(main(process.argv.slice(2)))

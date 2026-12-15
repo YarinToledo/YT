@@ -88,34 +88,104 @@ describe('changed-functions', () => {
   })
 })
 
-describe('changed-functions CLI', () => {
+describe('plan.mjs: base is the last full deploy, not the push before', () => {
+  const PLAN = fileURLToPath(new URL('../../../../scripts/deploy/plan.mjs', import.meta.url))
+  type PlanMod = { lastFullDeploy(runs: unknown): string; FULL_DEPLOY_TITLES: string[] }
+  const loadPlan = async () => (await import(/* @vite-ignore */ PLAN)) as PlanMod
   function git(cwd: string, ...args: string[]) {
     const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
     if (r.status !== 0) throw new Error(r.stderr)
     return r.stdout.trim()
   }
-  const run = (cwd: string, ...args: string[]) => spawnSync('node', [SCRIPT, ...args], { cwd, encoding: 'utf8' })
-
-  it('prints the functions changed between two commits as JSON', () => {
+  /** v1 (deployed in full) → v2 changes beta (its run cancelled in the queue) → v3 changes alpha. */
+  function history(opts: { migrationInV2?: boolean } = {}) {
     const root = tree(base)
-    git(root, 'init', '-q'); git(root, 'add', '.'); git(root, 'commit', '-qm', 'a')
-    const before = git(root, 'rev-parse', 'HEAD')
+    git(root, 'init', '-q'); git(root, 'add', '.'); git(root, 'commit', '-qm', 'v1')
+    const v1 = git(root, 'rev-parse', 'HEAD')
     writeFileSync(join(root, F, '_shared/c.ts'), 'export const c = 2')
-    git(root, 'commit', '-qam', 'b')
-    const r = run(root, before, git(root, 'rev-parse', 'HEAD'))
-    expect(r.status).toBe(0)
-    expect(JSON.parse(r.stdout)).toEqual({ functions: ['beta'], migrations: [] })
+    if (opts.migrationInV2) { mkdirSync(join(root, 'supabase/migrations'), { recursive: true }); writeFileSync(join(root, 'supabase/migrations/20261216000000_x.sql'), 'select 1;') }
+    git(root, 'add', '.'); git(root, 'commit', '-qm', 'v2')
+    const v2 = git(root, 'rev-parse', 'HEAD')
+    writeFileSync(join(root, F, 'alpha/local.ts'), 'export type T = 2')
+    git(root, 'commit', '-qam', 'v3')
+    return { root, v1, v2, v3: git(root, 'rev-parse', 'HEAD') }
+  }
+  const runsFile = (root: string, runs: unknown) => { const f = join(root, 'runs.json'); writeFileSync(f, JSON.stringify(runs)); return f }
+  const plan = (root: string, ...args: string[]) => {
+    const r = spawnSync('node', [PLAN, ...args], { cwd: root, encoding: 'utf8' })
+    return { code: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, err: r.stderr }
+  }
+
+  it('the last full deploy is the newest successful push, "changed" or "all" run; named runs and junk do not count', async () => {
+    const m = await loadPlan()
+    const sha = (c: string) => c.repeat(40)
+    expect(m.lastFullDeploy([
+      { headSha: sha('a'), displayTitle: 'Deploy named functions (manual)' },
+      { headSha: 'not-a-sha', displayTitle: 'Deploy changed functions' },
+      { headSha: sha('b'), displayTitle: 'Deploy all functions (manual)' },
+      { headSha: sha('c'), displayTitle: 'Deploy changed functions' },
+    ])).toBe(sha('b'))
+    expect(m.lastFullDeploy([{ headSha: sha('d'), displayTitle: 'Deploy changed functions (manual)' }])).toBe(sha('d'))
+    expect(m.lastFullDeploy([])).toBe('')
+    expect(m.lastFullDeploy(null)).toBe('')
   })
 
-  it('refuses a missing or all-zero before commit with a clear message', () => {
-    const root = tree(base)
-    git(root, 'init', '-q'); git(root, 'add', '.'); git(root, 'commit', '-qm', 'a')
-    const head = git(root, 'rev-parse', 'HEAD')
-    for (const before of ['0000000000000000000000000000000000000000', 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef', '']) {
-      const r = run(root, before, head)
-      expect(r.status).toBe(2)
-      expect(r.stderr).toMatch(/before/)
+  it('the workflow run-name produces exactly the full-deploy titles plan.mjs looks for', async () => {
+    const m = await loadPlan()
+    const yml = readFileSync(fileURLToPath(new URL('../../../../.github/workflows/deploy-functions.yml', import.meta.url)), 'utf8')
+    for (const t of m.FULL_DEPLOY_TITLES) expect(yml).toContain(`'${t}'`)
+    expect(yml).toContain("'Deploy named functions (manual)'")
+    expect(m.FULL_DEPLOY_TITLES).not.toContain('Deploy named functions (manual)')
+  })
+
+  it('a push diffs from the last full deploy: a cancelled run’s changes (beta) deploy with this one (alpha); rollback goes there', () => {
+    const h = history()
+    const r = plan(h.root, 'push', h.v3, runsFile(h.root, [{ headSha: h.v1, displayTitle: 'Deploy changed functions' }]))
+    expect(r.code).toBe(0)
+    expect(r.out).toEqual({ functions: ['alpha', 'beta'], rollbackTo: h.v1, base: h.v1, migrations: [] })
+  })
+
+  it('a push is refused while a migration since the last full deploy is outstanding, even from an earlier push', () => {
+    const h = history({ migrationInV2: true })
+    const r = plan(h.root, 'push', h.v3, runsFile(h.root, [{ headSha: h.v1, displayTitle: 'Deploy changed functions' }]))
+    expect(r.code).toBe(3)
+    expect(r.err).toMatch(/20261216000000_x\.sql.*Nothing deployed.*"changed"/s)
+  })
+
+  it('a manual "changed" run deploys past the migration (Yarin ran it) and still rolls back to the last full deploy', () => {
+    const h = history({ migrationInV2: true })
+    const r = plan(h.root, 'changed', h.v3, runsFile(h.root, [{ headSha: h.v1, displayTitle: 'Deploy changed functions' }]))
+    expect(r.code).toBe(0)
+    expect(r.out.functions).toEqual(['alpha', 'beta'])
+    expect(r.out.rollbackTo).toBe(h.v1)
+  })
+
+  it('no full deploy on record, or its commit not in the clone: push and "changed" refuse and point to "all" or names', () => {
+    const h = history()
+    for (const runs of [[], [{ headSha: 'f'.repeat(40), displayTitle: 'Deploy changed functions' }]]) {
+      for (const mode of ['push', 'changed']) {
+        const r = plan(h.root, mode, h.v3, runsFile(h.root, runs))
+        expect(r.code).toBe(2)
+        expect(r.err).toMatch(/"all".*names/)
+      }
     }
+    expect(plan(h.root, 'push', h.v3, '-').code).toBe(2)
+  })
+
+  it('"all" deploys every function and rolls back to the last full deploy when there is one', () => {
+    const h = history()
+    expect(plan(h.root, 'all', h.v3, '-').out).toEqual({ functions: ['alpha', 'beta'], rollbackTo: '', base: '', migrations: [] })
+    expect(plan(h.root, 'all', h.v3, runsFile(h.root, [{ headSha: h.v2, displayTitle: 'Deploy all functions (manual)' }])).out.rollbackTo).toBe(h.v2)
+  })
+
+  it('named functions deploy as given with no rollback; an unknown name refuses the whole run', () => {
+    const h = history()
+    const runs = runsFile(h.root, [{ headSha: h.v1, displayTitle: 'Deploy changed functions' }])
+    expect(plan(h.root, 'names', h.v3, runs, 'beta').out).toEqual({ functions: ['beta'], rollbackTo: '', base: '', migrations: [] })
+    const r = plan(h.root, 'names', h.v3, runs, 'beta gamma')
+    expect(r.code).toBe(2)
+    expect(r.err).toMatch(/gamma/)
+    expect(plan(h.root, 'names', h.v3, runs, '').code).toBe(2)
   })
 })
 
@@ -196,16 +266,16 @@ describe('deploy.sh and smoke.mjs', () => {
 
   it('deploys each function in order with --yes, then smoke, and passes', async () => {
     const s = await setup('any')
-    const r = await run('bash', ['scripts/deploy/deploy.sh'], s.root, { ...s.env, FUNCTIONS: 'alpha,beta', BEFORE: s.before })
+    const r = await run('bash', ['scripts/deploy/deploy.sh'], s.root, { ...s.env, FUNCTIONS: 'alpha,beta', ROLLBACK_TO: s.before })
     expect(r.code).toBe(0)
     expect(s.deploys().map(l => l.split(' ').slice(1, 4).join(' '))).toEqual(['functions deploy alpha', 'functions deploy beta'])
     expect(s.deploys()[0]).toMatch(/--project-ref ref --use-api --yes$/)
     expect(readFileSync(s.env.GITHUB_STEP_SUMMARY, 'utf8')).toMatch(/All deployed: alpha beta/)
   })
 
-  it('a failed smoke redeploys that function from BEFORE, checks it, stops and fails', async () => {
+  it('a failed smoke redeploys that function from ROLLBACK_TO, checks it, stops and fails', async () => {
     const s = await setup('prev')
-    const r = await run('bash', ['scripts/deploy/deploy.sh'], s.root, { ...s.env, FUNCTIONS: 'alpha beta', BEFORE: s.before })
+    const r = await run('bash', ['scripts/deploy/deploy.sh'], s.root, { ...s.env, FUNCTIONS: 'alpha beta', ROLLBACK_TO: s.before })
     expect(r.code).toBe(1)
     const d = s.deploys()
     expect(d).toHaveLength(2)
@@ -215,21 +285,113 @@ describe('deploy.sh and smoke.mjs', () => {
     expect(sh(s.root, 'git', 'worktree', 'list')).not.toMatch(/prev/)
   })
 
-  it('without BEFORE there is no rollback: it fails and says how to roll back by hand', async () => {
+  it('without ROLLBACK_TO there is no rollback: it fails and says how to roll back by hand', async () => {
     const s = await setup('none')
     const r = await run('bash', ['scripts/deploy/deploy.sh'], s.root, { ...s.env, FUNCTIONS: 'alpha beta' })
     expect(r.code).toBe(1)
     expect(s.deploys()).toHaveLength(1)
-    expect(r.out).toMatch(/No previous commit to roll back to.*README/)
+    expect(r.out).toMatch(/No previous deploy to roll back to.*README/)
   })
 
-  it('a failed deploy stops before the next function, and unknown names are refused', async () => {
+  it('ROLLBACK_TO of all zeros is no rollback target', async () => {
+    const s = await setup('prev')
+    const r = await run('bash', ['scripts/deploy/deploy.sh'], s.root, { ...s.env, FUNCTIONS: 'alpha', ROLLBACK_TO: '0'.repeat(40) })
+    expect(r.code).toBe(1)
+    expect(s.deploys()).toHaveLength(1)
+    expect(r.out).toMatch(/No previous deploy to roll back to/)
+  })
+
+  it('a function that did not exist at ROLLBACK_TO is not rolled back', async () => {
+    const s = await setup('prev')
+    mkdirSync(join(s.root, F, 'gamma'), { recursive: true })
+    writeFileSync(join(s.root, F, 'gamma/index.ts'), 'Deno.serve(() => new Response("g"))')
+    const smoke = JSON.parse(readFileSync(join(s.root, 'scripts/deploy/smoke.json'), 'utf8'))
+    writeFileSync(join(s.root, 'scripts/deploy/smoke.json'), JSON.stringify({ ...smoke, gamma: { options: 200, noJwt: 401 } }))
+    sh(s.root, 'git', 'add', '.'); sh(s.root, 'git', 'commit', '-qm', 'gamma')
+    const r = await run('bash', ['scripts/deploy/deploy.sh'], s.root, { ...s.env, FUNCTIONS: 'gamma', ROLLBACK_TO: s.before, SMOKE_BASE_URL: 'http://127.0.0.1:9' })
+    expect(r.code).toBe(1)
+    expect(s.deploys()).toHaveLength(1)
+    expect(r.out).toMatch(/gamma did not exist at .*nothing to roll back to/)
+  })
+
+  it('a failed deploy stops before the next function', async () => {
     const s = await setup('any')
     const r = await run('bash', ['scripts/deploy/deploy.sh'], s.root, { ...s.env, FUNCTIONS: 'alpha beta', FAKE_FAIL: '1' })
     expect(r.code).toBe(1)
     expect(s.deploys()).toHaveLength(1)
-    const u = await run('bash', ['scripts/deploy/deploy.sh'], s.root, { ...s.env, FUNCTIONS: 'alpha ../etc' })
+  })
+
+  it('a name with characters outside [a-z0-9-] is refused before any deploy', async () => {
+    const s = await setup('any')
+    for (const bad of ['../etc', 'Alpha', '-alpha', 'alpha;id']) {
+      const u = await run('bash', ['scripts/deploy/deploy.sh'], s.root, { ...s.env, FUNCTIONS: `alpha ${bad}` })
+      expect(u.code).toBe(2)
+    }
+    expect(s.deploys()).toHaveLength(0)
+  })
+
+  it('a well-formed name with no function folder is refused before any deploy', async () => {
+    const s = await setup('any')
+    const u = await run('bash', ['scripts/deploy/deploy.sh'], s.root, { ...s.env, FUNCTIONS: 'alpha gamma' })
     expect(u.code).toBe(2)
-    expect(s.deploys()).toHaveLength(1)
+    expect(u.out).toMatch(/Unknown function: gamma/)
+    expect(s.deploys()).toHaveLength(0)
+  })
+})
+
+/** The workflow file itself: the guards that keep deploys behind Yarin and away from migrations, read as text. */
+describe('deploy-functions.yml guards', () => {
+  const yml = readFileSync(fileURLToPath(new URL('../../../../.github/workflows/deploy-functions.yml', import.meta.url)), 'utf8')
+  const lines = yml.split('\n')
+  /** The lines of a top-level job (indent 2) up to the next job. */
+  const job = (name: string) => {
+    const start = lines.findIndex(l => l === `  ${name}:`)
+    expect(start).toBeGreaterThan(-1)
+    const end = lines.findIndex((l, i) => i > start && /^ {2}[a-z][\w-]*:$/.test(l))
+    return lines.slice(start, end === -1 ? undefined : end)
+  }
+
+  it('the job that holds the token runs in the production environment (Yarin approves), after plan', () => {
+    const d = job('deploy')
+    expect(d).toContain('    environment: production')
+    expect(d).toContain('    needs: plan')
+    expect(d.join('\n')).toMatch(/SUPABASE_ACCESS_TOKEN: \$\{\{ secrets\.SUPABASE_ACCESS_TOKEN \}\}/)
+    expect(job('plan').join('\n')).not.toMatch(/secrets\./)
+  })
+
+  it('permissions are read only: contents read at the top, actions read only in plan, nothing writes', () => {
+    const top = lines.findIndex(l => l === 'permissions:')
+    expect(lines.slice(top, top + 3)).toEqual(['permissions:', '  contents: read', ''])
+    expect(yml).not.toMatch(/:\s*write\b/)
+    expect(yml).not.toMatch(/write-all|read-all/)
+    expect(job('deploy').join('\n')).not.toMatch(/actions: read/)
+  })
+
+  it('the plan step stops the run when plan.mjs refuses (migration, no base, bad names)', () => {
+    const p = job('plan').join('\n')
+    expect(p).toMatch(/out=\$\(node scripts\/deploy\/plan\.mjs "\$mode" "\$AFTER" "\$runs" "\$INPUT"\)\n\s+code=\$\?/)
+    expect(p).toMatch(/if \[\[ \$code -ne 0 \]\]; then\n[^\n]*\n\s+exit 1/)
+    expect(p).toMatch(/push:\*\) mode=push/)
+  })
+
+  it('no ${{ }} expression inside any run: script (inputs reach scripts only through env)', () => {
+    let inRun = -1
+    const offenders: string[] = []
+    for (const l of lines) {
+      const indent = l.length - l.trimStart().length
+      if (inRun >= 0 && l.trim() !== '' && indent <= inRun) inRun = -1
+      if (inRun >= 0 && l.includes('${{')) offenders.push(l.trim())
+      const m = /^(\s*)(?:- )?run:/.exec(l)
+      if (m) {
+        if (l.includes('${{')) offenders.push(l.trim())
+        inRun = m[1].length
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('actions are pinned to full commit SHAs and the CLI to a fixed version', () => {
+    for (const l of lines.filter(x => /uses:/.test(x))) expect(l).toMatch(/@[0-9a-f]{40} # v/)
+    expect(yml).toMatch(/version: \d+\.\d+\.\d+\n/)
   })
 })

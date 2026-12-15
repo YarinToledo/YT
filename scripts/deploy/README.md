@@ -3,9 +3,15 @@
 After each merge to `main` that changes `supabase/functions/`, the **Deploy functions** workflow
 (`.github/workflows/deploy-functions.yml`) does the following:
 
-1. **Works out which functions changed** (`changed-functions.mjs`). A function counts as changed when any file it is
-   built from changed: its own folder, or a `_shared` file it imports, directly or through another shared file.
-   Changes to tests and snapshots are ignored.
+1. **Works out which functions changed since the last full deploy** (`plan.mjs`, `changed-functions.mjs`).
+   - **The comparison point** is the commit of the last run of this workflow that succeeded and deployed everything
+     that had changed: a push run, or a manual run with `changed` or `all`. It is not the commit `main` was on before
+     this push.
+   - **Why:** a run that GitHub cancels in the queue (because a newer merge arrived), or one Yarin rejects, leaves its
+     changes undeployed. The next run then picks them up.
+   - **What counts as changed:** a function counts as changed when any file it is built from changed: its own folder,
+     or a `_shared` file it imports, directly or through another shared file. Changes to tests and snapshots are
+     ignored.
 2. **Waits for Yarin.** The deploy job runs in the GitHub environment `production`, and Yarin is its required
    reviewer. GitHub sends him a notification, and nothing deploys until he presses **Approve** (on the site or in the
    GitHub app).
@@ -13,11 +19,15 @@ After each merge to `main` that changes `supabase/functions/`, the **Deploy func
    - an `OPTIONS` request, and a `POST` without sign-in;
    - the expected answers are in `smoke.json`, measured against production;
    - neither request runs any work: no Telegram, no AI, no writes.
-4. **Rolls back when a smoke check fails.** It deploys that function again from the commit `main` was on before the
-   merge, checks it, and stops. Later functions are not deployed, and the run fails with a clear summary.
+4. **Rolls back when a smoke check fails.** It deploys that function again from the commit of the last full deploy,
+   whose functions were all live, checks it, and stops. Later functions are not deployed, and the run fails with a clear summary.
 
-**Migrations are never run here.** If a merge carries a file in `supabase/migrations/`, the workflow deploys nothing
-and fails with a message. Run the migration by hand, with Yarin's approval, and then run the workflow by hand.
+**Migrations are never run here.** While there is a file in `supabase/migrations/` that changed since the last full
+deploy, every push run deploys nothing and fails with a message. To clear it:
+1. Run the migration by hand, with Yarin's approval.
+2. Run the workflow by hand with `changed`.
+
+That run deploys everything that changed and becomes the new comparison point.
 
 ## One-time setup (Yarin)
 
@@ -45,11 +55,16 @@ To revoke access, delete the token in Supabase. The workflow then fails at the d
 
 ## Running by hand
 
-Go to **Actions → Deploy functions → Run workflow**, and enter the functions separated by spaces, for example
-`day-plan watchdog`. The run still waits for Yarin's approval.
+Go to **Actions → Deploy functions → Run workflow**. Every manual run still waits for Yarin's approval. The
+`functions` field takes one of three values:
 
-**A manual run has no automatic rollback**, because there is no "before" commit to go back to. If a smoke check
-fails, the run stops and says so. Roll back as described below.
+- **`changed`** (the default) deploys everything that changed since the last full deploy, even when that includes a
+  migration (you've run it). It rolls back to the last full deploy.
+- **`all`** deploys every function. Use it for the very first run, when there is no full deploy on record yet, so a
+  push run cannot tell what changed. It becomes the comparison point for later runs.
+- **Names separated by spaces**, for example `day-plan watchdog`, deploy only those functions. **These runs have no
+  automatic rollback** and don't count as a full deploy. If a smoke check fails, the run stops and says so. Roll back
+  as described below.
 
 ## Rolling back
 
