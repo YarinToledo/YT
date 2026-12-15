@@ -23,10 +23,12 @@ const UNDEFINED = 'not defined'
 /** The English keys this block shows, for the Hebrew test (RANGE is ImpliedHeadline's, already translated). */
 export const REVERSE_KEYS: readonly string[] = [LABEL, PER, AT_MIN, INFO, NOTE, SUST, SUST_MAX, HIST, HIST_NO_BASIS, FALL, ABOVE, UNDEFINED]
 
-/** A growth as shown: above 100% and at or below −100% are words (spec §5), else a signed percent. */
+/** A growth as shown: above 100% and at or below −100% are words (spec §5), else a signed percent. The words sit in a
+ * first-strong isolate (U+2068…U+2069): inside the number's dir="ltr" and inside a Hebrew line they keep their own
+ * order ("מעל 100%" stays whole). */
 export function gText(x: number, t: (k: string) => string): string {
-  if (x > 1) return t(ABOVE)
-  if (!(x > -1)) return t(UNDEFINED)
+  if (x > 1) return `\u2068${t(ABOVE)}\u2069`
+  if (!(x > -1)) return `\u2068${t(UNDEFINED)}\u2069`
   return signedPct(x, 1)
 }
 
