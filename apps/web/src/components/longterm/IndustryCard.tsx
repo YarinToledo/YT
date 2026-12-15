@@ -1,23 +1,21 @@
 import { useState } from 'react'
 import { money, signedPct, times } from '../../lib/format'
 import { useT } from '../../lib/i18n'
-import { pbvJustified } from '../../lib/ltIndustry'
-import { FIN_TEXT, INDUSTRY_TEXT as X, NORM_WHY_TEXT, industryView } from '../../lib/ltIndustryView'
+import { FIN_TEXT, INDUSTRY_TEXT as X, NORM_WHY_TEXT, industryView, justifiedView } from '../../lib/ltIndustryView'
 import type { LtIndustry, Num, ValueResult } from '../../lib/ltTypes'
 import { fairValue } from '../../lib/ltValue'
 
 /** Industry tags in the stock tab (damodaran-additions-spec §ב): bank / insurance with ROE, P/BV and a justified
  * P/BV (only with a typed ke, never a default), and the cyclical tag with a normalized EPS. Information only. */
-export default function IndustryCard({ ind, manualCyclical, cap, value }: { ind: LtIndustry | null; manualCyclical: boolean | null | undefined; cap: Num; value: ValueResult | null }) {
+export default function IndustryCard({ ind, manualCyclical, cap, cur, value }: { ind: LtIndustry | null; manualCyclical: boolean | null | undefined; cap: Num; cur: string | null; value: ValueResult | null }) {
   const t = useT()
   const [ke, setKe] = useState('')
   if (!ind) return null
-  const v = industryView(ind, manualCyclical, cap)
+  const v = industryView(ind, manualCyclical, cap, cur)
   if (!v.fin && !v.cyc.cyclical && !v.manualOff) return null
   const p1 = (x: Num) => signedPct(x, 1)
-  const keN = ke.trim() === '' ? null : Number(ke.replace(',', '.')) / 100
   const g = value?.g ?? null
-  const just = keN != null && Number.isFinite(keN) ? pbvJustified(v.roe, g, keN) : null
+  const just = justifiedView(v.roe, g, ke)
   const norm = v.norm
   return (
     <article className="card lt-industry">
@@ -32,14 +30,14 @@ export default function IndustryCard({ ind, manualCyclical, cap, value }: { ind:
           <dl className="kv lt-kv">
             <dt>{t(X.roe)}</dt><dd>{p1(v.roe)}</dd>
             <dt>{t(X.roeAvg)}</dt><dd>{p1(v.roeAvg)}{v.roeAvgN > 0 && <span className="subtle"> · {t(X.roeYears, { n: v.roeAvgN })}</span>}</dd>
-            <dt>{t(X.pbv)}</dt><dd>{times(v.pbv, 2)}</dd>
+            <dt>{t(X.pbv)}</dt><dd>{v.pbvCurrency ? <span className="subtle">{t(X.pbvCur)}</span> : times(v.pbv, 2)}</dd>
             <dt>{t(X.pbvJust)} <span className="subtle" dir="ltr">{X.pbvJustF}</span></dt>
-            <dd>{just != null ? times(just, 2) : keN != null && g != null && keN <= g ? <span className="subtle">{t(X.keLow)}</span> : <span className="subtle">{t(X.keHint)}</span>}</dd>
+            <dd>{just.kind === 'value' ? times(just.x, 2) : <span className="subtle">{t(just.kind === 'low' ? X.keLow : just.kind === 'bad' ? X.keBad : X.keHint)}</span>}</dd>
             <dt>{t(X.tier1)}</dt><dd className="subtle">{t(X.tier1Na)}</dd>
           </dl>
           <div className="field lt-ind-ke">
             <label htmlFor="lt-ind-ke">{t(X.ke)}</label>
-            <input id="lt-ind-ke" inputMode="decimal" value={ke} onChange={e => setKe(e.target.value)} />
+            <input id="lt-ind-ke" dir="ltr" inputMode="decimal" value={ke} onChange={e => setKe(e.target.value)} />
           </div>
           <p className="hint">{t(X.finNote)}</p>
         </>

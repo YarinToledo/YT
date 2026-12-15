@@ -111,6 +111,19 @@ describe('scenarios (site goal 4, research spec: information only)', () => {
     expect(wrap(hist(0.18))).toContain('at the exit P/E − 5')
     expect(wrap(hist(0.18))).not.toContain('Bear keeps the exit P/E')
   })
+  it('exit P/E exactly 5: P/E − 5 is 0, not above 0, so bear keeps the exit P/E (qa on #85)', () => {
+    const at5 = { ...v, multiple: { ...v.multiple, mid: 5 } }
+    const s = scenarios(at5, price, hist(0.18), { bearDelta: 5 })
+    expect(s.bearPeKept).toBe(true)
+    expect(s.rows[0].multiple).toBe(5)
+  })
+  it('bearDelta 3: bear at the exit P/E − 3, and the note says − 3 (qa on #85)', () => {
+    const s = scenarios(v, price, hist(0.18), { bearDelta: 3 })
+    expect(s.rows[0].multiple).toBeCloseTo(v.multiple.mid - 3, 9)
+    const h = renderToStaticMarkup(createElement(LangProvider, null, createElement(Scenarios, { value: v, price, hist: hist(0.18), bearDelta: 3, sust: null })))
+    expect(h).toContain('at the exit P/E − 3.')
+    expect(h).not.toContain('at the exit P/E − 5')
+  })
   it('renders three rows, bear, base, bull, and says it is information only', () => {
     const h = wrap(hist(0.18))
     expect(h.indexOf('scn-bear')).toBeLessThan(h.indexOf('scn-base'))

@@ -1,7 +1,7 @@
 /** What the stock tab shows for the industry tags (damodaran-additions-spec §ב): bank / insurance with ROE, the
  * average ROE, P/BV and a justified P/BV (§ב.2), and the cyclical tag with a normalized EPS (§ב.3 v5). Information
  * only: no rule reads any of it, and the manual `cyclical` mark stays the only input of riskFlags. Site only. */
-import { cyclicalShown, pbv } from './ltIndustry'
+import { cyclicalShown, pbv, pbvJustified } from './ltIndustry'
 import type { LtIndustry, Num } from './ltTypes'
 
 /** S9–S12 (debt, OCF/NI, current, quick): next to them a bank or an insurer gets a note, the result unchanged (§ב.2). */
@@ -18,14 +18,18 @@ export interface IndustryView {
   roe: Num
   roeAvg: Num
   roeAvgN: number
+  /** P/BV = cap ÷ equity, only for bank and insurance and only with USD filings (the equity's currency). */
   pbv: Num
+  /** True when a bank or insurer files in another currency, so P/BV is not computed. */
+  pbvCurrency: boolean
   /** null when the cyclical tag is off: EPSnorm is computed for every stock but shown only under the tag. */
   norm: NormView | null
 }
 
 const ok = (x: Num | undefined): x is number => typeof x === 'number' && Number.isFinite(x)
 
-export function industryView(ind: LtIndustry, manual: boolean | null | undefined, cap: Num): IndustryView {
+/** cur: the filings' currency (LtMetrics.cur), the currency of ind.equity. */
+export function industryView(ind: LtIndustry, manual: boolean | null | undefined, cap: Num, cur: string | null | undefined): IndustryView {
   const cyc = cyclicalShown(manual, ind.cycAuto)
   const bankLike = ind.fin === 'bank' || ind.fin === 'insurance'
   let norm: NormView | null = null
@@ -37,9 +41,23 @@ export function industryView(ind: LtIndustry, manual: boolean | null | undefined
   return {
     fin: ind.fin, bankLike, cyc, manualOff: manual === false && ind.cycAuto,
     roe: ind.roe, roeAvg: ind.roeAvg, roeAvgN: ind.roeAvgN,
-    pbv: bankLike ? pbv({ cap, ind }) : null,
+    pbv: bankLike && cur === 'USD' ? pbv({ cap, ind }) : null,
+    pbvCurrency: bankLike && cur != null && cur !== 'USD',
     norm,
   }
+}
+
+/** The justified P/BV from the ke typed in percent: 'empty' with no ke (or no ROE / g; there is no default ke),
+ * 'bad' when it is not a number, 'low' when ke ≤ g, else the value (ROE − g) ÷ (ke − g). */
+export type JustifiedView = { kind: 'empty' } | { kind: 'bad' } | { kind: 'low' } | { kind: 'value'; x: number }
+export function justifiedView(roe: Num, g: Num, keText: string): JustifiedView {
+  const tx = keText.trim()
+  if (tx === '' || !ok(roe) || !ok(g)) return { kind: 'empty' }
+  const ke = Number(tx.replace(',', '.')) / 100
+  if (!Number.isFinite(ke)) return { kind: 'bad' }
+  if (ke <= g) return { kind: 'low' }
+  const x = pbvJustified(roe, g, ke)
+  return x == null ? { kind: 'empty' } : { kind: 'value', x }
 }
 
 export const FIN_TEXT = { bank: 'Bank', insurance: 'Insurance', 'financial-other': 'Financial, not a bank or an insurer' } as const
@@ -63,6 +81,8 @@ export const INDUSTRY_TEXT = {
   ke: 'Cost of equity, ke (%)',
   keHint: 'Type a ke to compute it: there is no default.',
   keLow: 'ke must be above g.',
+  keBad: 'Type ke as a number, in percent.',
+  pbvCur: 'Not available (different reporting currency)',
   tier1: 'Tier 1',
   tier1Na: 'Not available in the SEC data we read',
   finNote: 'For banks and insurers, debt, OCF/NI and the liquidity ratios (S9–S12) do not apply: debt is their raw material. The results are unchanged (Damodaran, LB-10).',

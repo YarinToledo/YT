@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { LangProvider, translate } from '../lib/i18n'
 import { LT_CRITERIA_V2 } from '../lib/ltCriteria'
 import { demoInputs, demoMetrics } from '../lib/ltDemo'
-import { FIN_RULE_IDS, INDUSTRY_KEYS, industryView } from '../lib/ltIndustryView'
+import { FIN_RULE_IDS, INDUSTRY_KEYS, industryView, justifiedView } from '../lib/ltIndustryView'
 import { screenAll } from '../lib/ltRules'
 import type { LtIndustry } from '../lib/ltTypes'
 import { courseValue, fairValue } from '../lib/ltValue'
@@ -29,29 +29,29 @@ const cyc = ind({ cycAuto: true, epsNorm: 2, nmAvg: 0.2, epsNormN: 3, epsNormWhy
 const strip = (h: string) => h.replace(/[⁦-⁩]/g, '')
 type Props = Parameters<typeof IndustryCard>[0]
 const html = (p: Partial<Props>) =>
-  strip(renderToStaticMarkup(createElement(LangProvider, null, createElement(IndustryCard, { ind: null, manualCyclical: undefined, cap: null, value: null, ...p }))))
+  strip(renderToStaticMarkup(createElement(LangProvider, null, createElement(IndustryCard, { ind: null, manualCyclical: undefined, cap: null, cur: 'USD', value: null, ...p }))))
 
 describe('industryView (spec §ב.1, §ב.3 v5)', () => {
   it('cyclical: the manual mark wins and says so; else the automatic tag, "by industry"', () => {
-    expect(industryView(cyc, undefined, 1e9).cyc).toEqual({ cyclical: true, src: 'auto' })
-    expect(industryView(cyc, false, 1e9).cyc).toEqual({ cyclical: false, src: 'manual' })
-    expect(industryView(ind(), true, 1e9).cyc).toEqual({ cyclical: true, src: 'manual' })
+    expect(industryView(cyc, undefined, 1e9, 'USD').cyc).toEqual({ cyclical: true, src: 'auto' })
+    expect(industryView(cyc, false, 1e9, 'USD').cyc).toEqual({ cyclical: false, src: 'manual' })
+    expect(industryView(ind(), true, 1e9, 'USD').cyc).toEqual({ cyclical: true, src: 'manual' })
   })
   it('EPSnorm only under the cyclical tag: no tag → not shown; manual false with auto → not shown; manual true without auto → shown', () => {
     const quiet = ind({ epsNorm: 2, nmAvg: 0.2, epsNormN: 3, epsNormWhy: null })
-    expect(industryView(quiet, undefined, 1e9).norm).toBeNull()
-    expect(industryView(cyc, false, 1e9).norm).toBeNull()
-    expect(industryView(quiet, true, 1e9).norm).toEqual({ shown: true, eps: 2, nmAvg: 0.2, n: 3 })
+    expect(industryView(quiet, undefined, 1e9, 'USD').norm).toBeNull()
+    expect(industryView(cyc, false, 1e9, 'USD').norm).toBeNull()
+    expect(industryView(quiet, true, 1e9, 'USD').norm).toEqual({ shown: true, eps: 2, nmAvg: 0.2, n: 3 })
   })
   it('EPSnorm not shown: not profitable on average, fewer than 3 years, no data', () => {
-    expect(industryView(ind({ cycAuto: true, nmAvg: -0.04, epsNormN: 3, epsNormWhy: 'not_profitable' }), undefined, 1e9).norm).toEqual({ shown: false, why: 'not_profitable' })
-    expect(industryView(ind({ cycAuto: true, epsNormN: 1, epsNormWhy: 'few_years' }), undefined, 1e9).norm).toEqual({ shown: false, why: 'few_years' })
-    expect(industryView(ind({ cycAuto: true }), undefined, 1e9).norm).toEqual({ shown: false, why: 'no_data' })
+    expect(industryView(ind({ cycAuto: true, nmAvg: -0.04, epsNormN: 3, epsNormWhy: 'not_profitable' }), undefined, 1e9, 'USD').norm).toEqual({ shown: false, why: 'not_profitable' })
+    expect(industryView(ind({ cycAuto: true, epsNormN: 1, epsNormWhy: 'few_years' }), undefined, 1e9, 'USD').norm).toEqual({ shown: false, why: 'few_years' })
+    expect(industryView(ind({ cycAuto: true }), undefined, 1e9, 'USD').norm).toEqual({ shown: false, why: 'no_data' })
   })
   it('P/BV = cap ÷ equity, only for bank and insurance; null when either is missing', () => {
-    expect(industryView(bank, undefined, 30e9).pbv).toBeCloseTo(1.5, 9)
-    expect(industryView(bank, undefined, null).pbv).toBeNull()
-    expect(industryView(ind({ fin: 'financial-other', equity: 20e9 }), undefined, 30e9).bankLike).toBe(false)
+    expect(industryView(bank, undefined, 30e9, 'USD').pbv).toBeCloseTo(1.5, 9)
+    expect(industryView(bank, undefined, null, 'USD').pbv).toBeNull()
+    expect(industryView(ind({ fin: 'financial-other', equity: 20e9 }), undefined, 30e9, 'USD').bankLike).toBe(false)
   })
   it('the note next to S9–S12 covers debt, OCF/NI, current and quick', () => {
     expect([...FIN_RULE_IDS].sort()).toEqual(['current', 'debt', 'ocfNi', 'quick'])
@@ -109,6 +109,48 @@ describe('IndustryCard (spec §ב, information only)', () => {
   })
 })
 
+describe('justified P/BV: no default ke, ke above g, USD only (qa on #86)', () => {
+  const m = demoMetrics(today).ORBITL
+  const o = courseValue({ price: m.price, eps: m.eps, inputs: demoInputs(today).ORBITL })
+  if (!o.ok) throw new Error('demo ORBITL should compute')
+  const v5 = { ...o.value, g: 0.05 }
+  const justDd = (h: string) => /Justified P\/BV.*?<dd>(.*?)<\/dd>/.exec(h)?.[1] ?? ''
+  it('a bank with g 5% and an empty ke field: "Type a ke", no ×; the field starts empty (catches a default ke of 10%)', () => {
+    const h = html({ ind: bank, cap: 30e9, value: v5 })
+    expect(justDd(h)).toContain('Type a ke to compute it: there is no default.')
+    expect(justDd(h)).not.toContain('×')
+    expect(h).toMatch(/<input id="lt-ind-ke"[^>]*value=""/)
+  })
+  it('justifiedView: empty → no value; ke ≤ g → "ke must be above g"; ke above g → (ROE − g) ÷ (ke − g)', () => {
+    expect(justifiedView(0.12, 0.05, '')).toEqual({ kind: 'empty' })
+    expect(justifiedView(0.12, 0.05, '   ')).toEqual({ kind: 'empty' })
+    expect(justifiedView(0.12, 0.05, '5')).toEqual({ kind: 'low' })
+    expect(justifiedView(0.12, 0.05, '4')).toEqual({ kind: 'low' })
+    const r = justifiedView(0.12, 0.05, '10')
+    expect(r.kind).toBe('value')
+    if (r.kind === 'value') expect(r.x).toBeCloseTo((0.12 - 0.05) / (0.10 - 0.05), 9)
+    expect(justifiedView(0.12, 0.05, '9,5').kind).toBe('value')
+    expect(justifiedView(0.12, 0.05, 'abc')).toEqual({ kind: 'bad' })
+    expect(justifiedView(0.12, null, '10')).toEqual({ kind: 'empty' })
+  })
+  it('the card computes the justified P/BV through justifiedView', () => {
+    const src = readFileSync(new URL('./longterm/IndustryCard.tsx', import.meta.url), 'utf8')
+    expect(src).toContain('justifiedView(v.roe, g, ke)')
+  })
+  it('P/BV only when the filings are in USD; otherwise "not available (different reporting currency)"', () => {
+    expect(industryView(bank, undefined, 30e9, 'USD').pbv).toBeCloseTo(1.5, 9)
+    const eur = industryView(bank, undefined, 30e9, 'EUR')
+    expect(eur.pbv).toBeNull()
+    expect(eur.pbvCurrency).toBe(true)
+    const h = html({ ind: bank, cap: 30e9, cur: 'EUR' })
+    expect(h).toContain('Not available (different reporting currency)')
+    expect(h).not.toContain('1.50×')
+  })
+  it('the ke field is dir="ltr"', () => {
+    expect(html({ ind: bank, cap: 30e9 })).toMatch(/<input id="lt-ind-ke"[^>]*dir="ltr"/)
+  })
+})
+
 describe('RuleEvidence: S9–S12 for banks and insurers (spec §ב.2)', () => {
   const row = screenAll(Object.values(demoMetrics(today)), LT_CRITERIA_V2, demoInputs(today), { today }).find(r => r.s === 'MERIDP')!
   const ev = (fin: LtIndustry['fin']) => renderToStaticMarkup(createElement(LangProvider, null, createElement(RuleEvidence, { row, draft: false, fin })))
@@ -128,7 +170,7 @@ describe('RuleEvidence: S9–S12 for banks and insurers (spec §ב.2)', () => {
 describe('StockTab shows IndustryCard and passes fin to RuleEvidence', () => {
   it('wired in the stock tab', () => {
     const src = readFileSync(new URL('./longterm/StockTab.tsx', import.meta.url), 'utf8')
-    expect(src).toContain('<IndustryCard ind={m?.ind ?? null} manualCyclical={inputs?.checklist?.cyclical} cap={m?.cap ?? null} value={outcome.ok ? outcome.value : null} />')
+    expect(src).toContain('<IndustryCard ind={m?.ind ?? null} manualCyclical={inputs?.checklist?.cyclical} cap={m?.cap ?? null} cur={m?.cur ?? null} value={outcome.ok ? outcome.value : null} />')
     expect(src).toContain('fin={m?.ind?.fin ?? null}')
   })
 })
