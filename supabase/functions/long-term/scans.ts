@@ -40,8 +40,9 @@ export async function ownScan(store: Store, scanId: string, userId: string): Pro
 const weeklyScans = (store: Store, userId: string) =>
   store.select<SavedScan>(`lt_saved_scans?select=${SCAN_COLS}&user_id=eq.${q(userId)}&schedule=eq.weekly&order=name`)
 
-/** Run one scan and store it (unless dryRun), then keep its SCAN_RUNS_KEEP newest runs. cooldownMs refuses a run when
- * the previous one is younger (manual runs). */
+/** Run one scan and store it (unless dryRun). It does not prune: the caller calls pruneRuns once the run is final (a
+ * weekly run whose message fails is deleted again, and an old run deleted before that would be lost). cooldownMs
+ * refuses a run when the previous one is younger (manual runs). */
 export async function runSavedScan(
   store: Store, scan: SavedScan, source: 'manual' | 'weekly', data: ScanData,
   o: { nowMs: number; dryRun?: boolean; cooldownMs?: number },
@@ -60,15 +61,20 @@ export async function runSavedScan(
   if (o.dryRun) return { record, runId: null, criteriaV }
   const [ins] = await store.insertNew<{ id: string }>('lt_scan_runs',
     [{ scan_id: scan.id, user_id: scan.user_id, source, criteria_v: criteriaV, results: record.results }], 'scan_id,id')
-  const old = await store.select<{ id: string }>(`lt_scan_runs?select=id&scan_id=eq.${q(scan.id)}&order=ran_at.desc,id.desc&offset=${SCAN_RUNS_KEEP}&limit=1000`)
-  if (old.length) await store.del(`lt_scan_runs?scan_id=eq.${q(scan.id)}&id=in.${inList(old.map(r => r.id))}`)
   return { record, runId: ins?.id ?? null, criteriaV }
+}
+
+/** Keep a scan's SCAN_RUNS_KEEP newest runs. */
+export async function pruneRuns(store: Store, scanId: string): Promise<void> {
+  const old = await store.select<{ id: string }>(`lt_scan_runs?select=id&scan_id=eq.${q(scanId)}&order=ran_at.desc,id.desc&offset=${SCAN_RUNS_KEEP}&limit=1000`)
+  if (old.length) await store.del(`lt_scan_runs?scan_id=eq.${q(scanId)}&id=in.${inList(old.map(r => r.id))}`)
 }
 
 export interface WeeklySummary { scans: number; ran: number; failed: number; sent: number; truncated: number; errors: string[] }
 
 /** The owner's weekly scans, with the digest. A scan's message is sent after its run is stored; when the send fails the
- * run is deleted again, so next week compares against the run before and the change is not lost. One failing scan does
+ * run is deleted again, so next week compares against the run before and the change is not lost, and nothing is
+ * pruned. The prune runs after a successful send or when there is no message. One failing scan does
  * not stop the others; the digest itself never fails on them (the caller catches). */
 export async function runWeeklyScans(
   store: Store, ownerId: string, data: ScanData, send: (text: string) => Promise<void>, o: { nowMs: number; dryRun: boolean },
@@ -80,15 +86,19 @@ export async function runWeeklyScans(
       const r = await runSavedScan(store, scan, 'weekly', data, { nowMs: o.nowMs, dryRun: o.dryRun })
       out.ran++
       out.truncated += r.record.truncated
+      if (o.dryRun) continue
       const text = scanMessage(scan.name, r.record.changes)
-      if (!text || o.dryRun) continue
-      try {
-        await send(text)
-        out.sent++
-      } catch (e) {
-        if (r.runId) await store.del(`lt_scan_runs?scan_id=eq.${q(scan.id)}&id=eq.${q(r.runId)}`).catch(() => undefined)
-        throw e
+      if (text) {
+        try {
+          await send(text)
+          out.sent++
+        } catch (e) {
+          if (r.runId) await store.del(`lt_scan_runs?scan_id=eq.${q(scan.id)}&id=eq.${q(r.runId)}`).catch(() => undefined)
+          throw e
+        }
       }
+      // only now is the run final: a failed send above deleted it and kept every older run
+      await pruneRuns(store, scan.id)
     } catch (e) {
       out.failed++
       out.errors.push(String((e as Error)?.message ?? e).slice(0, 120))

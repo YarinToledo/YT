@@ -3,7 +3,7 @@ import { LT_CRITERIA_V2 } from './ltCriteria'
 import { demoInputs, demoMetrics } from './ltDemo'
 import { screenAll, screenOne, sectorStats, type LtRulesCtx } from './ltRules'
 import {
-  BUILTIN_CRITERIA_V, SCAN_BYTES_BUDGET, SCAN_ROWS_MAX, fitScanResults, jsonbTextBytes, parseScanDef, runScan, scanCriteriaV, scanMessage,
+  BUILTIN_CRITERIA_V, builtinCriteriaV, SCAN_BYTES_BUDGET, SCAN_ROWS_MAX, fitScanResults, jsonbTextBytes, parseScanDef, runScan, scanCriteriaV, scanMessage,
   scanRowOf, scanRunRecord, scanSelect, sortScan, statusChanges, withDelta,
   type ScanDef, type ScanRow,
 } from './ltScan'
@@ -359,11 +359,68 @@ describe('parseScanDef: the stored definition, checked in full', () => {
   })
 })
 
+describe('parseScanDef boundaries', () => {
+  const tickers = (n: number) => ({ universe: { kind: 'tickers', tickers: Array.from({ length: n }, (_, i) => `T${i}`) }, sortBy: 'margin_mid' })
+  it('200 tickers pass, 201 do not; 1 passes, 0 does not', () => {
+    expect(parseScanDef(tickers(200))).not.toBeNull()
+    expect(parseScanDef(tickers(201))).toBeNull()
+    expect(parseScanDef(tickers(1))).not.toBeNull()
+    expect(parseScanDef(tickers(0))).toBeNull()
+  })
+  it('sortBy: only gates_then_score and margin_mid', () => {
+    for (const sortBy of ['gates_then_score', 'margin_mid']) expect(parseScanDef({ universe: { kind: 'lt_universe' }, sortBy })?.sortBy).toBe(sortBy)
+    for (const sortBy of ['', 'Margin_mid', 'score', null, 1]) expect(parseScanDef({ universe: { kind: 'lt_universe' }, sortBy })).toBeNull()
+  })
+  it('capMin: 0 passes, below 0, NaN and Infinity do not', () => {
+    const cap = (capMin: unknown) => parseScanDef({ universe: { kind: 'lt_universe' }, sortBy: 'margin_mid', filters: { capMin } })
+    expect(cap(0)?.filters).toEqual({ capMin: 0 })
+    expect(cap(-0.01)).toBeNull()
+    expect(cap(Number.NaN)).toBeNull()
+    expect(cap(Number.POSITIVE_INFINITY)).toBeNull()
+  })
+})
+
+describe('scanRunRecord: the message is about the stored rows only', () => {
+  it('a status change in a row cut by size is not in changes', () => {
+    const ms = Array.from({ length: SCAN_ROWS_MAX }, (_, i) => mk(`T${String(i).padStart(4, '0')}`, { cap: 1e10 }))
+    const def: ScanDef = { universe: { kind: 'lt_universe' }, sortBy: 'gates_then_score' }
+    const base = runScan(def, ms, LT_CRITERIA_V2, {}, ctx).rows
+    const prev = { criteria_v: 3, results: base.map(r => ({ ...r, status: 'pass' as const, gates: { ...r.gates, passed: ['x1', 'x2', 'x3', 'x4'] } })) }
+    const rec = scanRunRecord(def, ms, LT_CRITERIA_V2, {}, ctx, 3, prev)
+    expect(rec.truncated).toBeGreaterThan(0)
+    expect(rec.changes.map(r => r.ticker)).toEqual(rec.results.map(r => r.ticker))
+    const kept = new Set(rec.results.map(r => r.ticker))
+    expect(base.some(r => !kept.has(r.ticker))).toBe(true)
+    expect(rec.changes.every(r => kept.has(r.ticker))).toBe(true)
+  })
+})
+
 describe('scanCriteriaV: the rules version runs are compared on', () => {
   it('the stored lt_criteria version; the built-in set gets a value no stored version reaches', () => {
     expect(scanCriteriaV(7)).toBe(7)
     expect(scanCriteriaV(null)).toBe(BUILTIN_CRITERIA_V)
-    expect(BUILTIN_CRITERIA_V).toBe(1_000_000)
+  })
+
+  it('the built-in version is a fingerprint of the built-in rules: ≥ 1e9, an int under 2^31, and another for other rules', () => {
+    expect(BUILTIN_CRITERIA_V).toBe(builtinCriteriaV(LT_CRITERIA_V2))
+    expect(Number.isInteger(BUILTIN_CRITERIA_V)).toBe(true)
+    expect(BUILTIN_CRITERIA_V).toBeGreaterThanOrEqual(1_000_000_000)
+    expect(BUILTIN_CRITERIA_V).toBeLessThan(2 ** 31)
+    const edited = { ...LT_CRITERIA_V2, cap: { ...LT_CRITERIA_V2.cap, min: LT_CRITERIA_V2.cap.min + 1 } }
+    expect(builtinCriteriaV(edited)).not.toBe(BUILTIN_CRITERIA_V)
+    // key order does not matter; the same rules give the same number
+    const reordered = Object.fromEntries(Object.entries(LT_CRITERIA_V2).reverse()) as typeof LT_CRITERIA_V2
+    expect(builtinCriteriaV(reordered)).toBe(BUILTIN_CRITERIA_V)
+    expect(builtinCriteriaV(structuredClone(LT_CRITERIA_V2))).toBe(BUILTIN_CRITERIA_V)
+  })
+
+  it('a run on the built-in rules, then one on stored version 1: rules updated, no delta', () => {
+    const ms = [mk('AAA', { cap: 1e10 })]
+    const def: ScanDef = { universe: { kind: 'lt_universe' }, sortBy: 'margin_mid' }
+    const first = scanRunRecord(def, ms, LT_CRITERIA_V2, {}, ctx, scanCriteriaV(null), null)
+    const second = scanRunRecord(def, ms, LT_CRITERIA_V2, {}, ctx, scanCriteriaV(1), { criteria_v: scanCriteriaV(null), results: first.results })
+    expect(second.rulesChanged).toBe(true)
+    expect(second.results[0].delta).toBeUndefined()
   })
 })
 
@@ -415,6 +472,14 @@ describe('scanMessage: the Telegram text of a scheduled scan', () => {
     expect(text).toContain('• <b>MU</b>: חסר צעד אחד ← עומדת בכללים · חובה \u200e4/4\u200e · רצוי \u200e5/10\u200e · מרווח \u200e52%\u200e')
     expect(text).toContain('• <b>X</b>: חסר צעד אחד ← לא עומדת בכללים · חובה \u200e4/4\u200e\n')
     expect(text.endsWith(`<i>${DIGEST_FOOTER}</i>`)).toBe(true)
+  })
+
+  it('the scan name and the ticker are user input: escaped for Telegram HTML', () => {
+    const text = scanMessage('<b>x</b>&', [changed('<i>T</i>&"')])!
+    expect(text).toContain('<b>סריקה שמורה: &lt;b&gt;x&lt;/b&gt;&amp;</b>')
+    expect(text).toContain('• <b>&lt;i&gt;T&lt;/i&gt;&amp;&quot;</b>:')
+    expect(text).not.toContain('<b>x</b>')
+    expect(text).not.toContain('<i>T</i>')
   })
 
   it(`at most DIGEST_LIST_MAX (${DIGEST_LIST_MAX}) stocks, then +N`, () => {

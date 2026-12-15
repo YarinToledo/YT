@@ -6,7 +6,7 @@
  * overall score. Pure (synced to Deno): imports only ./ltTypes, ./ltCriteria, ./ltRules,
  * ./ltValue, ./ltDigest and ./shareClass.
  * Every output is a check of the course lessons' rules, not a recommendation. */
-import type { LtCriteria, LtCriteriaV1 } from './ltCriteria'
+import { LT_CRITERIA_V2, type LtCriteria, type LtCriteriaV1 } from './ltCriteria'
 import { DIGEST_FOOTER, DIGEST_LIST_MAX, esc, STATUS_HE } from './ltDigest'
 import { asV2, screenAll, type LtRulesCtx } from './ltRules'
 import type { LtInputs, LtMetrics, ScreenRow, ScreenStatus } from './ltTypes'
@@ -194,9 +194,27 @@ export const statusChanges = (rows: ScanRow[]): ScanRow[] => rows.filter(r => r.
 
 // ---- Stored definitions, the one recording path, the Telegram text ----
 
-/** lt_scan_runs.criteria_v for the built-in rule set (activeCriteria version null): the column needs a number ≥ 1 and
- * stored versions count up from 1, so the built-in set takes a value no stored version reaches. */
-export const BUILTIN_CRITERIA_V = 1_000_000
+/** JSON with object keys sorted, so the same rule set gives the same text in Node and Deno. */
+function stableJson(x: unknown): string {
+  if (Array.isArray(x)) return `[${x.map(stableJson).join(',')}]`
+  if (x && typeof x === 'object') {
+    const o = x as Record<string, unknown>
+    return `{${Object.keys(o).sort().filter(k => o[k] !== undefined).map(k => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(',')}}`
+  }
+  return JSON.stringify(x) ?? 'null'
+}
+/** FNV-1a, 32 bits. */
+function fnv1a(text: string): number {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
+  return h
+}
+/** lt_scan_runs.criteria_v for the built-in rule set (activeCriteria version null). The column needs an int ≥ 1 and
+ * stored versions count up from 1, so the built-in set takes 1,000,000,000 + a fingerprint of its thresholds
+ * (< 2^31): a change to the built-in rules in the code gives another number, so the next run shows "rules updated"
+ * instead of a delta against other rules. */
+export const builtinCriteriaV = (c: LtCriteria = LT_CRITERIA_V2): number => 1_000_000_000 + (fnv1a(stableJson(c)) % 1_000_000_000)
+export const BUILTIN_CRITERIA_V = builtinCriteriaV()
 /** The rules version a run is compared on: lt_criteria.version (activeCriteria(...).version), never the format field crit.v. */
 export const scanCriteriaV = (version: number | null): number => version ?? BUILTIN_CRITERIA_V
 

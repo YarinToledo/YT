@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import {
-  ownScan, runSavedScan, runWeeklyScans, SCAN_COOLDOWN_MS, SCAN_RUNS_KEEP, ScanError, type SavedScan, type ScanData,
+  ownScan, pruneRuns, runSavedScan, runWeeklyScans, SCAN_COOLDOWN_MS, SCAN_RUNS_KEEP, ScanError, type SavedScan, type ScanData,
 } from './scans.ts'
 import type { Store } from './store.ts'
 import { LT_CRITERIA_V2 } from '../_shared/scan/ltCriteria.ts'
@@ -156,6 +156,8 @@ describe('runSavedScan on the real tables', () => {
     await db.exec('set role service_role')
     const small = { ...data(), metrics: METRICS.slice(0, 3) }
     const r = await runSavedScan(store, scan, 'manual', small, { nowMs: T0 })
+    expect((await runs(scan.id)).length).toBe(SCAN_RUNS_KEEP + 4)   // runSavedScan itself never prunes
+    await pruneRuns(store, scan.id)
     const kept = await runs(scan.id)
     expect(kept.length).toBe(SCAN_RUNS_KEEP)
     expect(kept.some(x => x.source === 'manual')).toBe(true)
@@ -233,6 +235,39 @@ describe('runWeeklyScans', () => {
     expect(out).toMatchObject({ scans: 2, ran: 2, failed: 1, sent: 1, errors: ['telegram down'] })
     expect((await runs(w.id)).length).toBe(1)
     expect((await runs(ok.id)).length).toBe(2)
+  })
+
+  /** SCAN_RUNS_KEEP older runs, then the 'seedPrev' run (newest before this week). */
+  const fill = async (scan: SavedScan) => {
+    await db.exec('reset role')
+    await sql(`insert into public.lt_scan_runs (scan_id, user_id, source, criteria_v, results, ran_at)
+      select $1, $2, 'weekly', 3, '[]', now() - make_interval(days => 7 + g) from generate_series(1, ${SCAN_RUNS_KEEP}) g`, [scan.id, scan.user_id])
+    await db.exec('set role service_role')
+    await seedPrev(scan)
+  }
+
+  it('a failed send keeps every older run: nothing is pruned, the new run is deleted', async () => {
+    const w = await newScan(A, 'full fails', ALL, 'weekly')
+    await fill(w)
+    const before = (await runs(w.id)).map(r => r.ran_at)
+    expect(before.length).toBe(SCAN_RUNS_KEEP + 1)
+    const out = await runWeeklyScans(store, A, small(), async () => { throw new Error('down') }, { nowMs: T0, dryRun: false })
+    expect(out).toMatchObject({ ran: 1, failed: 1, sent: 0 })
+    expect((await runs(w.id)).map(r => r.ran_at)).toEqual(before)
+  })
+
+  it('a sent message, or no message, prunes to the newest runs', async () => {
+    const sent = await newScan(A, 'full sent', ALL, 'weekly')
+    await fill(sent)
+    const quiet = await newScan(A, 'full quiet', ALL, 'weekly')
+    await db.exec('reset role')
+    await sql(`insert into public.lt_scan_runs (scan_id, user_id, source, criteria_v, results, ran_at)
+      select $1, $2, 'weekly', 3, '[]', now() - make_interval(days => 7 + g) from generate_series(1, ${SCAN_RUNS_KEEP + 2}) g`, [quiet.id, A])
+    await db.exec('set role service_role')
+    const out = await runWeeklyScans(store, A, small(), async () => {}, { nowMs: T0, dryRun: false })
+    expect(out).toMatchObject({ ran: 2, failed: 0, sent: 1 })
+    expect((await runs(sent.id)).length).toBe(SCAN_RUNS_KEEP)
+    expect((await runs(quiet.id)).length).toBe(SCAN_RUNS_KEEP)
   })
 
   it('dryRun: runs, stores and sends nothing', async () => {

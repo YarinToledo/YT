@@ -28,7 +28,7 @@ import {
 } from './jobs.ts'
 import { cik10, conceptUrl, factsUrl, makeFetcher, nportUrl, qqqSubmissionsUrl, SEC_GAP_MS, SEC_TICKERS_URL, SourceError, submissionsUrl, WIKI_URLS, type Got } from './sources.ts'
 import { inList, makeStore, q, StoreError, type Store } from './store.ts'
-import { isUuid, ownScan, runSavedScan, runWeeklyScans, SCAN_COOLDOWN_MS, ScanError, type ScanData } from './scans.ts'
+import { isUuid, ownScan, pruneRuns, runSavedScan, runWeeklyScans, SCAN_COOLDOWN_MS, ScanError, type ScanData } from './scans.ts'
 import { filingsMessage, FILINGS_SEC_GAP_MS, MAX_COMPANIES, secLimited, newFilings, parseRecent, seenCutoff, seenRows, SUBMISSIONS_MAX_CHARS, type FoundFiling } from './filings.ts'
 
 const cors = {
@@ -455,7 +455,8 @@ async function runScanNow(c: Ctx, userId: string, scanId: string) {
   ])
   const data: ScanData = { today: c.today, metrics: validMetrics(metricRows), criteriaRows, inputs: latestInputs(inputRows) }
   const r = await runSavedScan(c.store, scan, 'manual', data, { nowMs: nowMs(), cooldownMs: SCAN_COOLDOWN_MS })
-  await writeJob(c.store, 'scan_run', true, { rows: r.record.results.length, truncated: r.record.truncated })
+  await pruneRuns(c.store, scan.id)
+  await writeJob(c.store, 'scan_run', true, { runId: r.runId, rows: r.record.results.length, truncated: r.record.truncated })
   return {
     ok: true, runId: r.runId, criteriaV: r.criteriaV, rows: r.record.results.length, truncated: r.record.truncated,
     missing: r.record.missing, rulesChanged: r.record.rulesChanged, changed: r.record.changes.length,
