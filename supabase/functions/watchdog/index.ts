@@ -5,11 +5,13 @@
 // its own outage (no network, Mac asleep, process down), so this check runs on Supabase.
 // I/O only: the logic is in logic.ts. Outbound calls: PostgREST on SUPABASE_URL with the service role, and the fixed
 // Telegram sendMessage URL. It never trades.
+// Once a session has closed it also stores that session's minutes without data in worker_data_gaps (gaps.ts).
 // Each message sent is copied to app_alerts for JARVIS (_shared/appAlerts.ts; a failed copy never stops the run).
 // Secrets: LT_CRON_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID. SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided.
 import { sendTelegram } from '../_shared/telegram.ts'
 import { recordAlert, toAppAlert, type AppAlertKind } from '../_shared/appAlerts.ts'
 import { authorize, decide, parseBeat, parseState, scanDecision } from './logic.ts'
+import { recordGaps } from './gaps.ts'
 
 /** Telegram must finish within this (A: the Edge Function wall-clock limit is about 150 s). */
 const SEND_BUDGET_MS = 60_000
@@ -81,8 +83,15 @@ Deno.serve(async (req: Request) => {
       body: [{ id: 'worker', status: d.next.status, since: d.next.since, last_sent: d.next.lastSent, last_beat_at: d.next.lastBeatAt,
         scan_alerted_day: scanAlerted, checked_at: new Date(now).toISOString() }],
     })
+    // Minutes without data of each closed session (worker_data_gaps), after the alerts: it never fails the run.
+    const gaps = await recordGaps(now, {
+      haveDays: cutoff => db(`worker_data_gaps?trading_day=gte.${cutoff}&select=trading_day`).then(r => r.json())
+        .then((rows: { trading_day: string }[]) => rows.map(r => r.trading_day)),
+      beats: day => db(`market_signals?kind=eq.heartbeat&trading_day=eq.${day}&select=payload,created_at&order=created_at.asc&limit=5000`).then(r => r.json()),
+      insert: row => db('worker_data_gaps?on_conflict=trading_day', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal', body: [row] }).then(() => undefined),
+    })
     return json({ ok: true, status: d.check.status, window: d.check.window.kind, ageMin: d.check.ageMin, sent: d.send,
-      scan: { latest: latestScan, due: scan.day, alerted: scanAlerted } })
+      scan: { latest: latestScan, due: scan.day, alerted: scanAlerted }, gaps })
   } catch (e) {
     return json({ error: String((e as Error)?.message ?? e).slice(0, 300) }, 502)
   }

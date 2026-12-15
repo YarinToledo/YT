@@ -13,7 +13,8 @@ lt_sector_medians, lt_saved_scans and lt_scan_runs. Shared market data is not in
 ## 2. Dump on the Mac (about weekly; checked daily at 10:00)
 
 `backup-db.sh` runs `pg_dump --data-only` of the user-owned tables above (and research_theses) plus the day-plan
-tables (market_signals, plan_alerts, and plan_results, the permanent record of final plans) into `~/TradePilot-backups/YYYY-MM-DD.sql.gz` and keeps the newest 12.
+tables (market_signals, plan_alerts, plan_results, the permanent record of final plans, and worker_data_gaps, the
+worker's minutes without data per session) into `~/TradePilot-backups/YYYY-MM-DD.sql.gz` and keeps the newest 12.
 `apps/web/src/lib/backupCoverage.test.ts` fails when a migration adds a table with `user_id` that is not in its list.
 
 - **Daily, skip when fresh:** launchd starts it every day at 10:00. It exits at once while the newest dump is under 7
@@ -73,21 +74,24 @@ A restore writes `lt_scan_runs.results` as they were dumped: it does not go thro
 (`fitScanResults`). Each stored run already passed the table's 256 KiB results check, so a dump restores unchanged; a
 run edited by hand to be larger is refused by that check and stops the whole restore (`ON_ERROR_STOP`).
 
-`plan_results` is append-only: a trigger refuses `truncate` (and update and delete), even to the owner, so its plain
-`truncate` fails. Turn the trigger off and back on around the truncate and the restore, in the same transaction, so it
+`plan_results` and `worker_data_gaps` are append-only: a trigger refuses `truncate` (and update and delete), even to the
+owner, so a plain `truncate` fails. Turn the trigger off and back on around the truncate and the restore, in the same transaction, so it
 can never stay off (an error rolls everything back, the trigger state included):
 
 ```bash
 { echo 'alter table public.plan_results disable trigger plan_results_no_truncate;'
-  echo 'truncate public.plan_results;'
+  echo 'alter table public.worker_data_gaps disable trigger worker_data_gaps_no_truncate;'
+  echo 'truncate public.plan_results, public.worker_data_gaps;'
   echo 'truncate public.lt_saved_scans, public.lt_scan_runs;'   # plus the other tables you restore
   gunzip -c ~/TradePilot-backups/2026-12-06.sql.gz
   echo 'alter table public.plan_results enable trigger plan_results_no_truncate;'
+  echo 'alter table public.worker_data_gaps enable trigger worker_data_gaps_no_truncate;'
 } | psql -v ON_ERROR_STOP=1 --single-transaction "$SUPABASE_DB_URL"
 ```
 
-Afterwards, `select tgenabled from pg_trigger where tgname = 'plan_results_no_truncate'` must return `O` (on).
-A restore into a new project needs none of this: its plan_results is empty.
+Afterwards, `select tgname, tgenabled from pg_trigger where tgname in ('plan_results_no_truncate',
+'worker_data_gaps_no_truncate')` must return `O` (on) for both.
+A restore into a new project needs none of this: both tables are empty there.
 
 **New project**: apply the migrations, sign up the user, then rewrite the old id to the new one before restoring:
 
