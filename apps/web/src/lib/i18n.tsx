@@ -17,6 +17,7 @@ import { ALERTS_HE } from './alerts-he'
 import { MINI_HE } from './mini-he'
 import { TODAY_HE } from './today-he'
 import { FT_HE } from './forwardtest-he'
+import { REVERSE_HE } from './reverse-he'
 import { LIFECYCLE_HE } from './lifecycle-he'
 
 export type Lang = 'en' | 'he'
@@ -45,6 +46,7 @@ const HE: Record<string, string> = {
   ...MINI_HE,
   ...TODAY_HE,
   ...FT_HE,
+  ...REVERSE_HE,
   ...LIFECYCLE_HE,
   'range {range} · n={n}': 'טווח {range} · n={n}',
   'small sample': 'מדגם קטן',
