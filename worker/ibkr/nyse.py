@@ -202,13 +202,14 @@ def job_times(s: Session) -> JobTimes | None:
     )
 
 
-def cycle_slot(now: datetime, jt: JobTimes) -> int | None:
-    """Index of the 5-minute boundary whose cycle may run now (boundary + 20 s up to the next boundary), or None."""
+def cycle_slot(now: datetime, jt: JobTimes, step: timedelta = CYCLE_STEP) -> int | None:
+    """Index of the boundary (every `step` from the first) whose cycle may run now (boundary + 20 s up to the next
+    boundary), or None."""
     first, last = jt.cycle
     if now < first + CYCLE_OFFSET:
         return None
-    k = int((now - first) / CYCLE_STEP)
-    boundary = first + k * CYCLE_STEP
+    k = int((now - first) / step)
+    boundary = first + k * step
     if boundary > last or now < boundary + CYCLE_OFFSET:
         return None
     return k

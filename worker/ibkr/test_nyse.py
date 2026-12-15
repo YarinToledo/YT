@@ -110,6 +110,18 @@ class JobTimesTests(CalendarFileTest):
         self.assertEqual(cycle_slot(at(d, "16:15:30"), jt), 79)
         self.assertIsNone(cycle_slot(at(d, "16:20:20"), jt))
 
+    def test_cycle_slots_every_15_minutes(self):
+        from datetime import timedelta
+        d = date(2026, 12, 1)
+        jt = job_times(self.cal.session(d))
+        step = timedelta(minutes=15)
+        self.assertEqual(cycle_slot(at(d, "09:40:20"), jt, step), 0)
+        self.assertEqual(cycle_slot(at(d, "09:54:59"), jt, step), 0)
+        self.assertIsNone(cycle_slot(at(d, "09:55:10"), jt, step))
+        self.assertEqual(cycle_slot(at(d, "09:55:20"), jt, step), 1)
+        self.assertEqual(cycle_slot(at(d, "16:10:20"), jt, step), 26)
+        self.assertIsNone(cycle_slot(at(d, "16:25:20"), jt, step))
+
     def test_phases(self):
         d = date(2026, 12, 1)
         s = self.cal.session(d)

@@ -44,9 +44,9 @@ def simulate(day: date, cfg: worker.Settings, gap_ready: str = "09:50:20", openi
             starts.setdefault(name, []).append(t.strftime("%H:%M:%S"))
             d.last_try[name] = t
             if name == "cycle":
-                d.last_slot = worker.cycle_slot(t, d.times)
+                d.last_slot = worker.slot_at(t, d.times, cfg)
             if name == "gap" and t >= at(day, gap_ready):
-                d.last_slot = worker.cycle_slot(t, d.times)  # as job_gap does on success
+                d.last_slot = worker.slot_at(t, d.times, cfg)  # as job_gap does on success
             if name in ("orb", "daily", "final") or (name == "gap" and t >= at(day, gap_ready)) \
                     or (name == "opening" and t >= at(day, opening_ready)):
                 d.done.add(name)
@@ -57,7 +57,13 @@ def simulate(day: date, cfg: worker.Settings, gap_ready: str = "09:50:20", openi
 class SettingsTests(unittest.TestCase):
     def test_defaults_day_plan_and_orb_off(self):
         s = worker.settings_from_env({})
-        self.assertEqual(s, worker.Settings(orb=False, day_plan=False, hist_cap_10m=54, alerts=True))
+        self.assertEqual(s, worker.Settings(orb=False, day_plan=False, hist_cap_10m=54, alerts=True, cycle_min=15))
+
+    def test_cycle_min(self):
+        self.assertEqual(worker.settings_from_env({"CYCLE_MIN": "10"}).cycle_min, 10)
+        self.assertEqual(worker.settings_from_env({"CYCLE_MIN": "5"}).cycle_min, 5)
+        for bad in ("7", "0", "60", "soon", ""):
+            self.assertEqual(worker.settings_from_env({"CYCLE_MIN": bad}).cycle_min, 15, bad)
 
     def test_flags(self):
         s = worker.settings_from_env({"DAY_PLAN": "1", "ORB": "1", "HIST_CAP_10M": "40", "ALERTS": "0"})
@@ -68,7 +74,7 @@ class SettingsTests(unittest.TestCase):
     def test_env_example_ships_day_plan_off(self):
         with open(os.path.join(HERE, ".env.example")) as fh:
             text = fh.read()
-        for line in ("DAY_PLAN=0", "ORB=0", "HIST_CAP_10M=54"):
+        for line in ("DAY_PLAN=0", "ORB=0", "HIST_CAP_10M=54", "CYCLE_MIN=15"):
             self.assertIn(line, text.splitlines())
 
 
@@ -85,7 +91,7 @@ class GainersLosersScanTests(unittest.TestCase):
 
 class ScheduleTests(unittest.TestCase):
     def test_day_plan_off_keeps_todays_jobs_only(self):
-        starts = simulate(date(2026, 12, 1), worker.Settings())
+        starts = simulate(date(2026, 12, 1), worker.Settings(cycle_min=5))
         self.assertEqual(set(starts), {"hot", "opening", "daily"})
         self.assertEqual(starts["hot"][0], "09:50:00")
         self.assertEqual(starts["hot"][-1], "16:00:00")
@@ -95,8 +101,20 @@ class ScheduleTests(unittest.TestCase):
     def test_orb_only_when_asked(self):
         self.assertEqual(simulate(date(2026, 12, 1), worker.Settings(orb=True))["orb"], ["09:36:00"])
 
-    def test_day_plan_on(self):
+    def test_day_plan_on_every_15_minutes_by_default(self):
         starts = simulate(date(2026, 12, 1), worker.Settings(day_plan=True))
+        self.assertEqual(starts["cycle"][0], "09:55:20")            # the first boundary after the gap job
+        self.assertEqual(starts["cycle"][1], "10:10:20")
+        self.assertEqual(starts["cycle"][-1], "16:10:20")
+        self.assertEqual(len(starts["cycle"]), 26)                  # 09:55 … 16:10, every 15 minutes
+        self.assertEqual(starts["hot"][:2], ["09:50:00", "10:05:00"])
+        self.assertEqual(starts["hot"][-1], "16:05:00")
+        self.assertEqual(starts["discovery"][:2], ["09:50:25", "10:05:25"])
+        self.assertEqual(starts["final"], ["16:20:20"])
+        self.assertEqual(starts["opening"][:2], ["10:01:00", "10:06:00"])  # the opening bars keep their 5 minutes
+
+    def test_day_plan_on(self):
+        starts = simulate(date(2026, 12, 1), worker.Settings(day_plan=True, cycle_min=5))
         self.assertEqual(starts["gap"][0], "09:35:20")
         self.assertEqual(starts["gap"][-1], "09:50:20")
         self.assertEqual(len(starts["gap"]), 16)                    # every 60 s until the 09:30 bar is complete
@@ -109,12 +127,12 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(starts["daily"], ["16:30:00"])
 
     def test_gap_job_gives_up_at_1030(self):
-        starts = simulate(date(2026, 12, 1), worker.Settings(day_plan=True), gap_ready="23:00:00")
+        starts = simulate(date(2026, 12, 1), worker.Settings(day_plan=True, cycle_min=5), gap_ready="23:00:00")
         self.assertEqual(starts["gap"][-1], "10:29:20")
         self.assertEqual(starts["cycle"][0], "10:30:20")
 
     def test_half_day(self):
-        starts = simulate(date(2026, 11, 27), worker.Settings(day_plan=True))
+        starts = simulate(date(2026, 11, 27), worker.Settings(day_plan=True, cycle_min=5))
         self.assertEqual(starts["hot"][-1], "13:00:00")
         self.assertEqual(starts["cycle"][-1], "13:15:20")
         self.assertEqual(starts["final"], ["13:20:20"])
@@ -321,6 +339,14 @@ class ReviewFixTests(unittest.TestCase):
         self.assertEqual([r["symbol"] for r in worker.rows_from(d, {"AAA": new, "BBB": old})], ["AAA", "BBB"])
         self.assertEqual(d.held["AAA"][1], at(DAY, "10:26:00"))
 
+    def test_hot_uses_the_last_cycles_bars(self):
+        """At 15 minutes a cycle, hot takes bars up to 17 minutes old instead of asking again."""
+        d = self.day()
+        d.prev_close["AAA"] = (10.0, None)
+        d.held["AAA"] = (m5(DAY, "10:20"), at(DAY, "10:21:00"))
+        self.assertIsNotNone(worker.held_item(d, "AAA", at(DAY, "10:37:00")))
+        self.assertIsNone(worker.held_item(d, "AAA", at(DAY, "10:39:00")))
+
     def test_the_cycle_puts_the_plan_symbols_first_in_line(self):
         """SPY, then the plan symbols, then the gap candidates (all P1), then the rest: the plan symbols are first in the
         pacer's line, so they get the plan's share of slots first."""
@@ -346,7 +372,7 @@ class ReviewFixTests(unittest.TestCase):
         self.assertLess(worker.ORB_WAIT + worker.HIST_TIMEOUT, worker.JOB_TIMEOUT)
 
     def test_hot_and_discovery_give_way_to_the_opening_bars(self):
-        cfg = worker.Settings(day_plan=True)
+        cfg = worker.Settings(day_plan=True, cycle_min=5)  # hot and discovery every 10 minutes
         d = self.day()
         d.done.add("gap")
         d.clock.as_of = at(DAY, "10:05:00")
@@ -642,7 +668,7 @@ class BlockedDataTests(unittest.TestCase):
             p.stop()
 
     def clear(self):
-        worker.BLOCK.update(on=False, since=None)
+        worker.BLOCK.update(on=False, since=None, tries=0, cleared=None)
         worker.LINK["ok"] = True
 
     def day(self) -> worker.Day:
@@ -750,6 +776,46 @@ class BlockedDataTests(unittest.TestCase):
         self.assertEqual(worker.probe_every(at(DAY, "12:00:00"), d), timedelta(seconds=60))
         self.assertEqual(worker.probe_every(at(DAY, "03:00:00"), d), timedelta(minutes=15))
 
+    def test_probes_back_off_to_5_minutes(self):
+        d = self.day()
+        waits = []
+        for tries in range(8):
+            worker.BLOCK["tries"] = tries
+            waits.append(worker.probe_every(at(DAY, "12:00:00"), d).total_seconds())
+        worker.BLOCK["tries"] = 0
+        self.assertEqual(waits, [60, 60, 60, 120, 240, 300, 300, 300])
+
+    def test_probe_tries_count_and_reset(self):
+        worker.on_ib_error(1, 162, BLOCKED)
+        self.assertEqual(worker.BLOCK["tries"], 0)
+        ib = FakeIB([], refuse=True)
+        worker.PACER = worker.Pacer(54)
+        run(worker.job_probe(ib))
+        run(worker.job_probe(ib))
+        self.assertEqual(worker.BLOCK["tries"], 2)
+        worker.unblock("test")
+        self.assertEqual(worker.BLOCK["tries"], 0)
+
+    def test_after_the_block_the_cycle_goes_before_the_opening_bars(self):
+        cfg = worker.Settings(day_plan=True)
+        d = worker.new_day(DAY, calendar(), at(DAY, "10:12:00"), day_plan_on=True)
+        d.done.add("gap")
+        d.last_slot = worker.slot_at(at(DAY, "10:12:00"), d.times, cfg)  # this slot's cycle already ran (blocked)
+        d.last_try["cycle"] = at(DAY, "10:10:20")
+        d.last_try["opening"] = at(DAY, "10:00:00")
+        with mock.patch.object(worker, "wall_et", lambda: at(DAY, "10:13:30").replace(tzinfo=worker.ET)):
+            worker.on_ib_error(1, 162, BLOCKED)
+            worker.unblock("SPY bars arrived")
+        due = worker.due_jobs(at(DAY, "10:14:00"), d, cfg)
+        self.assertIn("cycle", due)                  # a catch-up cycle at once, not at 10:25
+        self.assertNotIn("opening", due)             # the opening bars wait for it
+        d.last_try["cycle"] = at(DAY, "10:14:00")
+        due = worker.due_jobs(at(DAY, "10:14:05"), d, cfg, busy=lambda n: n == "cycle")
+        self.assertNotIn("opening", due)
+        due = worker.due_jobs(at(DAY, "10:15:00"), d, cfg)
+        self.assertIn("opening", due)
+        self.assertNotIn("cycle", due)               # one catch-up only
+
     def test_the_main_loop_stops_the_jobs_reports_and_resumes(self):
         """main() itself: a refusal → one heartbeat with blocked, only probes run; bars → a heartbeat, and the jobs go on."""
         ib = FakeIB(m5(DAY, "10:10"), refuse=True)
@@ -785,7 +851,8 @@ class BlockedDataTests(unittest.TestCase):
                  for c in self.push.await_args_list]
         self.assertEqual([b[1:] for b in beats[:3]], [(True, False), (False, True), (True, False)])
         self.assertEqual(beats[1][0], "12:00")             # reported at the next tick, not 15 minutes later
-        self.assertIn(beats[2][0], ("12:03", "12:04"))     # and within about a minute of the data's return
+        # the probe backs off after three tries (60 s, then 2 minutes): back within about two minutes of the data
+        self.assertIn(beats[2][0], ("12:03", "12:04", "12:05"))
         self.assertFalse(any(blocked for _, blocked in started))
         self.assertGreaterEqual(len(started), 2)           # the jobs went on afterwards
         self.assertGreaterEqual(ib.requests.count("SPY"), 2)
@@ -907,8 +974,8 @@ class BackupSourceTests(unittest.TestCase):
         self.assertFalse(worker.backup_due(now, d, src, usable_now=False, busy=lambda n: n == "backup"))
         with mock.patch.object(worker, "CFG", worker.Settings(day_plan=False)):
             self.assertFalse(worker.backup_due(now, d, src, usable_now=False))  # no session_bars without DAY_PLAN
-        d.backup_slot = worker.cycle_slot(now, d.times)
-        self.assertFalse(worker.backup_due(now, d, src, usable_now=False))      # once per 5-minute slot
+        d.backup_slot = worker.slot_at(now, d.times)
+        self.assertFalse(worker.backup_due(now, d, src, usable_now=False))      # once per cycle slot
         self.assertTrue(worker.backup_due(at(DAY, "10:25:30"), d, src, usable_now=False))
 
     def test_the_heartbeat_shows_the_backup_only_when_configured(self):
@@ -970,7 +1037,7 @@ class ConnStateTests(unittest.TestCase):
             self.assertEqual(p["conn"], "tws_down")
             self.assertEqual(p["v"], 2)
         finally:
-            worker.BLOCK.update(on=False, since=None)
+            worker.BLOCK.update(on=False, since=None, tries=0, cleared=None)
 
     def test_since_is_set_on_the_first_note(self):
         worker.CONN.update(state="ok", since=None)
@@ -997,6 +1064,14 @@ class ConnStateTests(unittest.TestCase):
         # same ok/blocked/live: only conn tells TWS closed from TWS without IBKR
         self.assertNotEqual(worker.beat_state(False, False, "tws_down"), worker.beat_state(False, False, "ibkr_link"))
         self.assertNotEqual(worker.beat_state(False, True, "ibkr_link"), worker.beat_state(False, True, "ok"))
+
+    def test_beat_state_sees_ok_change_while_conn_stays_ok(self):
+        # connected flips (e.g. a stale data clock) while conn reads ok: the tuple must still change
+        self.assertNotEqual(worker.beat_state(True, True, "ok"), worker.beat_state(False, True, "ok"))
+
+    def test_the_main_loop_uses_beat_state(self):
+        with open(os.path.join(HERE, "worker.py")) as fh:
+            self.assertIn("state = beat_state(ok, tws, current_conn(tws))", fh.read())
 
 
 if __name__ == "__main__":

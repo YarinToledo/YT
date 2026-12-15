@@ -101,8 +101,9 @@ latter with a warning in the log). To run a job again on purpose, delete the fil
 
 | Variable | Default | What it does |
 |---|---|---|
-| `DAY_PLAN` | `0` | `1` turns on the day-plan jobs: the gap job, the 5-minute cycle, discovery, the final sweep, `session_bars` rows and the calls to the `day-plan` Edge Function. Keep `0` until the day-plan migration and function are deployed: the `ingest` function rejects `session_bars` before that. |
+| `DAY_PLAN` | `0` | `1` turns on the day-plan jobs: the gap job, the cycle (`CYCLE_MIN`), discovery, the final sweep, `session_bars` rows and the calls to the `day-plan` Edge Function. Keep `0` until the day-plan migration and function are deployed: the `ingest` function rejects `session_bars` before that. |
 | `ORB` | `0` | `1` turns the Opening Range Breakout back on (9:36). It is not a course strategy and its ~40 requests compete with the gap job. |
+| `CYCLE_MIN` | `15` | Minutes between plan cycles: `5`, `10` or `15` (anything else is 15). Hot and discovery follow it, but never more often than every 10 minutes. The data is 15–20 minutes late, so a faster cycle adds little and costs request slots: at 15 a quiet stretch takes ≈23 requests per 10 minutes instead of ≈34. |
 | `HIST_CAP_10M` | `54` | Historical-data requests per 10 minutes. IBKR allows 60; after a pacing error (162) the worker halves the cap for 10 minutes. |
 | `LT_PRICES` | `0` | `1` turns on the evening daily closes for the long-term planner (see "Long-term closes"). Keep `0` until the long_term migration and the `long-term` function are deployed. |
 | `LT_PRICE_BUDGET` | `300` | Symbols the job asks `price_plan` for each evening (at most 2000). |
@@ -110,7 +111,7 @@ latter with a warning in the log). To run a job again on purpose, delete the fil
 | `ALERTS` | `1` | `0` turns the Telegram messages off (scan-alert, and day-plan's `send`). |
 | `DAILY_EXTRA` | – | Comma-separated symbols always in the after-close scan. |
 | `DAILY_CANDIDATES`, `HOT_ROWS`, `ORB_CANDIDATES` | 40, 15, 40 | Scanner sizes. |
-| `BACKUP_SOURCE` | – | A backup source of 5-minute bars (`backup.py`) for the session hours when IBKR gives no data (another login holds it, TWS lost IBKR, or TWS is down): every 5 minutes SPY and the plan symbols are fetched from it and pushed as `session_bars` with `source: "backup"`, and the heartbeat gains a `backup` field. Needs `DAY_PLAN=1`. **No provider is registered yet**, so any value only logs a warning and changes nothing. |
+| `BACKUP_SOURCE` | – | A backup source of 5-minute bars (`backup.py`) for the session hours when IBKR gives no data (another login holds it, TWS lost IBKR, or TWS is down): once per cycle SPY and the plan symbols are fetched from it and pushed as `session_bars` with `source: "backup"`, and the heartbeat gains a `backup` field. Needs `DAY_PLAN=1`. **No provider is registered yet**, so any value only logs a warning and changes nothing. |
 | `IB_HOST`, `IB_PORT`, `IB_CLIENT_ID` | `ib-gateway`, `4004`, `17` | Where TWS / IB Gateway listens. Only one process can use a client id. |
 
 ## Data delay
@@ -141,7 +142,7 @@ half days (13:00 close) the jobs tied to the close move with it.
 | 9:36–10:30, every 3 min | 16:36 | ORB (`ORB=1` only) | same |
 | every 5 min (boundary + 20 s) after the gap job, to 16:15 | 16:55–23:15 | **cycle** (`DAY_PLAN=1`): 5-min bars of the symbols in focus → `session_bars` → `day-plan live` → heartbeat | to 13:15 |
 | 9:45–15:30, every 10 min | 16:45–22:30 | **discovery** (`DAY_PLAN=1`): gainers/losers scan, ±8% movers join the focus for an hour | to 12:30 |
-| 9:50–16:05, every 10 min | 16:50–23:05 | hot-stocks snapshot (requests never wait; with `DAY_PLAN=1` bars the cycle fetched in the last 10 minutes are reused; it and discovery skip one run while the opening bars are due) | to 13:05 |
+| 9:50–16:05, every `CYCLE_MIN` (at least 10 min) | 16:50–23:05 | hot-stocks snapshot (requests never wait; with `DAY_PLAN=1` bars the last cycle fetched (`CYCLE_MIN` + 2 minutes) are reused; it and discovery skip one run while the opening bars are due) | to 13:05 |
 | from 10:01, every 5 min until 11:30, once the 9:55 bar is complete (≈10:16) | ≈17:16 | `opening_bars` → scan-alert "open". Symbols without a request slot are fetched on the next try; "open" waits for them until the last try | same |
 | 16:20:20 (missing symbols retried every 5 min, up to 2 h) | 23:20 | **final sweep** (`DAY_PLAN=1`) → `day-plan eod` | 13:20:20 |
 | 16:30 (retries every 10 min until 20:00; missing symbols are fetched again first) | 23:30 | after-close scan → `daily_scan` → scan-alert "close" (with `DAY_PLAN=1`: `day-plan preopen`, falling back to "close" only when that call fails) | 13:30 |
@@ -158,7 +159,7 @@ Requests that wait stand in one line, by priority and then arrival, so a batch i
 requests cannot take the slots it waits for. The opening bars and ORB are an intraday batch (PB): it leaves the gap
 job and the plan cycle a share of 20 requests in every 10 minutes (their requests already in the window count toward
 it, so the batch still gets the other 34), and the plan symbols go ahead of it in line (the cycle lines up SPY and the
-plan symbols first). So the 5-minute cycle keeps fetching the plan while ~100 opening symbols load in about 30 minutes
+plan symbols first). So the cycle keeps fetching the plan while ~100 opening symbols load in about 30 minutes
 (until this, the cycle got no slot for about 15 minutes after 10:16). An opening request may wait 15 minutes; an ORB
 request 4 (40 candidates, 34 slots: the rest are skipped, so the job ends inside its 8 minutes). While the batch waits,
 candidates and discovery leave the share free too. The after-close scan (P1, no cycle runs then) lets each request
@@ -175,8 +176,9 @@ failure of a streak (or a new error) only.
 
 **Data held by another login:** the paper login shares the live login's market data. When the live account is opened on
 another device, IBKR gives the data to it and refuses the worker's requests (error 162 "Trading TWS session is connected
-from a different IP address") while TWS stays connected. The worker then stops its jobs, asks for SPY once a minute (every
-15 minutes outside the session), and goes on as soon as bars arrive. Meanwhile the heartbeat says `connected: false,
+from a different IP address") while TWS stays connected. The worker then stops its jobs, asks for SPY once a minute three times, then after 2, 4 and every 5 minutes (every
+15 minutes outside the session), and goes on as soon as bars arrive. When the data comes back during the session, one catch-up cycle runs at once (the plan symbols), and the
+opening bars wait for it. Meanwhile the heartbeat says `connected: false,
 blocked: true`, so the watchdog sends its Telegram message once this has lasted 10 minutes of the session. To avoid it:
 trade on this Mac (live and paper on one machine share the data) or use a second IBKR username for trading.
 If no other device is logged in, check the Mac's network: on an iPhone hotspot (an address like 172.20.10.x) or a VPN,
@@ -245,7 +247,7 @@ function.
    optional `APP_URL`. `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` come with Supabase.
 3. Set `DAY_PLAN=1` in `.env` and restart the worker (`./run-local.sh`, or `docker compose up -d`).
 4. Test: `python worker.py --day-plan-test` should print "day-plan test: sent" and a test message arrives in Telegram.
-   The worker log shows `day-plan live: {"ok":true,…}` after each 5-minute cycle and `day-plan preopen` after the
+   The worker log shows `day-plan live: {"ok":true,…}` after each cycle and `day-plan preopen` after the
    after-close scan.
 
 The worker reads `nextDay`, `symbols` (`every` 5 or 10) and `keep` from the `preopen` reply (saved to
