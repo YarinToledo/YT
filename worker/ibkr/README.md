@@ -179,6 +179,9 @@ from a different IP address") while TWS stays connected. The worker then stops i
 15 minutes outside the session), and goes on as soon as bars arrive. Meanwhile the heartbeat says `connected: false,
 blocked: true`, so the watchdog sends its Telegram message once this has lasted 10 minutes of the session. To avoid it:
 trade on this Mac (live and paper on one machine share the data) or use a second IBKR username for trading.
+If no other device is logged in, check the Mac's network: on an iPhone hotspot (an address like 172.20.10.x) or a VPN,
+TWS's connections to IBKR's servers may leave from different public addresses, which can look like a second login.
+Unconfirmed (15.12.2026: 162 on the hotspot with no other device, per Yarin); try a home network first.
 
 **Catching up:** each cycle fetches the whole day's 5-minute bars, so the first one after an outage fills the gap. Opening
 bars whose window (to 11:30) passed without data are fetched later, up to the final sweep, without the "open" message.
@@ -187,7 +190,7 @@ The gap job is not repeated after 10:30. A change between "data arrives" and "no
 **Connection state (`conn` in the heartbeat):** one word for what is wrong and who has to act; the first match wins:
 `live_account` (TWS is logged in to a non-paper account, refused: log in to paper), `tws_down` (no TWS session: open TWS
 and log in), `ibkr_link` (TWS lost IBKR, 1100: usually the internet), `other_ip` (162: log out of IBKR on the phone, the
-website or another computer), `no_slot` (fine, symbols wait for a request slot: nothing to do), `ok`. `conn_since` is
+website or another computer; check the Mac is not on a hotspot or VPN), `no_slot` (fine, symbols wait for a request slot: nothing to do), `ok`. `conn_since` is
 when it last changed. A change sends a beat at once, except between `ok` and `no_slot`, which rides on the regular beat.
 
 ## Long-term closes (`LT_PRICES=1`)
