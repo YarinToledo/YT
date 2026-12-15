@@ -181,6 +181,11 @@ export function trapNotes(lc: LtLifeCycle | null | undefined, g2Pass: boolean): 
 /** The validity note for the calculator ("validity range" next to it): ✓ / ~ / ✗ for G2 with its reason. */
 export const calculatorValidity = (lc: LtLifeCycle | null | undefined) => validityOf('value', lc)
 
+/** Interest coverage (lc.intCov) next to S11 and S12, the liquidity ratios it complements (in-product.md gap 8;
+ * Damodaran CF-s6). Display only: no rule reads it, as with "without stock-based pay" next to S10. */
+export const INTCOV_RULE_IDS: readonly string[] = ['current', 'quick']
+export const INTCOV_NOTE = 'Interest coverage (operating income ÷ interest expense)'
+
 /** Every English key this module can show, for the Hebrew coverage test. */
 const BASE_KEYS: readonly string[] = [
   ...Object.values(T), ...Object.values(VALIDITY_TEXT), ...Object.values(STAGE_TEXT), ...Object.values(WHY_TEXT),
@@ -193,7 +198,7 @@ const BASE_KEYS: readonly string[] = [
   'ROIC (approximate, {p}% tax assumed)', '5 fiscal years, per year',
   'Buybacks while debt did not fall.', 'Dividends above profit, or dividends and buybacks above free cash flow, over the last 12 months (to check).', 'Dividends above profit, or dividends and buybacks above free cash flow, over the last 12 months and over 3 years.', 'Buybacks while the diluted share count did not fall: they may only offset dilution.', 'The operating margin trends down by {n} points a year or more since FY{y} ({k} years back).', 'The operating margin trends down by {n} points a year or more over the last {k} fiscal years.', 'The operating margin trends down by {n} points a year or more.', 'The newest fiscal-year operating margin is {n} points or more below FY{y} ({k} years back).', 'The newest fiscal-year operating margin is {n} points or more below {k} years back.', 'The newest fiscal-year operating margin is {n} points or more below an earlier fiscal year.', 'The operating margin fell over the fiscal years kept.',
   '(Capex − depreciation) ÷ revenue (net reinvestment)', '(Operating cash flow − stock-based pay) ÷ net income',
-  'Operating income ÷ interest expense', 'Without stock-based pay: {x}',
+  'Operating income ÷ interest expense', 'Without stock-based pay: {x}', INTCOV_NOTE,
 ]
 /** Every English key this module can show, with the singular "{n} point" forms, for the Hebrew coverage test. */
 export const LIFECYCLE_KEYS: readonly string[] = Object.freeze([
