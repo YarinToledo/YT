@@ -29,6 +29,11 @@ describe('requests and auth (spec §2.4)', () => {
     expect(parseRequest({ mode: 'refresh', symbol: 'https://x' }).ok).toBe(false)
     expect(parseRequest({ mode: 'digest' })).toEqual({ ok: true, req: { mode: 'digest', dryRun: false } })
     expect(parseRequest({ mode: 'nope' }).ok).toBe(false)
+    expect(parseRequest({ mode: 'scan_run', scanId: '0000000A-0000-0000-0000-00000000000B' }))
+      .toEqual({ ok: true, req: { mode: 'scan_run', scanId: '0000000a-0000-0000-0000-00000000000b' } })
+    expect(parseRequest({ mode: 'scan_run' })).toEqual({ ok: false, error: 'scanId must be a UUID', key: 'bad_scan_id' })
+    expect(parseRequest({ mode: 'scan_run', scanId: '0000000a-0000-0000-0000-00000000000b; drop' }).ok).toBe(false)
+    expect(parseRequest({ mode: 'scan_run', scanId: 7 }).ok).toBe(false)
     expect(parseRequest([]).ok).toBe(false)
     expect(parseRequest(null).ok).toBe(false)
   })
@@ -54,6 +59,7 @@ describe('requests and auth (spec §2.4)', () => {
     expect(MODE_CALLERS.prices).toEqual(['worker'])
     expect(MODE_CALLERS.digest).toEqual(['cron'])
     expect(MODE_CALLERS.refresh).toEqual(['user'])
+    expect(MODE_CALLERS.scan_run).toEqual(['user'])   // a user's own scan only; never cron or the worker
   })
 })
 

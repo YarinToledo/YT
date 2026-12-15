@@ -1,7 +1,8 @@
 // Supabase Edge Function: long-term (lt spec §1, §2.4). Collects the long-term planner's market data from fixed URLs
 // (sources.ts) and runs the weekly digest. Modes, callers and responses are in spec §2.4:
 //   universe (cron Sun, user) · facts (cron */2) · build (user) · refresh (user) · price_plan, prices (IBKR worker)
-//   digest (cron Sat) · setup_check (user) · filings (cron, new SEC filings of the long-term holdings; filings.ts)
+//   digest (cron Sat; also runs the owner's weekly saved scans) · setup_check (user) · filings (cron, new SEC filings of the
+//   long-term holdings; filings.ts) · scan_run (user: one of their own saved scans; scans.ts)
 // Auth: x-cron-secret = LT_CRON_SECRET, x-ingest-secret = INGEST_SECRET (both ≥ 24 chars, constant-time compare), or a
 // signed-in user's JWT. Every mode writes its lt_jobs row; errors are {error, key?} and never carry a secret.
 // I/O only: the logic is in jobs.ts and the app's synced modules (_shared/scan). Outbound calls: PostgREST with the
@@ -27,6 +28,7 @@ import {
 } from './jobs.ts'
 import { cik10, conceptUrl, factsUrl, makeFetcher, nportUrl, qqqSubmissionsUrl, SEC_GAP_MS, SEC_TICKERS_URL, SourceError, submissionsUrl, WIKI_URLS, type Got } from './sources.ts'
 import { inList, makeStore, q, StoreError, type Store } from './store.ts'
+import { isUuid, ownScan, runSavedScan, runWeeklyScans, SCAN_COOLDOWN_MS, ScanError, type ScanData } from './scans.ts'
 import { filingsMessage, FILINGS_SEC_GAP_MS, MAX_COMPANIES, secLimited, newFilings, parseRecent, seenCutoff, seenRows, SUBMISSIONS_MAX_CHARS, type FoundFiling } from './filings.ts'
 
 const cors = {
@@ -56,13 +58,16 @@ const nowMs = () => Date.now()
 const TOO_LARGE_MS_PER_TAG = SEC_GAP_MS + 300
 const isoNow = () => new Date(nowMs()).toISOString()
 
-async function signedInUser(req: Request): Promise<boolean> {
+/** The signed-in user's id from their JWT (Supabase Auth checks it); null when there is no valid session. */
+async function signedInUser(req: Request): Promise<string | null> {
   const auth = req.headers.get('Authorization')
   const url = env('SUPABASE_URL')
   const anon = env('SUPABASE_ANON_KEY')
-  if (!auth || !url || !anon) return false
+  if (!auth || !url || !anon) return null
   const r = await fetch(`${url}/auth/v1/user`, { headers: { Authorization: auth, apikey: anon } })
-  return r.ok
+  if (!r.ok) return null
+  const id = ((await r.json().catch(() => null)) as { id?: unknown } | null)?.id
+  return isUuid(id) ? id : null
 }
 
 /** lt_jobs row of a run; a failed write never hides the run's own answer. */
@@ -428,8 +433,33 @@ async function runDigest(c: Ctx, dryRun: boolean) {
     }
     await c.store.upsert('lt_reference', [{ key: 'digest_last', as_of: c.today, data: run.store }], 'key')
   }
-  await writeJob(c.store, 'digest', true, { sent: !dryRun, chars: run.text.length, rows: run.rows.length, passes: run.store.passes.length, held: held.length })
-  return { ok: true, sent: !dryRun, chars: run.text.length, ...(dryRun ? { text: run.text } : {}) }
+  // The owner's weekly saved scans, on the same stored rows; a failure here never fails the digest.
+  const scanData: ScanData = { today: c.today, metrics, criteriaRows, inputs }
+  const send = (text: string) => sendTelegram(text, { token: env('TELEGRAM_BOT_TOKEN'), chatId: env('TELEGRAM_CHAT_ID') }, { deadline: c.start + WALL_BUDGET_MS }).then(() => undefined)
+  const scans = await runWeeklyScans(c.store, o.userId, scanData, send, { nowMs: nowMs(), dryRun })
+    .catch(e => ({ scans: 0, ran: 0, failed: 1, sent: 0, truncated: 0, errors: [String((e as Error)?.message ?? e).slice(0, 120)] }))
+  await writeJob(c.store, 'digest', true, { sent: !dryRun, chars: run.text.length, rows: run.rows.length, passes: run.store.passes.length, held: held.length, scans })
+  return { ok: true, sent: !dryRun, chars: run.text.length, scans: { ran: scans.ran, failed: scans.failed, sent: scans.sent }, ...(dryRun ? { text: run.text } : {}) }
+}
+
+// ------------------------------------------------------------------------------------------------ scan_run (saved scans)
+
+/** A signed-in user's own saved scan, run now on the stored rows and stored as a 'manual' run. */
+async function runScanNow(c: Ctx, userId: string, scanId: string) {
+  const scan = await ownScan(c.store, scanId, userId)
+  if (!scan) throw new HttpError(404, 'No such saved scan', 'not_found')
+  const [criteriaRows, inputRows, metricRows] = await Promise.all([
+    c.store.select<{ version: number; config: unknown }>(`lt_criteria?select=version,config&user_id=eq.${q(userId)}&order=version.desc&limit=50`),
+    c.store.selectAll<{ symbol: string; data: unknown }>(`lt_inputs?select=symbol,data&user_id=eq.${q(userId)}&order=created_at.desc`, 5),
+    c.store.selectAll<{ m: unknown }>('lt_metrics?select=m&order=symbol', 5),
+  ])
+  const data: ScanData = { today: c.today, metrics: validMetrics(metricRows), criteriaRows, inputs: latestInputs(inputRows) }
+  const r = await runSavedScan(c.store, scan, 'manual', data, { nowMs: nowMs(), cooldownMs: SCAN_COOLDOWN_MS })
+  await writeJob(c.store, 'scan_run', true, { rows: r.record.results.length, truncated: r.record.truncated })
+  return {
+    ok: true, runId: r.runId, criteriaV: r.criteriaV, rows: r.record.results.length, truncated: r.record.truncated,
+    missing: r.record.missing, rulesChanged: r.record.rulesChanged, changed: r.record.changes.length,
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ filings (SEC)
@@ -503,7 +533,7 @@ async function runSetupCheck(c: Ctx) {
 
 // ------------------------------------------------------------------------------------------------ handler
 
-async function run(c: Ctx, req: LtRequest): Promise<unknown> {
+async function run(c: Ctx, req: LtRequest, userId: string | null): Promise<unknown> {
   switch (req.mode) {
     case 'universe': return await runUniverse(c)
     case 'facts': case 'build': return await runFacts(c, req.mode, req.max)
@@ -513,6 +543,9 @@ async function run(c: Ctx, req: LtRequest): Promise<unknown> {
     case 'digest': return await runDigest(c, req.dryRun)
     case 'setup_check': return await runSetupCheck(c)
     case 'filings': return await runFilings(c, req.dryRun)
+    case 'scan_run':
+      if (!userId) throw new HttpError(401, 'Unauthorized', 'unauthorized')
+      return await runScanNow(c, userId, req.scanId)
   }
 }
 
@@ -533,7 +566,8 @@ Deno.serve(async (req: Request) => {
     { cron: env('LT_CRON_SECRET'), ingest: env('INGEST_SECRET') },
   )
   if (bySecret && !bySecret.ok) return fail(bySecret.status, bySecret.error, bySecret.key)
-  const caller: Caller | null = bySecret?.ok ? bySecret.caller : (await signedInUser(req).catch(() => false)) ? 'user' : null
+  const userId = bySecret?.ok ? null : await signedInUser(req).catch(() => null)
+  const caller: Caller | null = bySecret?.ok ? bySecret.caller : userId ? 'user' : null
   if (!caller || !MODE_CALLERS[mode].includes(caller)) return fail(401, 'Unauthorized', 'unauthorized')
 
   const url = env('SUPABASE_URL'), key = env('SUPABASE_SERVICE_ROLE_KEY')
@@ -544,10 +578,11 @@ Deno.serve(async (req: Request) => {
   // filings runs beside facts: its SEC calls are spaced wider (filings.ts FILINGS_SEC_GAP_MS)
   const c: Ctx = { store, get: makeFetcher({ userAgent: ua, ...(mode === 'filings' ? { secGapMs: FILINGS_SEC_GAP_MS } : {}) }), start, today: etDay(start), ua }
   try {
-    return json(await run(c, parsed.req))
+    return json(await run(c, parsed.req, userId))
   } catch (e) {
-    const status = e instanceof HttpError || e instanceof SourceError ? e.status : 502
-    const k = e instanceof HttpError || e instanceof SourceError ? e.key : e instanceof StoreError ? 'db' : 'failed'
+    const known = e instanceof HttpError || e instanceof SourceError || e instanceof ScanError
+    const status = known ? e.status : 502
+    const k = known ? e.key : e instanceof StoreError ? 'db' : 'failed'
     const message = String((e as Error)?.message ?? e).slice(0, 300)
     // A client error (an unknown symbol in "Why not?", a cooldown) is not a failed run: no failed job row.
     if (status >= 500) await writeJob(store, mode, false, { error: message, key: k ?? null })

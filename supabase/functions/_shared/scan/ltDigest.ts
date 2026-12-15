@@ -18,7 +18,7 @@ export const TOP10_REMIND_DAYS = 14
 /** Names listed per section before "+N more". */
 export const DIGEST_LIST_MAX = 15
 
-const STATUS_HE: Record<ScreenStatus, string> = { pass: 'עומדת בכללים', near: 'חסר צעד אחד', data: 'חסרים נתונים', fail: 'לא עומדת בכללים' }
+export const STATUS_HE: Record<ScreenStatus, string> = { pass: 'עומדת בכללים', near: 'חסר צעד אחד', data: 'חסרים נתונים', fail: 'לא עומדת בכללים' }
 /** Short Hebrew names of the gate rules (ltRules ids); others show the id. */
 const RULE_HE: Record<string, string> = {
   cap: 'שווי שוק', capPreferred: 'שווי שוק מועדף', profit: 'רווחיות', prof: 'ציון רווחיות', growth: 'ציון צמיחה', val: 'ציון תמחור',
@@ -36,7 +36,7 @@ const SRC = {
   top10: 'top10@04:06–04:37',
 } as const
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 /** Numbers keep their sign and order inside Hebrew text. */
 const ltr = (s: string) => `‎${s}‎`
 const pct = (x: number, d = 1) => ltr(`${x > 0 ? '+' : ''}${x.toFixed(d)}%`)
