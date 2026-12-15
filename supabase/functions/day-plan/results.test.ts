@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CLOSED_STATUSES } from '../_shared/scan/planTypes.ts'
-import { planResultRows, recordAndPrune, RESULT_BATCH, RESULT_STATUSES } from './results.ts'
+import { readFileSync } from 'node:fs'
+import { contentRangeTotal, dayPlanPagePath, loadAllPages, planResultRows, realDay, recordAndPrune, RESULT_BATCH, RESULT_STATUSES } from './results.ts'
 import type { SignalRow } from './run.ts'
 
 const plan = (o: Record<string, unknown>) => ({
@@ -67,14 +68,81 @@ describe('planResultRows: the plan_results rows of the final day plans (same rul
   })
 })
 
-describe('recordAndPrune: day_plan rows are deleted only after the record is written', () => {
+describe('real days and integers, as the migration casts them', () => {
+  it('realDay: a calendar day only', () => {
+    for (const d of ['2026-12-15', '2024-02-29', '2000-01-01']) expect(realDay(d), d).toBe(true)
+    for (const d of ['2026-02-30', '2025-02-29', '2026-13-01', '2026-00-10', '2026-12-32', '12/2/2026', '2026-1-5', '', null, 20261215]) expect(realDay(d), String(d)).toBe(false)
+  })
+
+  it('entryDay that is not a real date is null; the row is kept', () => {
+    const [r] = planResultRows([row(TODAY, [plan({ entryDay: '2026-02-30' })])], TODAY, null, AT)
+    expect(r).toMatchObject({ plan_key: 'k1', entry_day: null })
+  })
+
+  it('a day_plan row whose trading_day is not a real date is skipped and logged', () => {
+    const log: string[] = []
+    const rows = planResultRows([row('2026-02-30', [plan({ key: 'bad-day' })]), row(TODAY, [plan({})])], TODAY, null, AT, m => log.push(m))
+    expect(rows.map(r => r.plan_key)).toEqual(['k1'])
+    expect(log).toHaveLength(1)
+    expect(log[0]).toContain('2026-02-30')
+  })
+
+  it('sessionsHeld rounds half away from zero, as Postgres; outside integer it is null', () => {
+    const held = (v: unknown) => planResultRows([row(TODAY, [plan({ sessionsHeld: v })])], TODAY, null, AT)[0].sessions_held
+    expect([held(2.5), held(-2.5), held(2.4), held(0), held(2147483647), held(-2147483648)]).toEqual([3, -3, 2, 0, 2147483647, -2147483648])
+    expect([held(2147483648), held(-2147483649), held(1e12), held(2147483647.6)]).toEqual([null, null, null, null])
+  })
+})
+
+describe('reading every day_plan row: pages in a total order, checked against the exact count', () => {
+  it('the page path orders by (trading_day, symbol) and pages by offset and limit', () => {
+    expect(dayPlanPagePath(TODAY, '2026-11-15', 2000, 1000)).toBe(
+      'market_signals?select=symbol,trading_day,payload&kind=eq.day_plan&or=(trading_day.eq.2026-12-15,trading_day.lt.2026-11-15)'
+      + '&order=trading_day.asc,symbol.asc&offset=2000&limit=1000')
+  })
+
+  it('contentRangeTotal reads the exact total', () => {
+    expect([contentRangeTotal('0-999/2500'), contentRangeTotal('*/0'), contentRangeTotal('0-9/*'), contentRangeTotal(null), contentRangeTotal('junk')])
+      .toEqual([2500, 0, null, null, null])
+  })
+
+  const table = (n: number) => Array.from({ length: n }, (_, i) => row(TODAY, [plan({ key: `p${i}` })], `S${i}`))
+  /** A server that returns at most `cap` rows per request, whatever the limit asked. */
+  const server = (all: SignalRow[], cap = 1000, total: number | null = all.length) => {
+    const asked: [number, number][] = []
+    const page = async (offset: number, size: number) => { asked.push([offset, size]); return { rows: all.slice(offset, offset + Math.min(size, cap)), total } }
+    return { page, asked }
+  }
+
+  it('reads page after page until a short page', async () => {
+    const s = server(table(2500))
+    expect(await loadAllPages(s.page, 1000)).toHaveLength(2500)
+    expect(s.asked).toEqual([[0, 1000], [1000, 1000], [2000, 1000]])
+    const exact = server(table(2000))
+    expect(await loadAllPages(exact.page, 1000)).toHaveLength(2000)
+    expect(exact.asked).toHaveLength(3)   // a full last page needs one more, empty, read
+    expect(await loadAllPages(server([]).page, 1000)).toEqual([])
+  })
+
+  it('throws when fewer rows were read than counted (a server cap below the page size), or the count is unknown', async () => {
+    await expect(loadAllPages(server(table(2500), 700).page, 1000)).rejects.toThrow('700 rows of 2500')
+    await expect(loadAllPages(server(table(10), 1000, 11).page, 1000)).rejects.toThrow('10 rows of 11')
+    await expect(loadAllPages(server(table(10), 1000, null).page, 1000)).rejects.toThrow('unknown')
+  })
+
+  it('stops after a bounded number of pages', async () => {
+    await expect(loadAllPages(async () => ({ rows: table(1), total: 5 }), 1)).rejects.toThrow('pages')
+  })
+})
+
+describe('recordAndPrune: day_plan rows are deleted only after every row was read and written', () => {
   const CUT = '2026-11-15'
-  const setup = (o: { load?: () => Promise<SignalRow[]>; insert?: (r: unknown[]) => Promise<void> } = {}) => {
+  const setup = (o: { load?: () => Promise<SignalRow[]>; insert?: (r: { plan_key: string }[]) => number } = {}) => {
     const calls: string[] = []
-    const inserted: unknown[][] = []
+    const inserted: { plan_key: string; risk_usd: number | null }[][] = []
     const deps = {
       load: o.load ?? (async () => [row(TODAY, [plan({})]), row('2026-11-13', [plan({ key: 'old', status: 'expired' })])]),
-      insert: async (r: unknown[]) => { calls.push(`insert ${r.length}`); inserted.push(r); if (o.insert) await o.insert(r) },
+      insert: async (r: { plan_key: string; risk_usd: number | null }[]) => { calls.push(`insert ${r.length}`); inserted.push(r); return o.insert ? o.insert(r) : 201 },
       pruneAlerts: async (c: string) => { calls.push(`alerts<${c}`) },
       prunePlans: async (c: string) => { calls.push(`plans<${c}`) },
       log: (m: string) => { calls.push(`log ${m}`) },
@@ -84,41 +152,80 @@ describe('recordAndPrune: day_plan rows are deleted only after the record is wri
 
   it('writes today and the old rows, then prunes both', async () => {
     const { deps, calls, inserted } = setup()
-    expect(await recordAndPrune(deps, TODAY, CUT, 50, AT)).toEqual({ recorded: 2 })
+    expect(await recordAndPrune(deps, TODAY, CUT, 50, AT)).toEqual({ recorded: 2, skipped: 0 })
     expect(calls).toEqual(['insert 2', `alerts<${CUT}`, `plans<${CUT}`])
-    expect((inserted[0] as { plan_key: string; risk_usd: number | null }[]).map(r => [r.plan_key, r.risk_usd])).toEqual([['old', null], ['k1', 50]])
+    expect(inserted[0].map(r => [r.plan_key, r.risk_usd])).toEqual([['old', null], ['k1', 50]])
   })
 
-  it('a failed write keeps day_plan rows (plan_alerts are still pruned) and is logged', async () => {
-    const { deps, calls } = setup({ insert: async () => { throw new Error('DB 404: relation plan_results does not exist') } })
-    expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: null })
+  for (const status of [404, 401, 500, 503]) {
+    it(`an insert failing with ${status} (no table, auth, server) keeps day_plan rows, with no row-by-row retry`, async () => {
+      const { deps, calls } = setup({ insert: () => status })
+      expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: null, skipped: 0 })
+      expect(calls.filter(c => c.startsWith('insert'))).toEqual(['insert 2'])
+      expect(calls.filter(c => c.startsWith('plans<'))).toEqual([])
+      expect(calls).toContain(`alerts<${CUT}`)
+      expect(calls.some(c => c.startsWith('log ') && c.includes('kept'))).toBe(true)
+    })
+  }
+
+  it('a batch refused with 400 is retried row by row; the bad row is skipped and logged; then day_plan is pruned', async () => {
+    const { deps, calls } = setup({ insert: r => (r.some(x => x.plan_key === 'old') ? 400 : 201) })
+    expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: 1, skipped: 1 })
+    expect(calls.filter(c => c.startsWith('insert'))).toEqual(['insert 2', 'insert 1', 'insert 1'])
+    expect(calls.some(c => c.startsWith('log ') && c.includes('old') && c.includes('skipped'))).toBe(true)
+    expect(calls).toContain(`plans<${CUT}`)
+  })
+
+  it('in the row-by-row retry, a failure other than 400 keeps day_plan rows', async () => {
+    let n = 0
+    const { deps, calls } = setup({ insert: () => (++n === 1 ? 400 : n === 2 ? 201 : 503) })
+    expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: null, skipped: 0 })
     expect(calls.filter(c => c.startsWith('plans<'))).toEqual([])
-    expect(calls).toContain(`alerts<${CUT}`)
-    expect(calls.some(c => c.startsWith('log ') && c.includes('kept'))).toBe(true)
   })
 
-  it('a failed load keeps day_plan rows too', async () => {
-    const { deps, calls } = setup({ load: async () => { throw new Error('DB 500') } })
-    expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: null })
+  it('a failed or partial load keeps day_plan rows too', async () => {
+    const { deps, calls } = setup({ load: async () => { throw new Error('day_plan read 1000 rows of 1200') } })
+    expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: null, skipped: 0 })
     expect(calls.filter(c => c.startsWith('plans<') || c.startsWith('insert'))).toEqual([])
+    expect(calls.some(c => c.includes('1000 rows of 1200'))).toBe(true)
   })
 
   it('a failure in a later batch keeps them as well; nothing final still prunes', async () => {
     const many = Array.from({ length: RESULT_BATCH + 3 }, (_, i) => plan({ key: `k${i}` }))
     let n = 0
-    const { deps, calls } = setup({ load: async () => [row(TODAY, many)], insert: async () => { if (++n === 2) throw new Error('timeout') } })
-    expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: null })
+    const { deps, calls } = setup({ load: async () => [row(TODAY, many)], insert: () => (++n === 2 ? 500 : 201) })
+    expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: null, skipped: 0 })
     expect(calls.filter(c => c.startsWith('insert'))).toEqual([`insert ${RESULT_BATCH}`, 'insert 3'])
     expect(calls.filter(c => c.startsWith('plans<'))).toEqual([])
     const empty = setup({ load: async () => [row(TODAY, [plan({ status: 'waiting' })])] })
-    expect(await recordAndPrune(empty.deps, TODAY, CUT, null, AT)).toEqual({ recorded: 0 })
+    expect(await recordAndPrune(empty.deps, TODAY, CUT, null, AT)).toEqual({ recorded: 0, skipped: 0 })
     expect(empty.calls).toEqual([`alerts<${CUT}`, `plans<${CUT}`])
+  })
+
+  it('a day_plan row with a bad trading_day is logged by recordAndPrune', async () => {
+    const { deps, calls } = setup({ load: async () => [row('2026-02-30', [plan({ key: 'x' })]), row(TODAY, [plan({})])] })
+    expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: 1, skipped: 0 })
+    expect(calls.some(c => c.startsWith('log ') && c.includes('2026-02-30'))).toBe(true)
   })
 
   it('prune errors are ignored', async () => {
     const { deps } = setup()
     deps.prunePlans = async () => { throw new Error('x') }
     deps.pruneAlerts = async () => { throw new Error('y') }
-    await expect(recordAndPrune(deps, TODAY, CUT, null, AT)).resolves.toEqual({ recorded: 2 })
+    await expect(recordAndPrune(deps, TODAY, CUT, null, AT)).resolves.toEqual({ recorded: 2, skipped: 0 })
+  })
+})
+
+describe('index.ts wiring (read as text)', () => {
+  const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8')
+  it('the load pages with dayPlanPagePath, asks for the exact count and reads the total from Content-Range', () => {
+    expect(src).toMatch(/load: \(day, cutoff\) => loadAllPages\(async \(offset, size\) =>/)
+    expect(src).toMatch(/db\(dayPlanPagePath\(day, cutoff, offset, size\), \{ prefer: 'count=exact' \}\)/)
+    expect(src).toMatch(/contentRangeTotal\(r\.headers\.get\('content-range'\)\)/)
+    expect(src).not.toMatch(/kind=eq\.day_plan&or=\(/)   // no unpaged read left
+  })
+  it('the insert returns the HTTP status and ignores duplicates', () => {
+    expect(src).toMatch(/plan_results\?on_conflict=plan_key', \{ method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal'/)
+    expect(src).toMatch(/return r\.status/)
   })
 })
