@@ -21,11 +21,12 @@ describe('glossary', () => {
     }
   })
   it('the formulas match the calculator: fair value, margin, implied return', () => {
-    expect(GLOSSARY.fair_value.formula).toBe('EPS × (1 + g)^5 × exit P/E ÷ (1 + r)^5')
+    expect(GLOSSARY.fair_value.formula).toBe('EPS × (1 + g)^n × exit P/E ÷ (1 + r)^n; n = forecast years in the criteria (default 5)')
     expect(GLOSSARY.margin.formula).toBe('fair value ÷ price − 1')
-    expect(GLOSSARY.implied_return.formula).toBe('(EPS × (1 + g)^5 × exit P/E ÷ price)^(1/5) − 1')
+    expect(GLOSSARY.implied_return.formula).toBe('(EPS × (1 + g)^n × exit P/E ÷ price)^(1/n) − 1; n = forecast years in the criteria (default 5)')
     expect(GLOSSARY.roe.formula).toBe('net income ÷ shareholders’ equity')
-    expect(GLOSSARY.exit_pe.formula).toBe('forward P/E = price ÷ next fiscal year’s average analyst EPS estimate')
+    // ltValue: the typed multiple, else the midpoint of the trailing and the forward P/E.
+    expect(GLOSSARY.exit_pe.formula).toBe("Exit P/E = typed, else (trailing P/E + forward P/E) ÷ 2; trailing = price ÷ TTM EPS; forward = price ÷ next fiscal year's average analyst EPS estimate")
     expect(TERM_IDS.slice(0, 7).filter(id => GLOSSARY[id].formula)).toEqual(['fair_value', 'margin', 'implied_return', 'exit_pe', 'roe'])
   })
   it('the r text names the calculator’s own fallback WACC', () => {

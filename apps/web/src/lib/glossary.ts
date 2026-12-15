@@ -12,23 +12,23 @@ export type TermId = typeof TERM_IDS[number]
 export const GLOSSARY: Record<TermId, { title: string; def: string; formula?: string }> = {
   fair_value: {
     title: 'Fair value',
-    def: 'The course calculator’s value per share. The EPS grows at g for five years, is priced at the exit P/E, and is brought back to today at r.',
-    formula: 'EPS × (1 + g)^5 × exit P/E ÷ (1 + r)^5',
+    def: "The course calculator’s value per share. The EPS grows at g for five years (the default), is priced at the exit P/E, and is brought back to today at r.",
+    formula: "EPS × (1 + g)^n × exit P/E ÷ (1 + r)^n; n = forecast years in the criteria (default 5)",
   },
   margin: {
     title: 'Margin',
-    def: 'How far the fair value is above (or, if negative, below) today’s price. The value rule asks for a minimum margin, shown on the chip above.',
+    def: "How far the fair value is above (or, if negative, below) today’s price. The value rule asks for a minimum margin, shown on the chip above. Under the course rule: at least 40%.",
     formula: 'fair value ÷ price − 1',
   },
   implied_return: {
     title: 'Implied %/year',
-    def: "The yearly price return if EPS grows at g and the stock trades at the exit P/E after five years. Derived, not taught in the course; dividends are not included.",
-    formula: '(EPS × (1 + g)^5 × exit P/E ÷ price)^(1/5) − 1',
+    def: "The yearly price return if EPS grows at g and the stock trades at the exit P/E after five years (the default). Derived, not taught in the course; dividends are not included.",
+    formula: "(EPS × (1 + g)^n × exit P/E ÷ price)^(1/n) − 1; n = forecast years in the criteria (default 5)",
   },
   exit_pe: {
     title: 'Exit P/E',
     def: 'The price-to-earnings multiple assumed at the end of the five years. When none is typed, the calculator uses the midpoint of today’s (trailing) and the forward P/E (next fiscal year’s average analyst EPS estimate).',
-    formula: 'forward P/E = price ÷ next fiscal year’s average analyst EPS estimate',
+    formula: "Exit P/E = typed, else (trailing P/E + forward P/E) ÷ 2; trailing = price ÷ TTM EPS; forward = price ÷ next fiscal year's average analyst EPS estimate",
   },
   wacc: {
     title: 'r (WACC)',
@@ -257,8 +257,8 @@ export const GLOSSARY: Record<TermId, { title: string; def: string; formula?: st
   // The reverse DCF of #117 (glossary-en.md and glossary-he.md, learning, 15.12.2026 21:34), copied as written.
   implied_growth: {
     title: "Implied growth",
-    def: "The yearly EPS growth over the five years at which the calculator's fair value equals today's price exactly. Above the analysts' g means the price assumes more growth than they expect. Derived, not taught in the course.",
-    formula: "g₀ = (P × (1 + r)^5 ÷ (EPS × Exit P/E))^(1/5) − 1",
+    def: "The yearly EPS growth over the five years (the default) at which the calculator's fair value equals today's price exactly. Above the analysts' g means the price assumes more growth than they expect. Derived, not taught in the course.",
+    formula: "g₀ = (P × (1 + r)^n ÷ (EPS × Exit P/E))^(1/n) − 1; n = forecast years in the criteria (default 5)",
   },
 }
 
