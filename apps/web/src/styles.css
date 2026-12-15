@@ -1535,3 +1535,4 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
 .lt-ind-tag{display:inline-block;padding:2px 8px;border:1px solid rgba(255,255,255,.18);border-radius:999px;font-size:13px}
 .lt-ind-ke input{max-width:120px}
 .lt-fin-note{display:block;font-size:12px;color:#e7c98c}
+.lesson-wr{display:block;margin-top:4px}

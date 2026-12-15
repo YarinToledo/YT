@@ -10,6 +10,8 @@ import { checksStatus, emptyKind, freshness as freshnessOf, scanState, validLeve
 import type { Bar } from '../lib/indicators'
 import type { ScanRaw } from '../lib/market'
 import MiniChart from './MiniChart'
+import LessonWinRange from './LessonWinRange'
+import { LESSON_WIN } from '../lib/wilson'
 import EntryGuide from './EntryGuide'
 import ResultCard, { ResultDataTime } from './opportunities/ResultCard'
 import EmptyStateScan from './opportunities/EmptyStateScan'
@@ -198,7 +200,7 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
               {ruleIds.map(s => (
                 <div key={s}>
                   <dt>{t(STRATEGY_TAG[s])} <small className="subtle">{t(STRATEGY_TIMING[s] === 'next' ? 'For the next session' : 'Today’s movers · same-day strategy')}</small></dt>
-                  <dd className="hint">{t(RULES[s])}</dd>
+                  <dd className="hint">{t(RULES[s])}{LESSON_WIN[s] && <LessonWinRange p={LESSON_WIN[s]!.p} n={LESSON_WIN[s]!.n} />}</dd>
                 </div>
               ))}
             </dl>
