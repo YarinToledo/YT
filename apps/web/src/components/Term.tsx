@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { GLOSSARY, type TermId } from '../lib/glossary'
+import { GLOSSARY, termForLabel, type TermId } from '../lib/glossary'
 import { useT } from '../lib/i18n'
 
 export type TermEvent = { type: 'toggle' } | { type: 'key'; key: string } | { type: 'pointer'; inside: boolean }
@@ -40,4 +40,12 @@ export default function Term({ id, children, defaultOpen = false }: { id: TermId
       </span>
     </span>
   )
+}
+
+/** A label as written in the code (before t()), with the "?" when the glossary has its term; otherwise the plain text. */
+export function LabelTerm({ label, vars, defaultOpen = false }: { label: string; vars?: Record<string, string | number>; defaultOpen?: boolean }) {
+  const t = useT()
+  const id = termForLabel(label)
+  const text = t(label, vars)
+  return id ? <Term id={id} defaultOpen={defaultOpen}>{text}</Term> : <>{text}</>
 }

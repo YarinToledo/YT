@@ -1,6 +1,7 @@
 import { num2 } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import type { LtLifeCycle } from '../../lib/ltTypes'
+import { LabelTerm } from '../Term'
 import { roicTaxPct, stageLabel, trapNotes, VALIDITY_MARK, VALIDITY_TEXT, type RuleValidity } from '../../lib/ltValidity'
 
 const pct = (x: number | null) => (x == null ? '—' : `${num2(x * 100, 1)}%`)
@@ -59,12 +60,12 @@ export function LifeCycleCard({ lc, cur, filed, cyclical, g2Pass }: {
       {lc.stage !== 'n/a' && (
         <dl className="kv lt-kv">
           <dt>{t('Revenue growth')}</dt><dd><span dir="ltr">{pct(lc.gUse)}</span>{basis && <span className="subtle"> · {basis}</span>}</dd>
-          <dt>{t('Operating margin')}</dt><dd dir="ltr">{pct(lc.om)}</dd>
+          <dt><LabelTerm label="Operating margin" /></dt><dd dir="ltr">{pct(lc.om)}</dd>
           <dt>{t('Operating margin change over 3 fiscal years (points)')}</dt><dd dir="ltr">{pts(lc.omTrend)}</dd>
           <dt>{t('Capex ÷ revenue (approximates reinvestment)')}</dt><dd dir="ltr">{pct(lc.capexInt)}</dd>
           {lc.reinvest !== undefined && <><dt>{t('(Capex − depreciation) ÷ revenue (net reinvestment)')}</dt><dd dir="ltr">{pct(lc.reinvest)}</dd></>}
-          <dt>{t('ROIC (approximate, {p}% tax assumed)', { p: roicTaxPct() })}</dt><dd dir="ltr">{pct(lc.roic)}</dd>
-          <dt>{t('Free cash flow ÷ net income')}</dt><dd dir="ltr">{lc.fcfNi == null ? '—' : num2(lc.fcfNi)}</dd>
+          <dt><LabelTerm label="ROIC (approximate, {p}% tax assumed)" vars={{ p: roicTaxPct() }} /></dt><dd dir="ltr">{pct(lc.roic)}</dd>
+          <dt><LabelTerm label="Free cash flow ÷ net income" /></dt><dd dir="ltr">{lc.fcfNi == null ? '—' : num2(lc.fcfNi)}</dd>
           {lc.ocfNiExSbc !== undefined && <><dt>{t('(Operating cash flow − stock-based pay) ÷ net income')}</dt><dd dir="ltr">{lc.ocfNiExSbc == null ? '—' : num2(lc.ocfNiExSbc)}</dd></>}
           {lc.intCov !== undefined && <><dt>{t('Operating income ÷ interest expense')}</dt><dd dir="ltr">{lc.intCov == null ? '—' : `${num2(lc.intCov, 1)}×`}</dd></>}
         </dl>

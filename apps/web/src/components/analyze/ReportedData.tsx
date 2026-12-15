@@ -6,6 +6,7 @@ import type { Bias } from '../../lib/indicators'
 import { loadCompany, searchCompany, type CompanyHit } from '../../lib/research/api'
 import { reportedGroups, type Figure } from '../../lib/analyzeView'
 import CompanyFacts from './CompanyFacts'
+import { LabelTerm } from '../Term'
 import { Missing, SourceTag } from './Section'
 
 type Sec = { state: 'idle' } | { state: 'loading' } | { state: 'error'; reason: string } | { state: 'ok'; payload: Awaited<ReturnType<typeof loadCompany>> }
@@ -24,7 +25,7 @@ function FigureRow({ f }: { f: Figure }) {
   const t = useT()
   return (
     <div className="az-fig">
-      <dt>{t(f.label)}</dt>
+      <dt><LabelTerm label={f.label} /></dt>
       <dd>
         {f.value == null ? <Missing reason={f.missing} /> : <b className={`az-num${f.value < 0 ? ' negative' : ''}`} dir="ltr">{fmtFigure(f)}</b>}
         <small className="az-basis">

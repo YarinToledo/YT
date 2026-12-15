@@ -19,6 +19,7 @@ import { compact, money, num2 } from '../../lib/format'
 import type { LtCtx } from '../../pages/LongTerm'
 import type { LtLifeCycle, LtIndustry } from '../../lib/ltTypes'
 import { validityOf, INTCOV_NOTE, INTCOV_RULE_IDS } from '../../lib/ltValidity'
+import { LabelTerm } from '../Term'
 import { sustainProp } from '../../lib/ltSustainView'
 
 export const SCREEN_TEXT: Record<ScreenStatus, string> = {
@@ -359,7 +360,7 @@ export function RuleEvidence({ row, draft, lc, fin }: { row: ScreenRow; draft: b
               <li key={r.id} className={`lt-rule ${r.st}`}>
                 <span className="lt-mark" aria-hidden="true">{RULE_MARK[r.st]}</span>
                 <span className="lt-rule-body">
-                  <span>{t(RULE_TEXT[r.id] ?? r.id)} <span className="subtle">· {t(MODE_TEXT[r.mode] ?? r.mode)}</span><ValidityNote v={validityOf(r.id, lc)} />{r.id === 'ocfNi' && lc?.ocfNiExSbc != null && <span className="lt-sbc">{t('Without stock-based pay: {x}', { x: num2(lc.ocfNiExSbc) })}</span>}{INTCOV_RULE_IDS.includes(r.id) && lc?.intCov != null && <span className="lt-sbc">{`${t(INTCOV_NOTE)}: `}<span dir="ltr">{`${num2(lc.intCov, 1)}×`}</span></span>}{bankLike && FIN_RULE_IDS.includes(r.id) && <span className="lt-fin-note">{t(INDUSTRY_TEXT.ruleNote)}</span>}</span>
+                  <span><LabelTerm label={RULE_TEXT[r.id] ?? r.id} /> <span className="subtle">· {t(MODE_TEXT[r.mode] ?? r.mode)}</span><ValidityNote v={validityOf(r.id, lc)} />{r.id === 'ocfNi' && lc?.ocfNiExSbc != null && <span className="lt-sbc">{t('Without stock-based pay: {x}', { x: num2(lc.ocfNiExSbc) })}</span>}{INTCOV_RULE_IDS.includes(r.id) && lc?.intCov != null && <span className="lt-sbc">{`${t(INTCOV_NOTE)}: `}<span dir="ltr">{`${num2(lc.intCov, 1)}×`}</span></span>}{bankLike && FIN_RULE_IDS.includes(r.id) && <span className="lt-fin-note">{t(INDUSTRY_TEXT.ruleNote)}</span>}</span>
                   {shown.length > 0 && <span className="lt-items">{shown.map(([k, v]) => (
                     <span key={k} className="subtle">{t(EVIDENCE_TEXT[k])} <span dir="ltr">{fmt(r.id, k, v)}</span></span>
                   ))}{typeof r.v.medSrc === 'string' && <span className="subtle">{t('Median from: {src}', { src: t(MED_SRC_TEXT[r.v.medSrc] ?? r.v.medSrc) })}</span>}</span>}
