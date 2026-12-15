@@ -41,6 +41,7 @@ const base = {
   [`${F}/_shared/c.ts`]: `export const c = 'c'`,
   [`${F}/_shared/unused.ts`]: `export const u = 1`,
   [`${F}/notafunction/readme.md`]: `no index`,
+  [`${F}/_template/index.ts`]: `Deno.serve(() => new Response('template'))`,
 }
 
 describe('changed-functions', () => {
@@ -58,6 +59,11 @@ describe('changed-functions', () => {
   it('a function’s own file selects only that function', async () => {
     const m = await load()
     expect(m.selectFunctions(tree(base), [`${F}/alpha/local.ts`]).functions).toEqual(['alpha'])
+  })
+
+  it('a file deleted from a function’s own folder (no longer on disk) still selects that function', async () => {
+    const m = await load()
+    expect(m.selectFunctions(tree(base), [`${F}/beta/deno.json`]).functions).toEqual(['beta'])
   })
 
   it('a shared file imported two steps away selects the function that reaches it', async () => {
@@ -160,6 +166,20 @@ describe('plan.mjs: base is the last full deploy, not the push before', () => {
     expect(r.out.rollbackTo).toBe(h.v1)
   })
 
+  it('a manual "changed" run with a migration and no function to deploy fails, so the base does not move past it', () => {
+    const root = tree(base)
+    git(root, 'init', '-q'); git(root, 'add', '.'); git(root, 'commit', '-qm', 'v1')
+    const v1 = git(root, 'rev-parse', 'HEAD')
+    mkdirSync(join(root, 'supabase/migrations'), { recursive: true })
+    writeFileSync(join(root, 'supabase/migrations/20261216000000_x.sql'), 'select 1;')
+    git(root, 'add', '.'); git(root, 'commit', '-qm', 'migration only')
+    const v2 = git(root, 'rev-parse', 'HEAD')
+    const r = plan(root, 'changed', v2, runsFile(root, [{ headSha: v1, displayTitle: 'Deploy changed functions' }]))
+    expect(r.code).toBe(4)
+    expect(r.err).toMatch(/20261216000000_x\.sql.*no function/s)
+    expect(r.out).toBeNull()
+  })
+
   it('no full deploy on record, or its commit not in the clone: push and "changed" refuse and point to "all" or names', () => {
     const h = history()
     for (const runs of [[], [{ headSha: 'f'.repeat(40), displayTitle: 'Deploy changed functions' }]]) {
@@ -221,7 +241,7 @@ describe('deploy.sh and smoke.mjs', () => {
       p.on('close', code => res({ code: code ?? -1, out }))
     })
 
-  async function setup(goodFrom: 'any' | 'prev' | 'none') {
+  async function setup(goodFrom: 'any' | 'prev' | 'none', postStatus = 401) {
     const root = tree({
       [`${F}/alpha/index.ts`]: 'Deno.serve(() => new Response("v1"))',
       [`${F}/beta/index.ts`]: 'Deno.serve(() => new Response("b"))',
@@ -242,7 +262,7 @@ describe('deploy.sh and smoke.mjs', () => {
       const fn = (req.url ?? '').split('/').pop()
       const good = goodFrom === 'any' || (goodFrom === 'prev' && lastFrom().includes('/prev '))
       const want = fn === 'beta' ? 405 : 200
-      res.statusCode = req.method === 'OPTIONS' ? (good ? want : 500) : 401
+      res.statusCode = req.method === 'OPTIONS' ? (good ? want : 500) : postStatus
       res.end()
     })
     await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()))
@@ -262,6 +282,13 @@ describe('deploy.sh and smoke.mjs', () => {
     expect(r.code).toBe(1)
     expect(r.out).toMatch(/OPTIONS 500 \(want 200\)/)
     expect((await run('node', ['scripts/deploy/smoke.mjs', '_about'], ok.root, ok.env)).code).toBe(2)
+  })
+
+  it('smoke fails when a POST without sign-in is not refused, even with OPTIONS right', async () => {
+    const s = await setup('any', 200)
+    const r = await run('node', ['scripts/deploy/smoke.mjs', 'alpha'], s.root, s.env)
+    expect(r.code).toBe(1)
+    expect(r.out).toMatch(/POST without sign-in 200 \(want 401\)/)
   })
 
   it('deploys each function in order with --yes, then smoke, and passes', async () => {
@@ -393,5 +420,37 @@ describe('deploy-functions.yml guards', () => {
   it('actions are pinned to full commit SHAs and the CLI to a fixed version', () => {
     for (const l of lines.filter(x => /uses:/.test(x))) expect(l).toMatch(/@[0-9a-f]{40} # v/)
     expect(yml).toMatch(/version: \d+\.\d+\.\d+\n/)
+  })
+
+  it('the base lookup reads only successful runs of this workflow on main', () => {
+    const p = job('plan').join('\n')
+    expect(p).toMatch(/gh run list [^\n]*--workflow deploy-functions\.yml --branch main --status success \\\n\s+--json headSha,displayTitle/)
+  })
+
+  it('each run title goes with the mode it runs in: "all" never runs as "changed", names never count as full', () => {
+    const block = job('plan').join('\n').match(/case "\$EVENT:\$INPUT" in\n([\s\S]*?)\n\s+esac/)
+    expect(block).not.toBeNull()
+    const modeOf = (event: string, input: string) => {
+      const r = spawnSync('bash', ['-c', `EVENT="$1"; INPUT="$2"; case "$EVENT:$INPUT" in\n${block![1]}\nesac; echo "$mode"`, '_', event, input], { encoding: 'utf8' })
+      return r.stdout.trim()
+    }
+    expect(modeOf('push', '')).toBe('push')
+    expect(modeOf('workflow_dispatch', 'changed')).toBe('changed')
+    expect(modeOf('workflow_dispatch', 'all')).toBe('all')
+    expect(modeOf('workflow_dispatch', 'day-plan watchdog')).toBe('names')
+    const runName = yml.slice(yml.indexOf('run-name:'), yml.indexOf('\non:'))
+    expect(runName).toMatch(/github\.event_name == 'push' && 'Deploy changed functions'\n/)
+    expect(runName).toMatch(/inputs\.functions == 'changed' && 'Deploy changed functions \(manual\)'\n/)
+    expect(runName).toMatch(/inputs\.functions == 'all' && 'Deploy all functions \(manual\)'\n/)
+    expect(runName).toMatch(/\|\| 'Deploy named functions \(manual\)' \}\}/)
+  })
+
+  it('the rollback target flows from plan.mjs to deploy.sh as ROLLBACK_TO', () => {
+    const p = job('plan').join('\n'), d = job('deploy').join('\n')
+    expect(p).toContain('rollback: ${{ steps.pick.outputs.rollback }}')
+    expect(p).toMatch(/rollback=\$\(node -e 'console\.log\(JSON\.parse\(process\.argv\[1\]\)\.rollbackTo\)' "\$out"\)/)
+    expect(p).toContain('echo "rollback=$rollback" >> "$GITHUB_OUTPUT"')
+    expect(d).toContain('ROLLBACK_TO: ${{ needs.plan.outputs.rollback }}')
+    expect(d).toContain('FUNCTIONS: ${{ needs.plan.outputs.functions }}')
   })
 })

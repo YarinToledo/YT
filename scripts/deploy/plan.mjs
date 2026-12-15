@@ -13,6 +13,7 @@
 //                 --json headSha,displayTitle --limit 100` output ("-" for none)
 //   → {"functions":[...],"rollbackTo":"<sha>|","base":"<sha>|","migrations":[...]}   exit 0
 //   → exit 3: a push that carries a migration (nothing deployed)
+//   → exit 4: a manual "changed" run with a migration since the base and no function to deploy (base must not move)
 //   → exit 2: no full deploy on record for push/changed, an unknown name, or bad input (stderr says what to do)
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -53,6 +54,13 @@ export function makePlan({ repoRoot, mode, runs, names, changedSince, known }) {
   if (mode === 'push' && migrations.length) {
     return { code: 3, error: `Migrations since the last deploy (${base.slice(0, 7)}): ${migrations.join(' ')}. Nothing deployed. ` +
       'Run them by hand with Yarin\'s approval, then run this workflow by hand with "changed".', plan: { functions, rollbackTo: base, base, migrations } }
+  }
+  if (migrations.length && functions.length === 0) {
+    // A run that deploys nothing would still succeed and become the new base, so the next push would no longer see
+    // the migration. Fail instead: the base stays, and the migration is cleared by the run that deploys functions.
+    return { code: 4, error: `Migrations since the last deploy (${base.slice(0, 7)}): ${migrations.join(' ')}, and no function to deploy. ` +
+      'Nothing deployed and the last deploy stays as it is, so the migration is not marked as handled. ' +
+      'Run "changed" again once a function changes.' }
   }
   return { code: 0, plan: { functions, rollbackTo: base, base, migrations } }
 }

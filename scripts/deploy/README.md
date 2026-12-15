@@ -60,6 +60,9 @@ Go to **Actions → Deploy functions → Run workflow**. Every manual run still 
 
 - **`changed`** (the default) deploys everything that changed since the last full deploy, even when that includes a
   migration (you've run it). It rolls back to the last full deploy.
+  - If there is a migration since the last full deploy but no function to deploy, the run fails on purpose. Otherwise
+    it would succeed without deploying anything, and the next push would no longer see the migration. Run `changed`
+    again once a function changes.
 - **`all`** deploys every function. Use it for the very first run, when there is no full deploy on record yet, so a
   push run cannot tell what changed. It becomes the comparison point for later runs.
 - **Names separated by spaces**, for example `day-plan watchdog`, deploy only those functions. **These runs have no
