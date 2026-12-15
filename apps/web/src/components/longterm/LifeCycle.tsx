@@ -65,7 +65,7 @@ export function LifeCycleCard({ lc, cur, filed, cyclical, g2Pass }: {
           <dt>{t('Capex ÷ revenue (approximates reinvestment)')}</dt><dd dir="ltr">{pct(lc.capexInt)}</dd>
           {lc.reinvest !== undefined && <><dt>{t('(Capex − depreciation) ÷ revenue (net reinvestment)')}</dt><dd dir="ltr">{pct(lc.reinvest)}</dd></>}
           <dt><LabelTerm label="ROIC (approximate, {p}% tax assumed)" vars={{ p: roicTaxPct() }} /></dt><dd dir="ltr">{pct(lc.roic)}</dd>
-          <dt><LabelTerm label="Free cash flow ÷ net income" /></dt><dd dir="ltr">{lc.fcfNi == null ? '—' : num2(lc.fcfNi)}</dd>
+          <dt>{t('Free cash flow ÷ net income')}</dt><dd dir="ltr">{lc.fcfNi == null ? '—' : num2(lc.fcfNi)}</dd>
           {lc.ocfNiExSbc !== undefined && <><dt>{t('(Operating cash flow − stock-based pay) ÷ net income')}</dt><dd dir="ltr">{lc.ocfNiExSbc == null ? '—' : num2(lc.ocfNiExSbc)}</dd></>}
           {lc.intCov !== undefined && <><dt>{t('Operating income ÷ interest expense')}</dt><dd dir="ltr">{lc.intCov == null ? '—' : `${num2(lc.intCov, 1)}×`}</dd></>}
         </dl>
