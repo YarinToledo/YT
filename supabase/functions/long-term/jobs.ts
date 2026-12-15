@@ -15,14 +15,15 @@ import { appToIb, companyKey, isSymbol } from '../_shared/scan/shareClass.ts'
 
 // ------------------------------------------------------------------------------------------------ limits (spec §7)
 
-/** The function's modes: the app's LtMode (synced, _shared/scan/ltTypes.ts) and the server-only 'filings' (filings.ts). */
-export type Mode = LtMode | 'filings'
-export const MODES: readonly Mode[] = ['universe', 'facts', 'build', 'refresh', 'price_plan', 'prices', 'digest', 'setup_check', 'filings']
+/** The function's modes: the app's LtMode (synced, _shared/scan/ltTypes.ts) and the server-only 'filings' (filings.ts)
+ * and 'scan_run' (a user's saved scan, scans.ts). */
+export type Mode = LtMode | 'filings' | 'scan_run'
+export const MODES: readonly Mode[] = ['universe', 'facts', 'build', 'refresh', 'price_plan', 'prices', 'digest', 'setup_check', 'filings', 'scan_run']
 export type Caller = 'cron' | 'worker' | 'user'
 /** Who may call each mode (spec §2.4): cron with x-cron-secret, the IBKR worker with x-ingest-secret, a signed-in user. */
 export const MODE_CALLERS: Readonly<Record<Mode, readonly Caller[]>> = {
   universe: ['cron', 'user'], facts: ['cron'], build: ['user'], refresh: ['user'],
-  price_plan: ['worker'], prices: ['worker'], digest: ['cron'], setup_check: ['user'], filings: ['cron'],
+  price_plan: ['worker'], prices: ['worker'], digest: ['cron'], setup_check: ['user'], filings: ['cron'], scan_run: ['user'],
 }
 export const MIN_SECRET = 24
 /** A 5-year history for 25 symbols is about 0.7 MB of JSON. */
@@ -96,6 +97,7 @@ export type LtRequest =
   | { mode: 'digest'; dryRun: boolean }
   | { mode: 'setup_check' }
   | { mode: 'filings'; dryRun: boolean }
+  | { mode: 'scan_run'; scanId: string }
 export type Parsed = { ok: true; req: LtRequest } | { ok: false; error: string; key: string }
 
 const bad = (error: string, key: string): Parsed => ({ ok: false, error, key })
@@ -148,8 +150,11 @@ export function parseRequest(body: unknown): Parsed {
     case 'digest': case 'filings':
       if (o.dryRun !== undefined && typeof o.dryRun !== 'boolean') return bad('dryRun must be a boolean', 'bad_request')
       return { ok: true, req: { mode, dryRun: o.dryRun === true } }
+    case 'scan_run':
+      return typeof o.scanId === 'string' && UUID_RE.test(o.scanId) ? { ok: true, req: { mode, scanId: o.scanId.toLowerCase() } } : bad('scanId must be a UUID', 'bad_scan_id')
   }
 }
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // ------------------------------------------------------------------------------------------------ facts retries (§3.3)
 

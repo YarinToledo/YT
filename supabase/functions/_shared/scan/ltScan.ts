@@ -4,12 +4,15 @@
  * becomes "must X of Y · should A of B · mid margin · data as of" with the change since the previous run.
  * No rule lives here: gates are the rules in mode 'gate', the score the rules in mode 'score', the margin is
  * ltValue.courseValue's mid. A check with no data is counted apart, never as a pass or a fail; a failed gate leaves no
- * overall score. Pure (synced to Deno): imports only ./ltTypes, ./ltCriteria, ./ltRules and ./ltValue.
+ * overall score. Pure (synced to Deno): imports only ./ltTypes, ./ltCriteria, ./ltRules,
+ * ./ltValue, ./ltDigest and ./shareClass.
  * Every output is a check of the course lessons' rules, not a recommendation. */
-import type { LtCriteria, LtCriteriaV1 } from './ltCriteria.ts'
+import { LT_CRITERIA_V2, type LtCriteria, type LtCriteriaV1 } from './ltCriteria.ts'
+import { DIGEST_FOOTER, DIGEST_LIST_MAX, esc, STATUS_HE } from './ltDigest.ts'
 import { asV2, screenAll, type LtRulesCtx } from './ltRules.ts'
 import type { LtInputs, LtMetrics, ScreenRow, ScreenStatus } from './ltTypes.ts'
 import { courseValue, valueOpts } from './ltValue.ts'
+import { isSymbol } from './shareClass.ts'
 
 export type ScanUniverse = { kind: 'tickers'; tickers: string[] } | { kind: 'sector'; sector: string } | { kind: 'lt_universe' }
 export interface ScanDef {
@@ -119,7 +122,9 @@ export function runScan(def: ScanDef, metrics: LtMetrics[], crit: LtCriteria | L
 }
 
 const utf8 = new TextEncoder()
-/** Bytes of value::jsonb::text: JSON.stringify plus the space Postgres prints after every , and : outside strings. */
+/** Bytes of value::jsonb::text: JSON.stringify plus the space Postgres prints after every , and : outside strings.
+ * Numbers in exponent form (1e+21, 1e-7) are counted short: Postgres prints them in full. Scan rows carry no such
+ * number (counts, and margins rounded to 0.01), and SCAN_BYTES_BUDGET leaves 10% for it anyway. */
 export function jsonbTextBytes(value: unknown): number {
   const s = JSON.stringify(value)
   let extra = 0, inStr = false
@@ -187,3 +192,100 @@ export function withDelta(rows: ScanRow[], criteriaV: number, prev: { criteria_v
 
 /** The rows a scheduled scan's Telegram message is about: a status change only. */
 export const statusChanges = (rows: ScanRow[]): ScanRow[] => rows.filter(r => r.delta?.statusFrom != null)
+
+// ---- Stored definitions, the one recording path, the Telegram text ----
+
+/** JSON with object keys sorted, so the same rule set gives the same text in Node and Deno. */
+function stableJson(x: unknown): string {
+  if (Array.isArray(x)) return `[${x.map(stableJson).join(',')}]`
+  if (x && typeof x === 'object') {
+    const o = x as Record<string, unknown>
+    return `{${Object.keys(o).sort().filter(k => o[k] !== undefined).map(k => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(',')}}`
+  }
+  return JSON.stringify(x) ?? 'null'
+}
+/** FNV-1a, 32 bits. */
+function fnv1a(text: string): number {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
+  return h
+}
+/** lt_scan_runs.criteria_v for the built-in rule set (activeCriteria version null). The column needs an int ≥ 1 and
+ * stored versions count up from 1, so the built-in set takes 1,000,000,000 + a fingerprint of its thresholds
+ * (< 2^31): a change to the built-in rules in the code gives another number, so the next run shows "rules updated"
+ * instead of a delta against other rules. */
+export const builtinCriteriaV = (c: LtCriteria = LT_CRITERIA_V2): number => 1_000_000_000 + (fnv1a(stableJson(c)) % 1_000_000_000)
+export const BUILTIN_CRITERIA_V = builtinCriteriaV()
+/** The rules version a run is compared on: lt_criteria.version (activeCriteria(...).version), never the format field crit.v. */
+export const scanCriteriaV = (version: number | null): number => version ?? BUILTIN_CRITERIA_V
+
+const SCAN_TICKERS_MAX = 200
+const SCAN_SECTORS_MAX = 20
+const textIn = (x: unknown, max: number): x is string => typeof x === 'string' && x.trim().length > 0 && x.length <= max
+
+/** A stored lt_saved_scans.def, checked in full (the table checks only its shape and size); null when anything is off. */
+export function parseScanDef(x: unknown): ScanDef | null {
+  if (!isObj(x) || !isObj(x.universe)) return null
+  const u = x.universe
+  let universe: ScanUniverse
+  if (u.kind === 'tickers') {
+    if (!Array.isArray(u.tickers) || !u.tickers.length || u.tickers.length > SCAN_TICKERS_MAX) return null
+    const t = u.tickers.map(v => (typeof v === 'string' ? v.trim().toUpperCase() : ''))
+    if (!t.every(isSymbol)) return null
+    universe = { kind: 'tickers', tickers: t }
+  } else if (u.kind === 'sector') {
+    if (!textIn(u.sector, 80)) return null
+    universe = { kind: 'sector', sector: u.sector }
+  } else if (u.kind === 'lt_universe') universe = { kind: 'lt_universe' }
+  else return null
+  if (x.sortBy !== 'gates_then_score' && x.sortBy !== 'margin_mid') return null
+  const def: ScanDef = { universe, sortBy: x.sortBy }
+  if (x.filters !== undefined) {
+    if (!isObj(x.filters)) return null
+    const f = x.filters, filters: NonNullable<ScanDef['filters']> = {}
+    if (f.capMin !== undefined) { if (!isNum(f.capMin) || f.capMin < 0) return null; filters.capMin = f.capMin }
+    if (f.sector !== undefined) {
+      if (!Array.isArray(f.sector) || f.sector.length > SCAN_SECTORS_MAX || !f.sector.every(v => textIn(v, 80))) return null
+      filters.sector = f.sector as string[]
+    }
+    def.filters = filters
+  }
+  return def
+}
+
+export interface ScanRecord {
+  /** What is stored in lt_scan_runs.results: sorted, with the delta, cut to SCAN_BYTES_BUDGET. */
+  results: ScanRow[]
+  /** Rows left out: past SCAN_ROWS_MAX, and past the byte budget. */
+  truncated: number
+  missing: string[]
+  rulesChanged: boolean
+  /** The stored rows whose status changed (the Telegram message). */
+  changes: ScanRow[]
+}
+
+/** The only way to build a run's results: runScan, then withDelta against the previous run, then fitScanResults. */
+export function scanRunRecord(
+  def: ScanDef, metrics: LtMetrics[], crit: LtCriteria | LtCriteriaV1, inputs: Record<string, LtInputs | null | undefined>, ctx: LtRulesCtx,
+  criteriaV: number, prev: { criteria_v: number; results: ScanRow[] } | null,
+): ScanRecord {
+  const run = runScan(def, metrics, crit, inputs, ctx)
+  const d = withDelta(run.rows, criteriaV, prev)
+  const fit = fitScanResults(d.rows)
+  return { results: fit.rows, truncated: run.truncated + fit.dropped, missing: run.missing, rulesChanged: d.rulesChanged, changes: statusChanges(fit.rows) }
+}
+
+const ltr = (s: string) => `‎${s}‎`
+/** Hebrew HTML for a scheduled scan whose stocks changed status; null when none did. At most DIGEST_LIST_MAX stocks. */
+export function scanMessage(name: string, changes: ScanRow[]): string | null {
+  if (!changes.length) return null
+  const lines = changes.slice(0, DIGEST_LIST_MAX).map(r => {
+    const parts = [`חובה ${ltr(`${r.gates.pass}/${r.gates.total}`)}`]
+    if (r.score) parts.push(`רצוי ${ltr(`${r.score.pass}/${r.score.total}`)}`)
+    if (r.marginMid != null) parts.push(`מרווח ${ltr(`${r.marginMid.toFixed(0)}%`)}`)
+    const from = r.delta?.statusFrom
+    return `• <b>${esc(r.ticker)}</b>: ${from ? `${STATUS_HE[from]} ← ` : ''}${STATUS_HE[r.status]} · ${parts.join(' · ')}`
+  })
+  if (changes.length > DIGEST_LIST_MAX) lines.push(ltr(`+${changes.length - DIGEST_LIST_MAX}`))
+  return [`<b>סריקה שמורה: ${esc(name)}</b>`, 'מניות שהסטטוס שלהן השתנה מהריצה הקודמת:', ...lines, '', `<i>${DIGEST_FOOTER}</i>`].join('\n')
+}

@@ -69,6 +69,10 @@ Check the host and project ref in the URL before you press Enter: it must be the
 Truncate `lt_saved_scans` and `lt_scan_runs` in **one** command, `truncate public.lt_saved_scans, public.lt_scan_runs;`:
 runs reference their scan, so Postgres refuses to truncate `lt_saved_scans` on its own.
 
+A restore writes `lt_scan_runs.results` as they were dumped: it does not go through the long-term function's size cut
+(`fitScanResults`). Each stored run already passed the table's 256 KiB results check, so a dump restores unchanged; a
+run edited by hand to be larger is refused by that check and stops the whole restore (`ON_ERROR_STOP`).
+
 `plan_results` is append-only: a trigger refuses `truncate` (and update and delete), even to the owner, so its plain
 `truncate` fails. Turn the trigger off and back on around the truncate and the restore, in the same transaction, so it
 can never stay off (an error rolls everything back, the trigger state included):

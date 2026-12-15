@@ -3,11 +3,13 @@ import { LT_CRITERIA_V2 } from './ltCriteria'
 import { demoInputs, demoMetrics } from './ltDemo'
 import { screenAll, screenOne, sectorStats, type LtRulesCtx } from './ltRules'
 import {
-  SCAN_BYTES_BUDGET, SCAN_ROWS_MAX, fitScanResults, jsonbTextBytes, runScan, scanRowOf, scanSelect, sortScan, statusChanges, withDelta,
+  BUILTIN_CRITERIA_V, builtinCriteriaV, SCAN_BYTES_BUDGET, SCAN_ROWS_MAX, fitScanResults, jsonbTextBytes, parseScanDef, runScan, scanCriteriaV, scanMessage,
+  scanRowOf, scanRunRecord, scanSelect, sortScan, statusChanges, withDelta,
   type ScanDef, type ScanRow,
 } from './ltScan'
 import type { LtInputs, LtMetrics, RuleResult, ScreenRow } from './ltTypes'
 import { courseValue, valueOpts } from './ltValue'
+import { DIGEST_FOOTER, DIGEST_LIST_MAX } from './ltDigest'
 
 const TODAY = '2026-12-15'
 const ctx: LtRulesCtx = { today: TODAY, sessionAge: () => 0 }
@@ -311,5 +313,179 @@ describe('withDelta: a previous run of an unexpected shape counts as no previous
     ['marginMid a string', { ticker: 'MU', status: 'pass', gates: { pass: 4, passed: [], failed: [] }, score: null, marginMid: '1' }],
   ])('a previous row with %s gives no delta and does not throw', (_, bad) => {
     expect(withDelta([row('MU')], 3, { criteria_v: 3, results: [bad] } as never).rows[0].delta).toBeUndefined()
+  })
+})
+
+describe('fitScanResults keeps a prefix: a large row stops the cut', () => {
+  it('rows after a row that does not fit are not kept, even when smaller', () => {
+    const small = row('A'), big = fat(1), last = row('C')
+    const budget = jsonbTextBytes([small, last])
+    expect(jsonbTextBytes([small, big])).toBeGreaterThan(budget)
+    expect(fitScanResults([small, big, last], budget)).toEqual({ rows: [small], dropped: 2 })
+  })
+})
+
+describe('parseScanDef: the stored definition, checked in full', () => {
+  it('accepts the three universes, the filters and both sorts; tickers trimmed and upper-cased', () => {
+    expect(parseScanDef({ universe: { kind: 'tickers', tickers: [' mu', 'BRK.B'] }, sortBy: 'margin_mid' }))
+      .toEqual({ universe: { kind: 'tickers', tickers: ['MU', 'BRK.B'] }, sortBy: 'margin_mid' })
+    expect(parseScanDef({ universe: { kind: 'sector', sector: 'Energy' }, sortBy: 'gates_then_score', filters: { capMin: 0, sector: ['Energy'] } }))
+      .toEqual({ universe: { kind: 'sector', sector: 'Energy' }, sortBy: 'gates_then_score', filters: { capMin: 0, sector: ['Energy'] } })
+    expect(parseScanDef({ universe: { kind: 'lt_universe' }, sortBy: 'gates_then_score', filters: {} }))
+      .toEqual({ universe: { kind: 'lt_universe' }, sortBy: 'gates_then_score', filters: {} })
+    expect(parseScanDef({ universe: { kind: 'tickers', tickers: Array.from({ length: 200 }, (_, i) => `T${i}`) }, sortBy: 'margin_mid' })).not.toBeNull()
+  })
+
+  it.each([
+    ['not an object', 'x'], ['no universe', { sortBy: 'margin_mid' }], ['universe an array', { universe: [], sortBy: 'margin_mid' }],
+    ['unknown kind', { universe: { kind: 'all' }, sortBy: 'margin_mid' }],
+    ['no tickers', { universe: { kind: 'tickers', tickers: [] }, sortBy: 'margin_mid' }],
+    ['tickers not a list', { universe: { kind: 'tickers', tickers: 'MU' }, sortBy: 'margin_mid' }],
+    ['201 tickers', { universe: { kind: 'tickers', tickers: Array.from({ length: 201 }, (_, i) => `T${i}`) }, sortBy: 'margin_mid' }],
+    ['a bad ticker', { universe: { kind: 'tickers', tickers: ['MU', 'drop table'] }, sortBy: 'margin_mid' }],
+    ['a ticker not text', { universe: { kind: 'tickers', tickers: ['MU', 7] }, sortBy: 'margin_mid' }],
+    ['blank sector', { universe: { kind: 'sector', sector: '  ' }, sortBy: 'margin_mid' }],
+    ['long sector', { universe: { kind: 'sector', sector: 'x'.repeat(81) }, sortBy: 'margin_mid' }],
+    ['unknown sort', { universe: { kind: 'lt_universe' }, sortBy: 'score' }],
+    ['no sort', { universe: { kind: 'lt_universe' } }],
+    ['filters not an object', { universe: { kind: 'lt_universe' }, sortBy: 'margin_mid', filters: 3 }],
+    ['negative capMin', { universe: { kind: 'lt_universe' }, sortBy: 'margin_mid', filters: { capMin: -1 } }],
+    ['capMin text', { universe: { kind: 'lt_universe' }, sortBy: 'margin_mid', filters: { capMin: '1e9' } }],
+    ['sector filter not a list', { universe: { kind: 'lt_universe' }, sortBy: 'margin_mid', filters: { sector: 'Energy' } }],
+    ['sector filter blank', { universe: { kind: 'lt_universe' }, sortBy: 'margin_mid', filters: { sector: [''] } }],
+    ['21 sector filters', { universe: { kind: 'lt_universe' }, sortBy: 'margin_mid', filters: { sector: Array.from({ length: 21 }, (_, i) => `S${i}`) } }],
+  ])('refuses %s', (_, x) => {
+    expect(parseScanDef(x)).toBeNull()
+  })
+})
+
+describe('parseScanDef boundaries', () => {
+  const tickers = (n: number) => ({ universe: { kind: 'tickers', tickers: Array.from({ length: n }, (_, i) => `T${i}`) }, sortBy: 'margin_mid' })
+  it('200 tickers pass, 201 do not; 1 passes, 0 does not', () => {
+    expect(parseScanDef(tickers(200))).not.toBeNull()
+    expect(parseScanDef(tickers(201))).toBeNull()
+    expect(parseScanDef(tickers(1))).not.toBeNull()
+    expect(parseScanDef(tickers(0))).toBeNull()
+  })
+  it('sortBy: only gates_then_score and margin_mid', () => {
+    for (const sortBy of ['gates_then_score', 'margin_mid']) expect(parseScanDef({ universe: { kind: 'lt_universe' }, sortBy })?.sortBy).toBe(sortBy)
+    for (const sortBy of ['', 'Margin_mid', 'score', null, 1]) expect(parseScanDef({ universe: { kind: 'lt_universe' }, sortBy })).toBeNull()
+  })
+  it('capMin: 0 passes, below 0, NaN and Infinity do not', () => {
+    const cap = (capMin: unknown) => parseScanDef({ universe: { kind: 'lt_universe' }, sortBy: 'margin_mid', filters: { capMin } })
+    expect(cap(0)?.filters).toEqual({ capMin: 0 })
+    expect(cap(-0.01)).toBeNull()
+    expect(cap(Number.NaN)).toBeNull()
+    expect(cap(Number.POSITIVE_INFINITY)).toBeNull()
+  })
+})
+
+describe('scanRunRecord: the message is about the stored rows only', () => {
+  it('a status change in a row cut by size is not in changes', () => {
+    const ms = Array.from({ length: SCAN_ROWS_MAX }, (_, i) => mk(`T${String(i).padStart(4, '0')}`, { cap: 1e10 }))
+    const def: ScanDef = { universe: { kind: 'lt_universe' }, sortBy: 'gates_then_score' }
+    const base = runScan(def, ms, LT_CRITERIA_V2, {}, ctx).rows
+    const prev = { criteria_v: 3, results: base.map(r => ({ ...r, status: 'pass' as const, gates: { ...r.gates, passed: ['x1', 'x2', 'x3', 'x4'] } })) }
+    const rec = scanRunRecord(def, ms, LT_CRITERIA_V2, {}, ctx, 3, prev)
+    expect(rec.truncated).toBeGreaterThan(0)
+    expect(rec.changes.map(r => r.ticker)).toEqual(rec.results.map(r => r.ticker))
+    const kept = new Set(rec.results.map(r => r.ticker))
+    expect(base.some(r => !kept.has(r.ticker))).toBe(true)
+    expect(rec.changes.every(r => kept.has(r.ticker))).toBe(true)
+  })
+})
+
+describe('scanCriteriaV: the rules version runs are compared on', () => {
+  it('the stored lt_criteria version; the built-in set gets a value no stored version reaches', () => {
+    expect(scanCriteriaV(7)).toBe(7)
+    expect(scanCriteriaV(null)).toBe(BUILTIN_CRITERIA_V)
+  })
+
+  it('the built-in version is a fingerprint of the built-in rules: ≥ 1e9, an int under 2^31, and another for other rules', () => {
+    expect(BUILTIN_CRITERIA_V).toBe(builtinCriteriaV(LT_CRITERIA_V2))
+    expect(Number.isInteger(BUILTIN_CRITERIA_V)).toBe(true)
+    expect(BUILTIN_CRITERIA_V).toBeGreaterThanOrEqual(1_000_000_000)
+    expect(BUILTIN_CRITERIA_V).toBeLessThan(2 ** 31)
+    const edited = { ...LT_CRITERIA_V2, cap: { ...LT_CRITERIA_V2.cap, min: LT_CRITERIA_V2.cap.min + 1 } }
+    expect(builtinCriteriaV(edited)).not.toBe(BUILTIN_CRITERIA_V)
+    // key order does not matter; the same rules give the same number
+    const reordered = Object.fromEntries(Object.entries(LT_CRITERIA_V2).reverse()) as typeof LT_CRITERIA_V2
+    expect(builtinCriteriaV(reordered)).toBe(BUILTIN_CRITERIA_V)
+    expect(builtinCriteriaV(structuredClone(LT_CRITERIA_V2))).toBe(BUILTIN_CRITERIA_V)
+  })
+
+  it('a run on the built-in rules, then one on stored version 1: rules updated, no delta', () => {
+    const ms = [mk('AAA', { cap: 1e10 })]
+    const def: ScanDef = { universe: { kind: 'lt_universe' }, sortBy: 'margin_mid' }
+    const first = scanRunRecord(def, ms, LT_CRITERIA_V2, {}, ctx, scanCriteriaV(null), null)
+    const second = scanRunRecord(def, ms, LT_CRITERIA_V2, {}, ctx, scanCriteriaV(1), { criteria_v: scanCriteriaV(null), results: first.results })
+    expect(second.rulesChanged).toBe(true)
+    expect(second.results[0].delta).toBeUndefined()
+  })
+})
+
+describe('scanRunRecord: runScan, then withDelta, then fitScanResults', () => {
+  const ms = Array.from({ length: SCAN_ROWS_MAX + 7 }, (_, i) => mk(`T${String(i).padStart(4, '0')}`, { cap: 1e10 }))
+  const def: ScanDef = { universe: { kind: 'lt_universe' }, sortBy: 'gates_then_score' }
+
+  it('equals the three steps in order; truncated counts the row cap and the byte cut', () => {
+    const run = runScan(def, ms, LT_CRITERIA_V2, {}, ctx)
+    // a previous run on the same rules where every stock passed every gate: each row gets a delta crossing nothing
+    // but a status change, which makes the rows larger
+    const prevRows = run.rows.map(r => ({ ...r, status: 'pass' as const, gates: { ...r.gates, passed: ['x1', 'x2', 'x3', 'x4'] } }))
+    const prev = { criteria_v: 3, results: prevRows }
+    const d = withDelta(run.rows, 3, prev)
+    const fit = fitScanResults(d.rows)
+    const rec = scanRunRecord(def, ms, LT_CRITERIA_V2, {}, ctx, 3, prev)
+    expect(rec.results).toEqual(fit.rows)
+    expect(rec.truncated).toBe(run.truncated + fit.dropped)
+    expect(rec.truncated).toBe(7 + fit.dropped)
+    expect(fit.dropped).toBeGreaterThan(0)
+    expect(rec.missing).toEqual([])
+    expect(rec.rulesChanged).toBe(false)
+    expect(rec.changes).toEqual(statusChanges(fit.rows))
+    expect(rec.changes.length).toBe(fit.rows.length)
+    expect(jsonbTextBytes(rec.results)).toBeLessThanOrEqual(SCAN_BYTES_BUDGET)
+  })
+
+  it('another rules version: rulesChanged, no changes; missing tickers are passed on', () => {
+    const rec = scanRunRecord({ universe: { kind: 'tickers', tickers: ['T0000', 'NOPE'] }, sortBy: 'margin_mid' }, ms, LT_CRITERIA_V2, {}, ctx, 4,
+      { criteria_v: 3, results: [row('T0000', { status: 'fail' })] })
+    expect(rec.rulesChanged).toBe(true)
+    expect(rec.changes).toEqual([])
+    expect(rec.missing).toEqual(['NOPE'])
+    expect(rec.results.map(r => r.ticker)).toEqual(['T0000'])
+  })
+})
+
+describe('scanMessage: the Telegram text of a scheduled scan', () => {
+  const changed = (t: string, patch: Partial<ScanRow> = {}) =>
+    row(t, { delta: { gates: 1, score: null, marginMid: 3, statusFrom: 'near', crossed: [] }, ...patch })
+
+  it('none changed: no message', () => {
+    expect(scanMessage('x', [])).toBeNull()
+  })
+
+  it('name escaped, status from and to, must and should counts, margin, the footer', () => {
+    const text = scanMessage('13 <stocks>', [changed('MU', { marginMid: 52.4 }), changed('X', { status: 'fail', score: null, marginMid: null })])!
+    expect(text).toContain('<b>סריקה שמורה: 13 &lt;stocks&gt;</b>')
+    expect(text).toContain('• <b>MU</b>: חסר צעד אחד ← עומדת בכללים · חובה \u200e4/4\u200e · רצוי \u200e5/10\u200e · מרווח \u200e52%\u200e')
+    expect(text).toContain('• <b>X</b>: חסר צעד אחד ← לא עומדת בכללים · חובה \u200e4/4\u200e\n')
+    expect(text.endsWith(`<i>${DIGEST_FOOTER}</i>`)).toBe(true)
+  })
+
+  it('the scan name and the ticker are user input: escaped for Telegram HTML', () => {
+    const text = scanMessage('<b>x</b>&', [changed('<i>T</i>&"')])!
+    expect(text).toContain('<b>סריקה שמורה: &lt;b&gt;x&lt;/b&gt;&amp;</b>')
+    expect(text).toContain('• <b>&lt;i&gt;T&lt;/i&gt;&amp;&quot;</b>:')
+    expect(text).not.toContain('<b>x</b>')
+    expect(text).not.toContain('<i>T</i>')
+  })
+
+  it(`at most DIGEST_LIST_MAX (${DIGEST_LIST_MAX}) stocks, then +N`, () => {
+    const text = scanMessage('x', Array.from({ length: DIGEST_LIST_MAX + 2 }, (_, i) => changed(`T${i}`)))!
+    expect(text.split('\n').filter(l => l.startsWith('•')).length).toBe(DIGEST_LIST_MAX)
+    expect(text).toContain('\u200e+2\u200e')
+    expect(scanMessage('x', Array.from({ length: DIGEST_LIST_MAX }, (_, i) => changed(`T${i}`)))).not.toContain('+')
   })
 })
