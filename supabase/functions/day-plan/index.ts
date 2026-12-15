@@ -311,8 +311,12 @@ Deno.serve(async (req: Request) => {
         }),
         insert: async rows => {
           const r = await db('plan_results?on_conflict=plan_key', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal', body: rows })
-          if (!r.ok) console.error(`day-plan: plan_results insert HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`)
-          return r.status
+          if (r.ok) return { status: r.status, code: null }
+          const text = await r.text()
+          console.error(`day-plan: plan_results insert HTTP ${r.status}: ${text.slice(0, 200)}`)
+          let code: unknown = null
+          try { code = (JSON.parse(text) as { code?: unknown }).code } catch { /* not JSON */ }
+          return { status: r.status, code: typeof code === 'string' ? code : null }
         },
         pruneAlerts: cutoff => db(`plan_alerts?trading_day=lt.${cutoff}`, { method: 'DELETE' }),
         prunePlans: cutoff => db(`market_signals?kind=eq.day_plan&trading_day=lt.${cutoff}`, { method: 'DELETE' }),

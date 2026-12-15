@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CLOSED_STATUSES } from '../_shared/scan/planTypes.ts'
 import { readFileSync } from 'node:fs'
-import { contentRangeTotal, dayPlanPagePath, loadAllPages, planResultRows, realDay, recordAndPrune, RESULT_BATCH, RESULT_STATUSES } from './results.ts'
+import { badRow, contentRangeTotal, type InsertResult, dayPlanPagePath, loadAllPages, planResultRows, realDay, recordAndPrune, RESULT_BATCH, RESULT_STATUSES } from './results.ts'
 import type { SignalRow } from './run.ts'
 
 const plan = (o: Record<string, unknown>) => ({
@@ -11,6 +11,9 @@ const plan = (o: Record<string, unknown>) => ({
 const row = (day: string, plans: unknown[], symbol = 'AAPL'): SignalRow => ({ symbol, trading_day: day, payload: { v: 1, symbol, day, plans } })
 const TODAY = '2026-12-15'
 const AT = '2026-12-15T21:20:00.000Z'
+const OK: InsertResult = { status: 201, code: null }
+const st = (status: number, code: string | null = null): InsertResult => ({ status, code })
+const CHECK = st(400, '23514')
 
 describe('planResultRows: the plan_results rows of the final day plans (same rules as the migration backfill)', () => {
   it('its final statuses are CLOSED_STATUSES, near included', () => {
@@ -130,6 +133,16 @@ describe('reading every day_plan row: pages in a total order, checked against th
     await expect(loadAllPages(server(table(10), 1000, null).page, 1000)).rejects.toThrow('unknown')
   })
 
+  it('the total is the first page\'s: a later page reporting another total does not change it', async () => {
+    const all = table(2500)
+    let n = 0
+    const page = async (offset: number, size: number) => ({ rows: all.slice(offset, offset + size), total: n++ === 0 ? 2500 : 999 })
+    expect(await loadAllPages(page, 1000)).toHaveLength(2500)
+    let m = 0
+    const shrinking = async (offset: number, size: number) => ({ rows: all.slice(offset, offset + size), total: m++ === 0 ? 2600 : 2500 })
+    await expect(loadAllPages(shrinking, 1000)).rejects.toThrow('2500 rows of 2600')
+  })
+
   it('stops after a bounded number of pages', async () => {
     await expect(loadAllPages(async () => ({ rows: table(1), total: 5 }), 1)).rejects.toThrow('pages')
   })
@@ -137,12 +150,12 @@ describe('reading every day_plan row: pages in a total order, checked against th
 
 describe('recordAndPrune: day_plan rows are deleted only after every row was read and written', () => {
   const CUT = '2026-11-15'
-  const setup = (o: { load?: () => Promise<SignalRow[]>; insert?: (r: { plan_key: string }[]) => number } = {}) => {
+  const setup = (o: { load?: () => Promise<SignalRow[]>; insert?: (r: { plan_key: string }[]) => InsertResult } = {}) => {
     const calls: string[] = []
     const inserted: { plan_key: string; risk_usd: number | null }[][] = []
     const deps = {
       load: o.load ?? (async () => [row(TODAY, [plan({})]), row('2026-11-13', [plan({ key: 'old', status: 'expired' })])]),
-      insert: async (r: { plan_key: string; risk_usd: number | null }[]) => { calls.push(`insert ${r.length}`); inserted.push(r); return o.insert ? o.insert(r) : 201 },
+      insert: async (r: { plan_key: string; risk_usd: number | null }[]) => { calls.push(`insert ${r.length}`); inserted.push(r); return o.insert ? o.insert(r) : OK },
       pruneAlerts: async (c: string) => { calls.push(`alerts<${c}`) },
       prunePlans: async (c: string) => { calls.push(`plans<${c}`) },
       log: (m: string) => { calls.push(`log ${m}`) },
@@ -157,9 +170,9 @@ describe('recordAndPrune: day_plan rows are deleted only after every row was rea
     expect(inserted[0].map(r => [r.plan_key, r.risk_usd])).toEqual([['old', null], ['k1', 50]])
   })
 
-  for (const status of [404, 401, 500, 503]) {
-    it(`an insert failing with ${status} (no table, auth, server) keeps day_plan rows, with no row-by-row retry`, async () => {
-      const { deps, calls } = setup({ insert: () => status })
+  for (const [status, code] of [[404, 'PGRST205'], [401, null], [500, null], [503, null], [400, 'PGRST204'], [400, 'PGRST102'], [400, null], [400, '42703']] as const) {
+    it(`an insert failing with ${status} ${code} (no table or column, bad request, auth, server) keeps day_plan rows, with no row-by-row retry`, async () => {
+      const { deps, calls } = setup({ insert: () => st(status, code) })
       expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: null, skipped: 0 })
       expect(calls.filter(c => c.startsWith('insert'))).toEqual(['insert 2'])
       expect(calls.filter(c => c.startsWith('plans<'))).toEqual([])
@@ -169,16 +182,30 @@ describe('recordAndPrune: day_plan rows are deleted only after every row was rea
   }
 
   it('a batch refused with 400 is retried row by row; the bad row is skipped and logged; then day_plan is pruned', async () => {
-    const { deps, calls } = setup({ insert: r => (r.some(x => x.plan_key === 'old') ? 400 : 201) })
+    const { deps, calls } = setup({ insert: r => (r.some(x => x.plan_key === 'old') ? CHECK : OK) })
     expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: 1, skipped: 1 })
     expect(calls.filter(c => c.startsWith('insert'))).toEqual(['insert 2', 'insert 1', 'insert 1'])
     expect(calls.some(c => c.startsWith('log ') && c.includes('old') && c.includes('skipped'))).toBe(true)
     expect(calls).toContain(`plans<${CUT}`)
   })
 
+  it('qa 3: every row refused, even with a data code, throws and keeps day_plan rows (no prune of everything)', async () => {
+    const { deps, calls } = setup({ insert: () => CHECK })
+    expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: null, skipped: 0 })
+    expect(calls.filter(c => c.startsWith('plans<'))).toEqual([])
+    expect(calls.some(c => c.includes('refused all 2 rows'))).toBe(true)
+  })
+
+  it('qa 3: a 400 without a Postgres data code in the row-by-row retry (PGRST204) throws', async () => {
+    let n = 0
+    const { deps, calls } = setup({ insert: () => (++n === 1 ? CHECK : st(400, 'PGRST204')) })
+    expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: null, skipped: 0 })
+    expect(calls.filter(c => c.startsWith('plans<'))).toEqual([])
+  })
+
   it('in the row-by-row retry, a failure other than 400 keeps day_plan rows', async () => {
     let n = 0
-    const { deps, calls } = setup({ insert: () => (++n === 1 ? 400 : n === 2 ? 201 : 503) })
+    const { deps, calls } = setup({ insert: () => (++n === 1 ? CHECK : n === 2 ? OK : st(503)) })
     expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: null, skipped: 0 })
     expect(calls.filter(c => c.startsWith('plans<'))).toEqual([])
   })
@@ -193,7 +220,7 @@ describe('recordAndPrune: day_plan rows are deleted only after every row was rea
   it('a failure in a later batch keeps them as well; nothing final still prunes', async () => {
     const many = Array.from({ length: RESULT_BATCH + 3 }, (_, i) => plan({ key: `k${i}` }))
     let n = 0
-    const { deps, calls } = setup({ load: async () => [row(TODAY, many)], insert: () => (++n === 2 ? 500 : 201) })
+    const { deps, calls } = setup({ load: async () => [row(TODAY, many)], insert: () => (++n === 2 ? st(500) : OK) })
     expect(await recordAndPrune(deps, TODAY, CUT, null, AT)).toEqual({ recorded: null, skipped: 0 })
     expect(calls.filter(c => c.startsWith('insert'))).toEqual([`insert ${RESULT_BATCH}`, 'insert 3'])
     expect(calls.filter(c => c.startsWith('plans<'))).toEqual([])
@@ -216,6 +243,15 @@ describe('recordAndPrune: day_plan rows are deleted only after every row was rea
   })
 })
 
+describe('badRow: only a Postgres data or integrity error is the row\'s fault', () => {
+  it('classes 22 and 23 with 400 are; PGRST codes, other classes, no code or another status are not', () => {
+    for (const c of ['22007', '22008', '22003', '23502', '23514', '23505', '22P02']) expect(badRow(st(400, c)), c).toBe(true)
+    for (const c of ['PGRST204', 'PGRST102', 'PGRST100', '42703', '42P01', '25P02', '2', '230000', 'x23514', null]) expect(badRow(st(400, c)), String(c)).toBe(false)
+    expect(badRow(st(409, '23505'))).toBe(false)
+    expect(badRow(st(500, '23514'))).toBe(false)
+  })
+})
+
 describe('index.ts wiring (read as text)', () => {
   const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8')
   it('the load pages with dayPlanPagePath, asks for the exact count and reads the total from Content-Range', () => {
@@ -226,6 +262,7 @@ describe('index.ts wiring (read as text)', () => {
   })
   it('the insert returns the HTTP status and ignores duplicates', () => {
     expect(src).toMatch(/plan_results\?on_conflict=plan_key', \{ method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal'/)
-    expect(src).toMatch(/return r\.status/)
+    expect(src).toMatch(/return \{ status: r\.status, code: typeof code === 'string' \? code : null \}/)
+    expect(src).toMatch(/code = \(JSON\.parse\(text\) as \{ code\?: unknown \}\)\.code/)
   })
 })

@@ -141,33 +141,43 @@ export async function loadAllPages(page: (offset: number, size: number) => Promi
 export interface RetentionDeps {
   /** day_plan rows of `day` and of every day before `cutoff` (the ones about to be deleted); throws unless all read. */
   load: (day: string, cutoff: string) => Promise<SignalRow[]>
-  /** Insert, ignoring keys already recorded; returns the HTTP status (no throw on an HTTP error). */
-  insert: (rows: PlanResultRow[]) => Promise<number>
+  /** Insert, ignoring keys already recorded; returns the HTTP status and, on an error, the body's `code` (no throw). */
+  insert: (rows: PlanResultRow[]) => Promise<InsertResult>
   pruneAlerts: (cutoff: string) => Promise<unknown>
   prunePlans: (cutoff: string) => Promise<unknown>
   log: (msg: string) => void
 }
 
-const ok = (status: number) => status >= 200 && status < 300
-/** 400: the row itself was refused (a check, a bad value). Anything else (no table, auth, 5xx) is not the row's fault. */
-const BAD_ROW = 400
+/** An insert's outcome: the HTTP status, and the error body's `code` (a Postgres SQLSTATE, or PostgREST's PGRST…). */
+export interface InsertResult { status: number; code: string | null }
 
-/** Write `rows`; a batch refused with 400 is written again row by row, and a row refused with 400 is skipped and logged
- * (one bad row must not keep every day_plan row for ever). Any other failure throws. Returns the rows skipped. */
+const ok = (r: InsertResult) => r.status >= 200 && r.status < 300
+/** The row itself was refused: Postgres classes 22 (data exception: a bad value) and 23 (integrity: a check, not null).
+ * PostgREST answers 400 for request and schema errors too (PGRST204 a missing column, PGRST102 a bad body): those are
+ * not the row's fault and must never let rows be skipped and day_plan deleted. */
+export const badRow = (r: InsertResult) => r.status === 400 && r.code != null && /^2[23][0-9A-Z]{3}$/.test(r.code)
+const fail = (r: InsertResult) => new Error(`plan_results insert HTTP ${r.status}${r.code ? ` ${r.code}` : ''}`)
+
+/** Write `rows`; a batch refused as bad data is written again row by row, and a row refused as bad data is skipped and
+ * logged (one bad row must not keep every day_plan row for ever). Any other failure throws, and so does a batch whose
+ * rows were all refused (more likely a fault of the request than of every row). Returns the rows skipped. */
 async function writeResults(d: RetentionDeps, rows: PlanResultRow[]): Promise<number> {
   let skipped = 0
   for (let i = 0; i < rows.length; i += RESULT_BATCH) {
     const batch = rows.slice(i, i + RESULT_BATCH)
-    const st = await d.insert(batch)
-    if (ok(st)) continue
-    if (st !== BAD_ROW) throw new Error(`plan_results insert HTTP ${st}`)
+    const res = await d.insert(batch)
+    if (ok(res)) continue
+    if (!badRow(res)) throw fail(res)
+    let refused = 0
     for (const r of batch) {
       const one = await d.insert([r])
       if (ok(one)) continue
-      if (one !== BAD_ROW) throw new Error(`plan_results insert HTTP ${one}`)
-      skipped += 1
-      d.log(`day-plan: plan_results refused plan ${r.plan_key} (${r.result_day}); skipped`)
+      if (!badRow(one)) throw fail(one)
+      refused += 1
+      d.log(`day-plan: plan_results refused plan ${r.plan_key} (${r.result_day}, ${one.code}); skipped`)
     }
+    if (refused === batch.length) throw new Error(`plan_results refused all ${refused} rows of a batch`)
+    skipped += refused
   }
   return skipped
 }
