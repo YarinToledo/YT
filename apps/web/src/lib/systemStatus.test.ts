@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { alertWindow, durationLine, parseSystemBeat, readSystemBeat, STATUS_KEYS, systemStatus, WATCHDOG, type Line, type StatusRow, type SystemBeat, type SystemStatusModel } from './systemStatus'
+import { alertWindow, CONN_STATES, durationLine, parseSystemBeat, readSystemBeat, STATUS_KEYS, systemStatus, WATCHDOG, type Line, type StatusRow, type SystemBeat, type SystemStatusModel } from './systemStatus'
 
 const Z = (iso: string) => Date.parse(iso)
 // Wed 2 Dec 2026: EST (UTC-5), Israel UTC+2. 15:00Z = 10:00 NY = 17:00 Israel.
@@ -9,7 +9,7 @@ const NOW = Z('2026-12-02T15:00:00Z')
 
 const beat = (over: Partial<SystemBeat> = {}, at = NOW - 5 * 60_000): SystemBeat => ({
   v: 2, at: new Date(at).toISOString(), workerAt: null, connected: true, phase: 'open', lagS: 900, delayed: true,
-  focus: {}, budget: null, jobs: {}, errors: [], asOf: '09:44', stale: false, blocked: null, ...over,
+  focus: {}, budget: null, jobs: {}, errors: [], asOf: '09:44', stale: false, blocked: null, conn: null, connSince: null, ...over,
 })
 
 function rows(m: SystemStatusModel): Record<string, StatusRow> {
@@ -235,5 +235,79 @@ describe('systemStatus review fixes', () => {
 
   it('every new key is listed for Hebrew coverage', () => {
     for (const k of ['Could not check the status right now (last check {time})', 'Could not check the status right now']) expect(STATUS_KEYS).toContain(k)
+  })
+})
+
+describe('connection state (conn, worker #95)', () => {
+  const hb = (conn: unknown, extra: Record<string, unknown> = {}) =>
+    parseSystemBeat({ v: 2, connected: true, at: '2026-12-02T09:55:00-05:00', conn, conn_since: '2026-12-02T09:40:00-05:00', ...extra })
+
+  it('parseSystemBeat reads the six states and conn_since; anything else is null', () => {
+    for (const c of ['ok', 'tws_down', 'other_ip', 'ibkr_link', 'no_slot', 'live_account']) expect(hb(c)!.conn).toBe(c)
+    expect(CONN_STATES).toEqual(['ok', 'no_slot', 'tws_down', 'live_account', 'ibkr_link', 'other_ip'])
+    for (const c of ['OK', 'down', '', 3, null, undefined]) expect(hb(c)!.conn).toBeNull()
+    expect(hb('other_ip')!.connSince).toBe('2026-12-02T09:40:00-05:00')
+    expect(hb('other_ip', { conn_since: 'yesterday' })!.connSince).toBeNull()
+    expect(hb('other_ip', { conn_since: null })!.connSince).toBeNull()
+  })
+
+  it('each state has its TWS line, mark and (when something is wrong) what to do', () => {
+    const row = (conn: SystemBeat['conn'], connected: boolean | null = true) => status(beat({ conn, connected, connSince: new Date(NOW - 20 * 60_000).toISOString() })).tws
+    const ok = row('ok')
+    expect([ok.text.key, ok.mark, ok.todo]).toEqual(['Connected', 'ok', undefined])
+    const slot = row('no_slot')
+    expect([slot.text.key, slot.mark, slot.todo]).toEqual(['Connected · some symbols wait for a request slot', 'ok', undefined])
+    // nothing to do: a plain detail line, not a todo
+    expect(slot.detail[0].key).toBe('Fine: IBKR limits requests, so some symbols wait their turn. Nothing to do.')
+    const cases: [SystemBeat['conn'], string, string][] = [
+      ['tws_down', 'Not connected', 'Open TWS on the Mac and log in to the paper account.'],
+      ['live_account', 'Logged in to a real-money account', 'The service does not work with a real-money account. Log out of TWS and log in to the paper account.'],
+      ['ibkr_link', 'Lost its link to IBKR', 'This is usually the internet. Check the Mac\'s connection; TWS reconnects by itself.'],
+      ['other_ip', 'The IBKR account is open on another connection', 'IBKR gives the data to another connection. Log out on the phone or the website, and check that the Mac is not connected through a hotspot or a VPN.'],
+    ]
+    for (const [c, text, todo] of cases) {
+      const r = row(c, false)
+      expect([r.text.key, r.mark, r.todo!.key], c!).toEqual([text, 'warn', todo])
+      // since when, in Israel time (09:40 NY = 16:40 Israel)
+      expect(r.detail.map(flat), c!).toContain('Since 16:40')
+    }
+  })
+
+  it('conn wins over connected/blocked, and the summary headlines it', () => {
+    const m = systemStatus({ beat: beat({ conn: 'other_ip', connected: false, blocked: true }), loaded: true, now: NOW, demo: false })
+    expect(m.kind === 'status' && m.summary.text.key).toBe('The IBKR account is open on another connection')
+    expect(rows(m).tws.detail.map(l => l.key)).not.toContain('IBKR sends market data to one login at a time. Sign out of the account on the other device (TWS, the IBKR app or the website); the service checks again by itself (every minute during trading) and catches up.')
+    // the market data row keeps its own logic
+    expect(rows(m).data.text.key).toBe('Paused · held by another login · last data {et} New York ({israel} Israel)')
+  })
+
+  it('without conn (before #95 is deployed) nothing changes and there is no todo', () => {
+    expect(status(beat({ connected: true })).tws.todo).toBeUndefined()
+    expect(status(beat({ connected: false, blocked: true })).tws.text.key).toBe('Blocked · the IBKR account is open on another device')
+    expect(status(beat({ connected: false })).tws.text.key).toBe('Disconnected')
+  })
+
+  it('an old report shows the last state as unknown, without a todo', () => {
+    const r = status(beat({ conn: 'other_ip', connected: false, blocked: true }, NOW - 30 * 60_000)).tws
+    expect(r.mark).toBe('unknown')
+    expect(r.todo).toBeUndefined()
+    expect(flat(r.text)).toBe('Unknown · the last report (16:30) said: The IBKR account is open on another connection')
+  })
+
+  it('outside trading tws_down still explains the nightly restart', () => {
+    const night = Z('2026-12-03T04:00:00Z')
+    const r = status(beat({ conn: 'tws_down', connected: false }, night - 5 * 60_000), night).tws
+    expect(r.detail.map(l => l.key)).toContain('Outside trading a nightly TWS restart is expected, so no alert is sent.')
+  })
+
+  it('every conn key is listed for Hebrew coverage and none says live', () => {
+    const seen = new Set<string>()
+    const add = (l: Line) => { seen.add(l.key); for (const v of Object.values(l.vars ?? {})) if (typeof v === 'object') add(v) }
+    for (const c of CONN_STATES) for (const at of [NOW - 5 * 60_000, NOW - 30 * 60_000]) {
+      const r = status(beat({ conn: c, connected: c === 'ok' || c === 'no_slot', connSince: new Date(NOW - 60 * 60_000).toISOString() }, at)).tws
+      add(r.text); r.detail.forEach(add); if (r.todo) add(r.todo)
+    }
+    for (const k of seen) expect(STATUS_KEYS, k).toContain(k)
+    for (const k of STATUS_KEYS) expect(k).not.toMatch(/\blive\b|חי/i)
   })
 })

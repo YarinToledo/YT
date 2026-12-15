@@ -54,7 +54,8 @@ function StatusMark({ mark }: { mark: Mark }) {
   return <span className={`sys-mark ${mark}`} role="img" aria-label={t(MARK_LABEL[mark])} title={t(MARK_LABEL[mark])}>{MARK_SYMBOL[mark]}</span>
 }
 
-function Row({ row }: { row: StatusRow }) {
+/** One status row (exported for tests and the coming /today screen). */
+export function Row({ row }: { row: StatusRow }) {
   const t = useT()
   const line = useLine()
   return (
@@ -62,6 +63,7 @@ function Row({ row }: { row: StatusRow }) {
       <StatusMark mark={row.mark} />
       <div className="sys-row-body">
         <div><b>{t(row.label)}</b>: <span>{line(row.text)}</span></div>
+        {row.todo && <div className="sys-todo">{line(row.todo)}</div>}
         {row.detail.map((d, i) => <div key={i} className="subtle">{line(d)}</div>)}
       </div>
     </li>
