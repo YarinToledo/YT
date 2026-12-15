@@ -1,4 +1,5 @@
 import { Fragment, useMemo, type ReactNode } from 'react'
+import { LabelTerm } from '../Term'
 import { Link } from 'react-router-dom'
 import { useT } from '../../lib/i18n'
 import { useStore } from '../../lib/store'
@@ -30,16 +31,16 @@ export default function TechnicalSection({ data }: { data: MarketData }) {
   const short = 'Not enough history'
   const v = (n: number | null | undefined, f: (x: number) => string = money): ReactNode => (n == null || !Number.isFinite(n) ? <Missing reason={short} /> : <bdi>{f(n)}</bdi>)
   const rows: [string, ReactNode][] = [
-    [t('Trend'), t(tech.trend === 'up' ? 'Uptrend' : tech.trend === 'down' ? 'Downtrend' : 'Sideways')],
-    [t('20-day average'), v(tech.sma20)],
-    [t('50-day average'), v(tech.sma50)],
-    [t('200-day average'), v(tech.sma200)],
+    ['Trend', t(tech.trend === 'up' ? 'Uptrend' : tech.trend === 'down' ? 'Downtrend' : 'Sideways')],
+    ['20-day average', v(tech.sma20)],
+    ['50-day average', v(tech.sma50)],
+    ['200-day average', v(tech.sma200)],
     ['RSI (14)', v(tech.rsi, x => num2(x, 0))],
     ['MACD', tech.macd ? <bdi>{`${num2(tech.macd.macd)} / ${num2(tech.macd.signal)}`}</bdi> : <Missing reason={short} />],
-    [t('ATR (14) · daily range'), v(tech.atr)],
-    [t('Nearest support'), v(tech.support)],
-    [t('Nearest resistance'), v(tech.resistance)],
-    [t('52-week range'), tech.low52 != null && tech.high52 != null ? <bdi>{`${money(tech.low52)} – ${money(tech.high52)}`}</bdi> : <Missing reason={short} />],
+    ['ATR (14) · daily range', v(tech.atr)],
+    ['Nearest support', v(tech.support)],
+    ['Nearest resistance', v(tech.resistance)],
+    ['52-week range', tech.low52 != null && tech.high52 != null ? <bdi>{`${money(tech.low52)} – ${money(tech.high52)}`}</bdi> : <Missing reason={short} />],
   ]
   const perf: [string, number | null][] = [[t('1M'), tech.perf.m1], [t('3M'), tech.perf.m3], [t('6M'), tech.perf.m6], [t('1Y'), tech.perf.y1]]
   return (
@@ -52,18 +53,18 @@ export default function TechnicalSection({ data }: { data: MarketData }) {
       <div className="perf-row">
         {perf.map(([k, p]) => <div key={k}><span>{k}</span>{p == null ? <Missing reason={short} short /> : <b className={`az-num ${p > 0 ? 'positive' : p < 0 ? 'negative' : ''}`}><bdi>{signedPct(p, 1)}</bdi></b>}</div>)}
       </div>
-      <dl className="kv az-kv">{rows.map(([k, val]) => <Fragment key={k}><dt>{k}</dt><dd className="az-num">{val}</dd></Fragment>)}</dl>
+      <dl className="kv az-kv">{rows.map(([k, val]) => <Fragment key={k}><dt><LabelTerm label={k} /></dt><dd className="az-num">{val}</dd></Fragment>)}</dl>
       <ul className="signals">{tech.signals.map((s, i) => <li key={i} className={s.bias}>{t(s.key, s.vars)}</li>)}</ul>
 
       <div className="az-sub-head"><h3 className="az-sub-title">{t('Weekly technical analysis')}</h3></div>
       <p className="subtle">{t('Completed prior weeks only; the current week is excluded.')} {weekly.length > 0 && t('Last included session: {d}', { d: `⁦${weekly[weekly.length - 1].date}⁩` })}</p>
       {weekTech ? <dl className="kv az-kv">
-        <dt>{t('20-week average')}</dt><dd className="az-num">{v(weekTech.sma20)}</dd>
-        <dt>{t('50-week average')}</dt><dd className="az-num">{v(weekTech.sma50)}</dd>
-        <dt>RSI (14)</dt><dd className="az-num">{v(weekTech.rsi, x => num2(x, 1))}</dd>
-        <dt>MACD (12/26/9)</dt><dd className="az-num">{weekTech.macd ? <bdi>{`${num2(weekTech.macd.macd)} / ${num2(weekTech.macd.signal)}`}</bdi> : <Missing reason={short} />}</dd>
-        <dt>{t('Nearest support')}</dt><dd className="az-num">{v(weekTech.support)}</dd>
-        <dt>{t('Nearest resistance')}</dt><dd className="az-num">{v(weekTech.resistance)}</dd>
+        <dt><LabelTerm label="20-week average" /></dt><dd className="az-num">{v(weekTech.sma20)}</dd>
+        <dt><LabelTerm label="50-week average" /></dt><dd className="az-num">{v(weekTech.sma50)}</dd>
+        <dt><LabelTerm label="RSI (14)" /></dt><dd className="az-num">{v(weekTech.rsi, x => num2(x, 1))}</dd>
+        <dt><LabelTerm label="MACD (12/26/9)" /></dt><dd className="az-num">{weekTech.macd ? <bdi>{`${num2(weekTech.macd.macd)} / ${num2(weekTech.macd.signal)}`}</bdi> : <Missing reason={short} />}</dd>
+        <dt><LabelTerm label="Nearest support" /></dt><dd className="az-num">{v(weekTech.support)}</dd>
+        <dt><LabelTerm label="Nearest resistance" /></dt><dd className="az-num">{v(weekTech.resistance)}</dd>
       </dl> : <p className="az-empty-line">{t('At least 30 completed weekly bars are needed; unavailable indicators are left blank.')}</p>}
 
       {scenario && (

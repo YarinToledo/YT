@@ -62,12 +62,18 @@ describe('Term: the glossary terms on the stock analysis screen and the long-ter
       'Quick ratio': 'quick_ratio',
       'Market cap': 'market_cap',
       'Return on equity': 'roe',
+      // The 25 more terms (TermGlossary2.test.ts)
+      '20-day average': 'moving_average', '50-day average': 'moving_average', '200-day average': 'moving_average',
+      '20-week average': 'moving_average', '50-week average': 'moving_average',
+      'RSI (14)': 'rsi', 'RSI': 'rsi', 'MACD': 'macd', 'MACD (12/26/9)': 'macd', 'ATR (14) · daily range': 'atr',
+      'Nearest support': 'support_resistance', 'Nearest resistance': 'support_resistance', 'Rel. volume': 'rel_volume',
+      'Win rate': 'win_rate', 'Profit factor': 'profit_factor', 'Expectancy': 'expectancy', 'Average R': 'r',
     })
     for (const l of ['Free cash flow ÷ net income', 'Cash ÷ debt', 'Gross margin change']) expect(termForLabel(l), l).toBeNull()
   })
   it('19 new terms, after the 7 from #68 (unchanged)', () => {
     expect(TERM_IDS.slice(0, 7)).toEqual(['fair_value', 'margin', 'implied_return', 'exit_pe', 'wacc', 'g', 'roe'])
-    expect(TERM_IDS.slice(7)).toEqual(COPY.map(c => c.id))
+    expect(TERM_IDS.slice(7, 26)).toEqual(COPY.map(c => c.id))
   })
   it('each definition and formula is the glossary’s, as written, in English and in Hebrew', () => {
     for (const c of COPY) {
@@ -77,7 +83,7 @@ describe('Term: the glossary terms on the stock analysis screen and the long-ter
     }
   })
   it('the terms that show a formula (a fixed list)', () => {
-    expect(TERM_IDS.filter(id => GLOSSARY[id].formula)).toEqual(['fair_value', 'margin', 'implied_return', 'exit_pe', 'roe',
+    expect(TERM_IDS.slice(0, 26).filter(id => GLOSSARY[id].formula)).toEqual(['fair_value', 'margin', 'implied_return', 'exit_pe', 'roe',
       'eps', 'pe', 'peg', 'pb', 'ev_ebitda', 'roic', 'gross_margin', 'operating_margin', 'net_margin', 'ocf_ni', 'fcf', 'div_yield',
       'debt_cap', 'debt_equity', 'current_ratio', 'quick_ratio', 'market_cap'])
     expect(GLOSSARY.ltg.formula).toBeUndefined()

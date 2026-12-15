@@ -1,5 +1,6 @@
 import ScrollableTable from '../living/ScrollableTable'
 import Explain from '../Explain'
+import Term from '../Term'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useT } from '../../lib/i18n'
@@ -369,7 +370,7 @@ function RiskCard({ ctx }: { ctx: LtCtx }) {
       {dd.rows.length > 0 && (
         <div className="table-scroll">
           <table className="lt-tri">
-            <thead><tr><th>{t('Worst year in the course tables')}</th><th className="num">{t('That year')}</th><th className="num">{t('On your total assets')}</th></tr></thead>
+            <thead><tr><th><Term id="drawdown">{t('Worst year in the course tables')}</Term></th><th className="num">{t('That year')}</th><th className="num">{t('On your total assets')}</th></tr></thead>
             <tbody>{dd.rows.map(r => (
               <tr key={r.id}><th scope="row" dir="ltr">{r.label} {r.year}</th><td className="num" dir="ltr">{signedPct(r.yearPct / 100, 2)}</td><td className="num" dir="ltr">{signedPct(r.portfolioPct / 100, 2)}</td></tr>
             ))}</tbody>

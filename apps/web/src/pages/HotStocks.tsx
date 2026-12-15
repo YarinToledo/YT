@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import Term, { LabelTerm } from '../components/Term'
 import { Link } from 'react-router-dom'
 import { planPosition } from '../lib/calc'
 import { compact, dateTime, money, pct, qty, ratio, signedPct, times } from '../lib/format'
@@ -214,7 +215,7 @@ export default function HotStocks({ section = false, onBusy }: { section?: boole
                       <div className="lev-note">
                         {lev && <>
                           {lev.factor < 0 ? t('Inverse ETF: it rises when {u} falls.', { u: lev.underlying }) + ' ' : ''}
-                          {t('Leveraged ETF: it moves about {f} of {u} each day and resets daily, so it loses value when held through choppy days. Suited to short holds; trade the underlying for longer swings.', { f: leverageLabel(lev), u: lev.underlying })}
+                          {t('Leveraged ETF: it moves about {f} of {u} each day and resets daily, so it loses value when held through choppy days. Suited to short holds; trade the underlying for longer swings.', { f: leverageLabel(lev), u: lev.underlying })} <Term id="leveraged_etf" />
                           {levBase && ' ' + t('{u} itself is also in this scan, so this is the same move twice.', { u: lev.underlying })}
                         </>}
                         {levKids.length > 0 && <>{lev ? ' ' : ''}{t('Also in this scan as a leveraged ETF: {list}', { list: levKids.map(x => x.symbol).join(', ') })}</>}
@@ -226,9 +227,9 @@ export default function HotStocks({ section = false, onBusy }: { section?: boole
                     </>}
                     details={<>
                       <dl className="res-metrics">
-                        <div><dt>{t('Rel. volume')}</dt><dd><bdi>{na(times(c.relVolume))}</bdi></dd></div>
+                        <div><dt><LabelTerm label="Rel. volume" /></dt><dd><bdi>{na(times(c.relVolume))}</bdi></dd></div>
                         <div><dt>{t('Avg volume')}</dt><dd><bdi>{na(compact(c.avgVolume))}</bdi></dd></div>
-                        <div><dt>RSI</dt><dd><bdi>{c.rsi != null && Number.isFinite(c.rsi) ? c.rsi.toFixed(0) : t('Not enough history')}</bdi></dd></div>
+                        <div><dt><LabelTerm label="RSI" /></dt><dd><bdi>{c.rsi != null && Number.isFinite(c.rsi) ? c.rsi.toFixed(0) : t('Not enough history')}</bdi></dd></div>
                         <div><dt>{t('3M')}</dt><dd><bdi>{na(signedPct(c.perf3m, 1))}</bdi></dd></div>
                         <div><dt>{t('From 52w high')}</dt><dd><bdi>{signedPct(-c.fromHigh52, 1)}</bdi></dd></div>
                         <div><dt>{t('Sort value')}</dt><dd><bdi>{c.score}</bdi></dd></div>

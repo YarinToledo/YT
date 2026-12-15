@@ -334,7 +334,7 @@ function RelativeCard({ criteria: c, price, eps, inputs, asOf, rules }: {
           <p className="hint"><span className="lt-src" dir="ltr">{src('fwdPath.mode')}</span></p>
         </>
       )}
-      <p className="hint">{t('P/E basis: adjusted TTM EPS when typed, else GAAP TTM (assumption). Score and info checks; none of them gates.')}</p>
+      <p className="hint">{t('P/E basis: adjusted TTM EPS when typed, else GAAP TTM (assumption). Score and info checks; none of them gates.')} <Term id="ttm" /></p>
     </article>
   )
 }

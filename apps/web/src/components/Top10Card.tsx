@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import Term from './Term'
 import { useStore } from '../lib/store'
 import { useLang, useT } from '../lib/i18n'
 import { compareTop10, isTop10List, parseTop10, reviewDue, type Top10List } from '../lib/top10'
@@ -37,7 +38,7 @@ export default function Top10Card() {
       <div className="card-head">
         <div>
           <h2 className="card-title">{t('Top 10 annual review')}</h2>
-          <p className="subtle">{t('From the index lesson: hold the ten largest Nasdaq-100 (QQQ) weights for the year; at the start of each year, replace names that left the ten.')}</p>
+          <p className="subtle">{t('From the index lesson: hold the ten largest Nasdaq-100 (QQQ) weights for the year; at the start of each year, replace names that left the ten.')} <Term id="qqq_spy" /></p>
         </div>
         {!editing && <button className="btn secondary sm" onClick={edit}>{t(list ? 'Update list' : 'Enter list')}</button>}
       </div>

@@ -1,6 +1,7 @@
 /** How far each lesson rule fits a company's life-cycle stage, the stage label and the value-trap notes, for display
  * only (life-cycle-stage-spec §3–§5). Nothing here changes a rule's pass/fail, score or order: the rules never read it.
  * A description of the filings, not a recommendation. All texts are English i18n keys (Hebrew in lifecycle-he.ts). */
+import type { TermId } from './glossary'
 import { LC_INFL, LC_STARTUP_REV, LC_TAX, LC_VT5_DROP, LC_VT5_SLOPE, valueTrapWarning } from './ltLifeCycle'
 import type { LtLifeCycle, LtStage } from './ltTypes'
 
@@ -85,6 +86,8 @@ export function validityOf(id: string, lc: LtLifeCycle | null | undefined): Rule
   return out
 }
 
+/** Validity notes that name a glossary term: the note gets the term's "?" (LifeCycle's ValidityNote). */
+export const NOTE_TERMS: Readonly<Record<string, TermId>> = Object.freeze({ [T.roe]: 'roa', [T.sbcGap]: 'sbc', [T.ocfYoung]: 'sbc' })
 export const VALIDITY_MARK: Readonly<Record<Validity, string>> = Object.freeze({ ok: '✓', partial: '~', no: '✗' })
 export const VALIDITY_TEXT: Readonly<Record<Validity, string>> = Object.freeze({ ok: 'Fits this stage', partial: 'Fits this stage in part', no: 'Does not fit this stage' })
 

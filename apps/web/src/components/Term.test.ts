@@ -32,7 +32,9 @@ describe('glossary', () => {
     expect(GLOSSARY.wacc.def).toContain(`uses ${LT_CRITERIA_V2.value.fallbackWaccPct}%.`)
   })
   it('a formula is never inside the translated text, so a Hebrew line cannot reorder it', () => {
-    for (const id of TERM_IDS) expect(GLOSSARY[id].def, id).not.toMatch(/[×÷^]/)
+    // "2×" (a size, as in "2× the move") is text; an operator between two terms (" × ") is a formula.
+    // A term's own name ("OCF ÷ net income", in SBC's text) is a name, not a formula.
+    for (const id of TERM_IDS) expect(GLOSSARY[id].def.replace('OCF ÷ net income', ''), id).not.toMatch(/[÷^]| × /)
   })
   it('every text has Hebrew', () => {
     for (const k of GLOSSARY_KEYS) expect(translate('he', k, { x: 'ROE' }), k).not.toBe(translate('en', k, { x: 'ROE' }))

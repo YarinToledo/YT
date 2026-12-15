@@ -17,7 +17,10 @@ import ResultCard, { ResultDataTime } from './opportunities/ResultCard'
 import EmptyStateScan from './opportunities/EmptyStateScan'
 import { groupBySymbol, type ScanRow } from '../lib/scanRows'
 import type { OpeningData } from '../lib/tws'
+import Term from './Term'
+import type { TermId } from '../lib/glossary'
 
+const STRATEGY_TERM: Record<StrategyId, TermId> = { scSwing: 'sc_swing', dayAfter: 'day_after', bollinger: 'bollinger', gap: 'gap', scm: 'scm', scr: 'scr' }
 const ORDER: StrategyId[] = ['scSwing', 'dayAfter', 'bollinger', 'gap', 'scm', 'scr']
 const RULES: Record<StrategyId, string> = {
   scSwing: 'Entry above the inside bar’s high, stop at its low; move the stop each day to the previous day’s low; target 2R–5R (lesson: 3R, 56%).',
@@ -199,7 +202,7 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
             <dl className="scan-rules">
               {ruleIds.map(s => (
                 <div key={s}>
-                  <dt>{t(STRATEGY_TAG[s])} <small className="subtle">{t(STRATEGY_TIMING[s] === 'next' ? 'For the next session' : 'Today’s movers · same-day strategy')}</small></dt>
+                  <dt><Term id={STRATEGY_TERM[s]}>{t(STRATEGY_TAG[s])}</Term> <small className="subtle">{t(STRATEGY_TIMING[s] === 'next' ? 'For the next session' : 'Today’s movers · same-day strategy')}</small></dt>
                   <dd className="hint">{t(RULES[s])}{LESSON_WIN[s] && <LessonWinRange p={LESSON_WIN[s]!.p} n={LESSON_WIN[s]!.n} />}</dd>
                 </div>
               ))}

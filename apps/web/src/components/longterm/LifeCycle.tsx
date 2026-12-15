@@ -1,8 +1,8 @@
 import { num2 } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import type { LtLifeCycle } from '../../lib/ltTypes'
-import { LabelTerm } from '../Term'
-import { roicTaxPct, stageLabel, trapNotes, VALIDITY_MARK, VALIDITY_TEXT, type RuleValidity } from '../../lib/ltValidity'
+import Term, { LabelTerm } from '../Term'
+import { NOTE_TERMS, roicTaxPct, stageLabel, trapNotes, VALIDITY_MARK, VALIDITY_TEXT, type RuleValidity } from '../../lib/ltValidity'
 
 const pct = (x: number | null) => (x == null ? '—' : `${num2(x * 100, 1)}%`)
 const pts = (x: number | null) => (x == null ? '—' : `${x > 0 ? '+' : ''}${num2(x * 100, 1)}`)
@@ -29,7 +29,7 @@ export function ValidityNote({ v }: { v: RuleValidity | null }) {
   if (v.mark === 'ok' && !v.note) return <span className="lt-validity ok inline" title={t(VALIDITY_TEXT.ok)}><span aria-hidden="true">{VALIDITY_MARK.ok}</span><span className="sr-only">{t(VALIDITY_TEXT.ok)}</span></span>
   return (
     <span className={`lt-validity ${v.mark}${v.stress ? ' stress' : ''}`}>
-      <span aria-hidden="true">{VALIDITY_MARK[v.mark]}</span> {t(VALIDITY_TEXT[v.mark])}{v.note && <>: {t(v.note)}</>}
+      <span aria-hidden="true">{VALIDITY_MARK[v.mark]}</span> {t(VALIDITY_TEXT[v.mark])}{v.note && <>: {t(v.note)}{NOTE_TERMS[v.note] && <> <Term id={NOTE_TERMS[v.note]} /></>}</>}
     </span>
   )
 }

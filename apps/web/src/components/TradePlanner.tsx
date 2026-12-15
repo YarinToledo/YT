@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useState } from 'react'
+import Term from './Term'
 import { useT } from '../lib/i18n'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { planPosition } from '../lib/calc'
@@ -166,7 +167,7 @@ const Planner = forwardRef<HTMLElement>(function Planner(_, ref) {
               ? t('Risk {r} is above your default {d}% ({v}) for this trade.', { r: money(usdNum!), d: settings.risk_per_trade_pct, v: money(defaultUsd) })
               : t('Risk {p}% is above your default {d}% for this trade.', { p: riskNum!, d: settings.risk_per_trade_pct })}</div>}
             {lowRR && <div className="warning">{t('R:R is below your {m} minimum.', { m: ratio(settings.min_reward_risk) })}</div>}
-            {result.ok && result.positionValue > usage.equity && <div className="warning">{t('Position value exceeds account equity — this would need margin.')}</div>}
+            {result.ok && result.positionValue > usage.equity && <div className="warning">{t('Position value exceeds account equity — this would need margin.')} <Term id="margin_account" /></div>}
             {block && <div className="warning block">{t('{reason}. You can still save the trade as planned.', { reason: block ?? '' })}</div>}
           </div>
         )}
