@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest'
+import { breakevenWinRate, forwardTest, latestPlans, type FtGroup } from './forwardTest'
+import { wilson } from './wilson'
+import { PLAN_STRATEGY_IDS, type Plan, type PlanStatus, type PlanStrategy, type ExitReason } from './planTypes'
+
+let seq = 0
+/** A plan with only the fields the summary reads; the rest are filler. */
+function plan(o: { strategy?: PlanStrategy; status: PlanStatus; r?: number | null; reason?: ExitReason; fill?: boolean; quality?: 'A' | 'B' | null; targetR?: number | null; key?: string; day?: string }): Plan {
+  const day = o.day ?? '2026-12-01'
+  const filled = o.fill ?? ['triggered', 'stopped', 'target', 'eod'].includes(o.status)
+  const closed = ['stopped', 'target', 'eod'].includes(o.status)
+  return {
+    key: o.key ?? `${day}:${o.strategy ?? 'scr'}:SYM${++seq}:long:0`, symbol: 'SYM', strategy: o.strategy ?? 'scr', side: 'long', seq: 0,
+    entryDay: day, lastEntryDay: day, status: o.status, quality: o.quality === undefined ? 'A' : o.quality,
+    order: { type: 'STP', entry: 10, limit: null, tif: 'DAY' }, stop: 9, target: 12, targetR: o.targetR === undefined ? 2 : o.targetR, targetKind: 'R',
+    partial: null, risk: 1, armedAt: null, entryUntil: null, exitBy: '15:55', holdSessions: null, sessionsHeld: 0, sessionN: null, refs: {}, checks: [],
+    fill: filled ? { price: 10, day, time: '10:00' } : null, triggeredAt: filled ? '10:00' : null,
+    exit: closed ? { price: 11, day, time: '15:00', reason: o.reason ?? (o.status === 'target' ? 'target' : o.status === 'stopped' ? 'stop' : 'eod'), r: o.r === undefined ? 0 : (o.r as number) } : null,
+    rNow: null, rMax: null, notes: [], track: null,
+  }
+}
+const group = (s: ReturnType<typeof forwardTest>, id: PlanStrategy) => s.strategies.find(x => x.strategy === id)!
+
+describe('latestPlans', () => {
+  it('keeps one plan per key: the one from the latest row (a multi-day plan is saved again each day)', () => {
+    const a1 = plan({ key: 'k', status: 'triggered' })
+    const a2 = plan({ key: 'k', status: 'target', r: 2 })
+    const b = plan({ status: 'stopped', r: -1 })
+    const out = latestPlans([{ day: '2026-12-02', plans: [a2] }, { day: '2026-12-01', plans: [a1, b] }])
+    expect(out.map(p => [p.key, p.status])).toEqual([['k', 'target'], [b.key, 'stopped']])
+  })
+  it('rows without plans are skipped', () => {
+    expect(latestPlans([{ day: '2026-12-01', plans: [] }])).toEqual([])
+  })
+})
+
+describe('breakevenWinRate', () => {
+  it('the win rate at which expectancy is zero: (1 + cost) ÷ (target + 1)', () => {
+    expect(breakevenWinRate(2, 0.2)).toBeCloseTo(0.4, 10)
+    expect(breakevenWinRate(2, 0)).toBeCloseTo(1 / 3, 10)
+    expect(breakevenWinRate(null, 0.2)).toBeNull()
+    expect(breakevenWinRate(2, null)).toBeNull()
+    expect(breakevenWinRate(0, 0.2)).toBeNull()
+  })
+})
+
+describe('forwardTest', () => {
+  it('counts closed trades; not triggered, open and closed-without-R apart; waiting plans not at all', () => {
+    const s = forwardTest([
+      plan({ status: 'target', r: 2 }), plan({ status: 'stopped', r: -1 }), plan({ status: 'eod', r: 0.5 }),
+      plan({ status: 'expired' }), plan({ status: 'blocked' }), plan({ status: 'near', quality: null }),
+      plan({ status: 'triggered' }),
+      plan({ status: 'eod', r: Number.NaN }),
+      plan({ status: 'waiting' }), plan({ status: 'forming' }),
+    ], 0.2)
+    const g = group(s, 'scr')
+    expect([g.n, g.notTriggered, g.open, g.noR]).toEqual([3, 3, 1, 1])
+  })
+
+  it('a win is net R above 0 (after costs); gross is kept too', () => {
+    const s = forwardTest([plan({ status: 'target', r: 2 }), plan({ status: 'eod', r: 0.1 }), plan({ status: 'stopped', r: -1 })], 0.2)
+    const g = group(s, 'scr')
+    // 0.1R gross is −0.1R net: a loss
+    expect([g.wins, g.n]).toEqual([1, 3])
+    expect(g.winRate).toBeCloseTo(1 / 3, 10)
+    expect(g.grossAvg).toBeCloseTo((2 + 0.1 - 1) / 3, 10)
+    expect(g.netAvg).toBeCloseTo((2 + 0.1 - 1) / 3 - 0.2, 10)
+    expect(g.netTotal).toBeCloseTo(2 + 0.1 - 1 - 0.6, 10)
+    expect(g.range).toEqual(wilson(1 / 3, 3))
+    expect(g.small).toBe(true)
+  })
+
+  it('without a cost (no risk unit) the net numbers and the win rate are not checked (null), the gross stays', () => {
+    const g = group(forwardTest([plan({ status: 'target', r: 2 })], null), 'scr')
+    expect([g.n, g.wins, g.winRate, g.range, g.netAvg, g.netTotal, g.breakeven]).toEqual([1, null, null, null, null, null, null])
+    expect(g.grossAvg).toBe(2)
+  })
+
+  it('breakeven only when all the trades share one target; else not checked', () => {
+    expect(group(forwardTest([plan({ status: 'target', r: 2 }), plan({ status: 'stopped', r: -1 })], 0.2), 'scr').breakeven).toBeCloseTo(0.4, 10)
+    expect(group(forwardTest([plan({ status: 'target', r: 2 }), plan({ status: 'stopped', r: -1, targetR: 1.5 })], 0.2), 'scr').breakeven).toBeNull()
+    expect(group(forwardTest([plan({ status: 'eod', r: 0.3, targetR: null })], 0.2), 'scr').breakeven).toBeNull()
+  })
+
+  it('splits by quality A and B inside each strategy', () => {
+    const g = group(forwardTest([plan({ status: 'target', r: 2, quality: 'A' }), plan({ status: 'stopped', r: -1, quality: 'B' }), plan({ status: 'stopped', r: -1, quality: 'B' })], 0.2), 'scr')
+    expect([g.byQuality.A.n, g.byQuality.A.wins, g.byQuality.B.n, g.byQuality.B.wins]).toEqual([1, 1, 2, 0])
+  })
+
+  it('every strategy is listed; the most trades first, then the strategy order; none = an empty group', () => {
+    const s = forwardTest([
+      plan({ strategy: 'gap', status: 'target', r: 2 }),
+      plan({ strategy: 'scr', status: 'stopped', r: -1 }), plan({ strategy: 'scr', status: 'stopped', r: -1 }),
+    ], 0.2)
+    expect(s.strategies.map(x => x.strategy).sort()).toEqual([...PLAN_STRATEGY_IDS].sort())
+    expect(s.strategies.slice(0, 2).map(x => x.strategy)).toEqual(['scr', 'gap'])
+    const empty = s.strategies[2]
+    expect([empty.n, empty.winRate, empty.grossAvg, empty.netTotal, empty.range]).toEqual([0, null, null, 0, null])
+    const rest = s.strategies.slice(2).map(x => x.strategy)
+    expect(rest).toEqual(PLAN_STRATEGY_IDS.filter(id => id !== 'scr' && id !== 'gap'))
+  })
+
+  it('small sample below 20 trades', () => {
+    const many = Array.from({ length: 20 }, () => plan({ status: 'target', r: 2 }))
+    expect(group(forwardTest(many, 0.2), 'scr').small).toBe(false)
+    expect(group(forwardTest(many.slice(1), 0.2), 'scr').small).toBe(true)
+  })
+
+  it('the span of days read (first and last entry day of the plans)', () => {
+    const s = forwardTest([plan({ status: 'target', r: 2, day: '2026-11-20' }), plan({ status: 'expired', day: '2026-12-10' })], 0.2)
+    expect(s.days).toEqual({ first: '2026-11-20', last: '2026-12-10' })
+    expect(forwardTest([], 0.2).days).toBeNull()
+  })
+
+  it('snapshot: a fixed sample, every number', () => {
+    const s = forwardTest([
+      plan({ strategy: 'gap', status: 'target', r: 2, quality: 'A' }),
+      plan({ strategy: 'gap', status: 'stopped', r: -1, quality: 'A' }),
+      plan({ strategy: 'gap', status: 'eod', r: 0.6, quality: 'B' }),
+      plan({ strategy: 'gap', status: 'stopped', r: -1.1, quality: 'B' }),
+      plan({ strategy: 'gap', status: 'expired' }),
+      plan({ strategy: 'gap', status: 'triggered' }),
+    ], 0.2)
+    const g = group(s, 'gap')
+    const round = (x: number | null) => (x == null ? null : Math.round(x * 1e4) / 1e4)
+    const pick = (x: FtGroup) => ({ n: x.n, wins: x.wins, winRate: round(x.winRate), lo: round(x.range?.lo ?? null), hi: round(x.range?.hi ?? null),
+      grossAvg: round(x.grossAvg), netAvg: round(x.netAvg), netTotal: round(x.netTotal), breakeven: round(x.breakeven), small: x.small })
+    expect({ all: pick(g), A: pick(g.byQuality.A), B: pick(g.byQuality.B), notTriggered: g.notTriggered, open: g.open, noR: g.noR }).toEqual({
+      all: { n: 4, wins: 2, winRate: 0.5, lo: 0.15, hi: 0.85, grossAvg: 0.125, netAvg: -0.075, netTotal: -0.3, breakeven: 0.4, small: true },
+      A: { n: 2, wins: 1, winRate: 0.5, lo: 0.0945, hi: 0.9055, grossAvg: 0.5, netAvg: 0.3, netTotal: 0.6, breakeven: 0.4, small: true },
+      B: { n: 2, wins: 1, winRate: 0.5, lo: 0.0945, hi: 0.9055, grossAvg: -0.25, netAvg: -0.45, netTotal: -0.9, breakeven: 0.4, small: true },
+      notTriggered: 1, open: 1, noR: 0,
+    })
+  })
+})
