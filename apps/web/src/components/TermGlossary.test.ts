@@ -39,6 +39,31 @@ const code = (readdirSync(root, { recursive: true, withFileTypes: true }) as imp
 const render = (label: string) => renderToStaticMarkup(createElement(LangProvider, null, createElement(LabelTerm, { label, defaultOpen: true })))
 
 describe('Term: the glossary terms on the stock analysis screen and the long-term stock tab', () => {
+  it('TERM_LABELS, the whole map (qa on #92): a label moved to another term or dropped fails here', () => {
+    expect(TERM_LABELS).toEqual({
+      'EPS': 'eps', 'EPS (diluted)': 'eps', 'GAAP EPS': 'eps', 'FY1 EPS': 'eps', 'FY2 EPS': 'eps',
+      'P/E': 'pe', 'Forward P/E': 'pe', 'Sector forward P/E': 'pe', 'P/E against the sector': 'pe',
+      'PEG': 'peg',
+      'Long-term EPS growth (%/year)': 'ltg', 'Long-term growth': 'ltg',
+      'P/B': 'pb',
+      'EV/EBITDA': 'ev_ebitda',
+      'ROIC (approximate, {p}% tax assumed)': 'roic',
+      'Gross margin': 'gross_margin',
+      'Operating margin': 'operating_margin',
+      'Net margin': 'net_margin', 'Net margin (annual report)': 'net_margin', 'Net margin at or above the sector median': 'net_margin',
+      'GAAP and adjusted EPS close together': 'gaap_adj', 'Adjusted EPS': 'gaap_adj',
+      'OCF ÷ net income': 'ocf_ni', 'Operating cash flow ÷ net income': 'ocf_ni',
+      'Free cash flow yield': 'fcf',
+      'Dividend yield': 'div_yield',
+      'Debt ÷ market cap': 'debt_cap', 'Debt': 'debt_cap',
+      'Debt / equity': 'debt_equity',
+      'Current ratio': 'current_ratio',
+      'Quick ratio': 'quick_ratio',
+      'Market cap': 'market_cap',
+      'Return on equity': 'roe',
+    })
+    for (const l of ['Free cash flow ÷ net income', 'Cash ÷ debt', 'Gross margin change']) expect(termForLabel(l), l).toBeNull()
+  })
   it('19 new terms, after the 7 from #68 (unchanged)', () => {
     expect(TERM_IDS.slice(0, 7)).toEqual(['fair_value', 'margin', 'implied_return', 'exit_pe', 'wacc', 'g', 'roe'])
     expect(TERM_IDS.slice(7)).toEqual(COPY.map(c => c.id))
@@ -81,6 +106,8 @@ describe('Term: the glossary terms on the stock analysis screen and the long-ter
     const lc = src('./longterm/LifeCycle.tsx')
     expect(lc).toContain(`<dt><LabelTerm label="Operating margin" /></dt>`)
     expect(lc).toContain(`<dt><LabelTerm label="ROIC (approximate, {p}% tax assumed)" vars={{ p: roicTaxPct() }} /></dt>`)
-    expect(lc).toContain(`<dt><LabelTerm label="Free cash flow ÷ net income" /></dt>`)
+    // FCF ÷ net income is a ratio, not FCF: its row has no "?" (qa on #92).
+    expect(lc).toContain(`<dt>{t('Free cash flow ÷ net income')}</dt>`)
+    expect(lc).not.toContain(`<LabelTerm label="Free cash flow ÷ net income"`)
   })
 })

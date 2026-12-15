@@ -144,7 +144,8 @@ export const GLOSSARY_KEYS: readonly string[] = [
 ]
 
 /** Site labels (the glossary's keys, as the site writes them, before t()) → their term. Glossary keys that are not a
- * label in the code are left out. A label not listed gets no "?". */
+ * label in the code are left out, and so are labels that do not go through LabelTerm ("Cash ÷ debt", "Gross margin
+ * change") or whose meaning is not the term's ("Free cash flow ÷ net income" is a ratio, not FCF). No label → no "?". */
 export const TERM_LABELS: Readonly<Record<string, TermId>> = {
   "EPS": 'eps',
   "EPS (diluted)": 'eps',
@@ -162,7 +163,6 @@ export const TERM_LABELS: Readonly<Record<string, TermId>> = {
   "EV/EBITDA": 'ev_ebitda',
   "ROIC (approximate, {p}% tax assumed)": 'roic',
   "Gross margin": 'gross_margin',
-  "Gross margin change": 'gross_margin',
   "Operating margin": 'operating_margin',
   "Net margin": 'net_margin',
   "Net margin (annual report)": 'net_margin',
@@ -172,11 +172,9 @@ export const TERM_LABELS: Readonly<Record<string, TermId>> = {
   "OCF ÷ net income": 'ocf_ni',
   "Operating cash flow ÷ net income": 'ocf_ni',
   "Free cash flow yield": 'fcf',
-  "Free cash flow ÷ net income": 'fcf',
   "Dividend yield": 'div_yield',
   "Debt ÷ market cap": 'debt_cap',
   "Debt": 'debt_cap',
-  "Cash ÷ debt": 'debt_cap',
   "Debt / equity": 'debt_equity',
   "Current ratio": 'current_ratio',
   "Quick ratio": 'quick_ratio',
