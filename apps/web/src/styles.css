@@ -1522,3 +1522,11 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
 .lt-implied-num{font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap}
 .lt-implied-range{font-size:12px;color:var(--muted)}
 .lt-implied .hint{flex-basis:100%;margin:2px 0 0}
+/* Scenarios (components/longterm/Scenarios.tsx): the inputs sit under the name so three numbers fit a phone. */
+.lt-scenarios{margin-top:14px}
+.lt-scenarios h4{margin:0 0 4px;font-size:14px}
+.lt-scenarios .scn-in{display:block;font-size:11px;font-weight:400;color:var(--muted);white-space:normal}
+.lt-scenarios th,.lt-scenarios td{padding:6px 4px}
+.lt-scenarios thead th{white-space:normal;font-size:11px;vertical-align:bottom}
+.lt-scenarios .scn-base th,.lt-scenarios .scn-base td{font-weight:700}
+.lt-scenarios .scn-sust{display:block;font-size:11px;font-weight:400;color:#e7c98c;white-space:normal}
