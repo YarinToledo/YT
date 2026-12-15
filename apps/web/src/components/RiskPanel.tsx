@@ -1,6 +1,6 @@
 import { money, ratio } from '../lib/format'
 import { useT } from '../lib/i18n'
-import { missingExitSince, missingExitTrades, plannedRR, startOfDay, startOfWeek } from '../lib/calc'
+import { missingExitSince, missingExitTrades, openRiskCap, openRiskOver, plannedRR, startOfDay, startOfWeek } from '../lib/calc'
 import MissingExitNote from './MissingExitNote'
 import { useStore } from '../lib/store'
 
@@ -25,6 +25,8 @@ export default function RiskPanel() {
   const avgRR = rrs.length ? rrs.reduce((a, b) => a + b, 0) / rrs.length : null
 
   const locked = u.noCapital || u.dailyLocked || u.weeklyLocked
+  const cap = openRiskCap(u, s)
+  const over = openRiskOver(u, s)
   // Closed trades without an exit price are left out of the daily and weekly loss (their result is unknown): never let
   // those rows read as a confident $0 without saying so. The lock rule itself is unchanged.
   const now = new Date()
@@ -36,8 +38,9 @@ export default function RiskPanel() {
       <div className="card-head"><div className="card-title">{t('Risk Control')}</div><span className="subtle">{t('Live usage')}</span></div>
       <div className="risk-list">
         <div>
-          <div className="risk-row"><span>{t('Open risk · {a}/{b} positions', { a: u.openCount, b: s.max_open_positions })}</span><b dir="ltr">{money(u.openRisk)} / {money(u.riskPerTrade * s.max_open_positions)}</b></div>
-          <Bar value={u.openRisk} max={u.riskPerTrade * s.max_open_positions} />
+          <div className="risk-row"><span>{t('Open risk · {a}/{b} positions', { a: u.openCount, b: s.max_open_positions })}</span><b dir="ltr" className={over ? 'warn' : ''}>{money(u.openRisk)} / {money(cap)}</b></div>
+          <Bar value={u.openRisk} max={cap} />
+          {over && <p className="warning block" role="alert">{t('Open risk is above the limit: {risk} of {limit}', { risk: money(u.openRisk), limit: money(cap) })}</p>}
         </div>
         <div>
           <div className="risk-row"><span>{t('Daily loss · limit {v}%', { v: s.daily_loss_limit_pct })}</span><b dir="ltr">{money(u.dailyLoss)} / {money(u.dailyLimit)}</b></div>
