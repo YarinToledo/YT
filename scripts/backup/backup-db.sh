@@ -99,7 +99,7 @@ TABLES=(
   account_settings trades watchlist cash_flows
   research_drafts research_policies research_decisions research_reviews research_theses
   lt_criteria lt_inputs lt_sector_medians
-  market_signals plan_alerts
+  market_signals plan_alerts plan_results
 )
 TABLE_ARGS=()
 for t in "${TABLES[@]}"; do TABLE_ARGS+=(--table "public.$t"); done
