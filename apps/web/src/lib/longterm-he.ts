@@ -188,6 +188,8 @@ export const LONGTERM_HE: Record<string, string> = {
   'Cost of equity, ke (%)': 'עלות ההון העצמי, ke (%)',
   'Type a ke to compute it: there is no default.': 'מזינים ke כדי לחשב: אין ברירת מחדל.',
   'ke must be above g.': 'ה־ke צריך להיות גבוה מ־g.',
+  'Type ke as a number, in percent.': 'מזינים ke כמספר, באחוזים.',
+  'Not available (different reporting currency)': 'לא זמין (מטבע דיווח שונה)',
   'Not available in the SEC data we read': 'לא זמין בנתוני SEC שאנחנו קוראים',
   'For banks and insurers, debt, OCF/NI and the liquidity ratios (S9–S12) do not apply: debt is their raw material. The results are unchanged (Damodaran, LB-10).': 'בבנקים ובמבטחות, חוב, OCF/NI ויחסי הנזילות (S9–S12) לא רלוונטיים: החוב הוא חומר הגלם. התוצאות לא משתנות (Damodaran, ‏LB-10).',
   'Not relevant for banks and insurers: debt is their raw material (Damodaran, LB-10).': 'לא רלוונטי לבנקים ולמבטחות: החוב הוא חומר הגלם (Damodaran, ‏LB-10).',
