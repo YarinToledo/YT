@@ -27,7 +27,7 @@ ORB=1 (default 0): the Opening Range Breakout at 09:36 (orb.py). It is not a cou
 DAY_PLAN=1 (default 0, until the `day-plan` function and its migration are deployed):
   - 09:35:20 gap job: gap scanners, then every 60 s until the 09:30 bar is complete (≈09:50 with delayed data; gives up
     at 10:30), 5-minute bars of the gap candidates, the plan symbols and SPY → "session_bars" → `day-plan live`.
-  - every 5 minutes (boundary + 20 s) to 16:15: 5-minute bars of the symbols in focus (plan symbols, SPY, gap
+  - every CYCLE_MIN minutes, 15 by default (boundary + 20 s) to 16:15: 5-minute bars of the symbols in focus (plan symbols, SPY, gap
     candidates, day-plan's watch hints, discovered movers) → "session_bars" → `day-plan live`, then a heartbeat.
   - every 10 minutes 09:45–15:30: discovery with the gainers/losers scan; movers of ±8% join the focus (Spring).
   - 16:20:20 final sweep → `day-plan eod` (symbols without a request slot are fetched again every 5 minutes first);
@@ -106,6 +106,7 @@ class Settings:
     day_plan: bool = False      # DAY_PLAN=1: session_bars, the gap job, the cycle and the day-plan function calls
     hist_cap_10m: int = 54      # HIST_CAP_10M: historical requests per 10 minutes (A: IBKR's limit is 60)
     alerts: bool = True         # ALERTS=0: no Telegram messages
+    cycle_min: int = 15         # CYCLE_MIN: minutes between cycles (5, 10 or 15); hot and discovery follow it
     backup_source: str = ""     # BACKUP_SOURCE: backup bars while IBKR gives none (backup.py; no provider registered yet)
 
 
@@ -126,7 +127,13 @@ def _int(env: Mapping[str, str], name: str, default: int, low: int = 1) -> int:
 def settings_from_env(env: Mapping[str, str]) -> Settings:
     return Settings(orb=_flag(env, "ORB", False), day_plan=_flag(env, "DAY_PLAN", False),
                     hist_cap_10m=_int(env, "HIST_CAP_10M", 54), alerts=env.get("ALERTS", "1").strip() != "0",
-                    backup_source=env.get("BACKUP_SOURCE", "").strip())
+                    backup_source=env.get("BACKUP_SOURCE", "").strip(), cycle_min=_cycle_min(env))
+
+
+def _cycle_min(env: Mapping[str, str]) -> int:
+    """CYCLE_MIN: 5, 10 or 15; anything else is 15. The data is 15–20 minutes late, so a faster cycle buys little."""
+    raw = env.get("CYCLE_MIN", "").strip()
+    return int(raw) if raw in ("5", "10", "15") else 15
 
 
 CFG = settings_from_env(os.environ)
@@ -153,8 +160,8 @@ TICK_S = 5
 RECONNECT_FIRST_S = 30   # TWS unreachable: the next attempt after 30 s, then …
 RECONNECT_MAX_S = 60     # … every minute: a local port check, and TWS opened by hand is picked up quickly
 BLOCK_PROBE_S = 60       # data held by another login: one SPY request this often on a session day (A) …
+BLOCK_PROBE_MAX_S = 300  # … backing off to this during a long block …
 BLOCK_PROBE_IDLE_S = 900  # … and this often when no job is waiting for data (A)
-HOT_EVERY = timedelta(minutes=10)
 OPENING_END = time(10, 0)  # the opening bars are 09:30–09:55: complete once the data clock passes 10:00
 DAILY_CANDIDATES = int(os.environ.get("DAILY_CANDIDATES", "40"))
 # Always included in the daily scan: the index ETFs (Bollinger lesson) plus any symbols you list.
@@ -181,13 +188,14 @@ GL_ROWS = 15          # rows per gainers/losers scanner (A)
 GAP_MIN_PRICE = 5     # A (spec §1)
 GAP_PER_SIDE = 8      # at most 8 gap-up and 8 gap-down candidates
 PLAN_CAP = 14         # plan symbols polled every 10 minutes, SPY included (spec §1 budget table)
-CYCLE_MAX = 24        # symbols fetched per 5-minute cycle at most (A)
+CYCLE_MAX = 24        # symbols fetched per cycle at most (A)
 DISCOVERY_MAX = 3     # new names checked per discovery run
 PIN_TTL = timedelta(hours=24)       # plan symbols and SPY: the whole day
 ENGINE_TTL = timedelta(minutes=30)  # day-plan watch hints and gap candidates lapse unless renewed (A)
 MOVER_TTL = timedelta(minutes=60)   # discovered movers lapse unless the scanner or day-plan renews them (A)
 RECHECK = timedelta(minutes=60)     # a discovered name is checked again after this, unless it became a mover (A)
-HOT_HELD_AGE = timedelta(minutes=10)  # hot snapshot: bars the cycle fetched this recently need no new request
+CATCH_UP_START = timedelta(minutes=5)  # a cycle started this soon after a block cleared is the catch-up the opening waits for
+HELD_SLACK = timedelta(minutes=2)  # hot snapshot: bars the last cycle fetched (cycle + this) need no new request
 FINAL_WINDOW = timedelta(hours=2)   # the final sweep retries until close + 20 min + this
 LIVE_SYMBOLS = 40                   # day-plan reads session_bars for up to 40 symbols (spec §2)
 SOURCE_RANK = {"plan": 2, "gap": 3, "mover": 4, "engine": 5}  # after SPY (0) and the plan symbols (1)
@@ -204,7 +212,9 @@ LT_SHARED_WAIT = 15 * 60       # an evening long-term request waits this long fo
 LINK = {"ok": True}  # False after TWS reports it lost its connection to IBKR (1100), until 1101/1102
 # on: IBKR refuses data because the same user is logged in from another address (the paper login shares the live one's
 # data). TWS itself stays connected, so nothing else tells. Cleared by a probe that brings bars, or by a new connection.
-BLOCK: dict = {"on": False, "since": None}
+# tries: probes sent during this block (probe_every backs off); cleared: when the last block ended (naive ET), for the
+# catch-up cycle that goes before the opening bars.
+BLOCK: dict = {"on": False, "since": None, "tries": 0, "cleared": None}
 LIVE = {"why": ""}  # set while the worker refuses the TWS session as not paper (not_paper), cleared on a paper connect
 # The heartbeat's `conn` (conn_state) and when it last changed: the watchdog alerts on a state held for some minutes.
 CONN: dict = {"state": "ok", "since": None}
@@ -723,7 +733,8 @@ def is_block_error(code: int, message: str = "") -> bool:
 def unblock(why: str) -> None:
     if BLOCK["on"]:
         log.info("market data is back (%s) after %d minutes", why, (wall_et() - BLOCK["since"]).total_seconds() // 60)
-    BLOCK.update(on=False, since=None)
+        BLOCK.update(cleared=wall_et().replace(tzinfo=None))
+    BLOCK.update(on=False, since=None, tries=0)
 
 
 def usable(ib: IB) -> bool:
@@ -737,7 +748,7 @@ def on_ib_error(req_id: int, code: int, message: str, contract=None) -> None:
     d = CURRENT.get("day")
     if is_block_error(code, message):
         if not BLOCK["on"]:
-            BLOCK.update(on=True, since=wall_et())
+            BLOCK.update(on=True, since=wall_et(), tries=0)
             log.warning("IBKR gives the market data to another login (%d): the account is open on another device. Jobs "
                         "wait; checking every %d s until the data is back", code, BLOCK_PROBE_S)
             note_error(d, "market data held by another IBKR login")
@@ -870,10 +881,25 @@ def hot_item(today_bars: list[Bar], prev_close: float | None) -> dict:
     }
 
 
+def every(cfg: Settings | None = None) -> timedelta:
+    """The cycle's interval; hot and discovery run at the same pace."""
+    return timedelta(minutes=(cfg or CFG).cycle_min)
+
+
+def side_every(cfg: Settings | None = None) -> timedelta:
+    """Hot and discovery: the cycle's pace, but never more often than every 10 minutes (as before CYCLE_MIN)."""
+    return max(timedelta(minutes=10), every(cfg))
+
+
+def slot_at(now: datetime, jt: JobTimes, cfg: Settings | None = None) -> int | None:
+    return cycle_slot(now, jt, every(cfg))
+
+
 def held_item(d: Day, sym: str, now: datetime) -> dict | None:
-    """DAY_PLAN=1: the item from bars the cycle fetched in the last HOT_HELD_AGE, when the previous close is known."""
+    """DAY_PLAN=1: the item from bars the last cycle fetched (one interval plus HELD_SLACK), when the previous close is
+    known."""
     held, pc = d.held.get(sym), d.prev_close.get(sym)
-    if held is None or pc is None or not held[0] or now - held[1] > HOT_HELD_AGE:
+    if held is None or pc is None or not held[0] or now - held[1] > every() + HELD_SLACK:
         return None
     return hot_item(held[0], pc[0])
 
@@ -1282,7 +1308,7 @@ async def job_gap(ib: IB, d: Day, now: datetime) -> None:
     await live_call(d, "live", ranked(d, got)[:LIVE_SYMBOLS], now)
     d.done.add("gap")
     if d.times is not None:  # these bars are fresh: the cycle starts at the next 5-minute boundary
-        d.last_slot = cycle_slot(now_et(), d.times)
+        d.last_slot = slot_at(now_et(), d.times)
     record(d, "gap", len(names))
     late = deferred + deferred_plan
     log.info("gap job: %d rows (%d gap candidates)%s", len(rows), len(names),
@@ -1310,10 +1336,10 @@ async def job_cycle(ib: IB, d: Day, now: datetime) -> None:
 def backup_due(now: datetime, d: Day, src: BarSource | None, *, usable_now: bool,
                busy: Callable[[str], bool] = lambda name: False) -> bool:
     """A backup fetch now: a source is configured, IBKR gives no data, DAY_PLAN=1, inside the cycle window of a session
-    day, once per 5-minute slot, and not while one is running."""
+    day, once per cycle slot, and not while one is running."""
     if src is None or usable_now or not CFG.day_plan or d.times is None or busy("backup"):
         return False
-    slot = cycle_slot(now, d.times)
+    slot = slot_at(now, d.times)
     return slot is not None and slot != d.backup_slot
 
 
@@ -1325,7 +1351,7 @@ async def job_backup(src: BarSource, d: Day, now: datetime) -> None:
         got = await src.bars_5m(symbols, d.day)
     except Exception as e:
         if not BACKUP["failing"]:
-            log.warning("backup source %s failed: %s; trying again every 5 minutes", src.name, str(e) or type(e).__name__)
+            log.warning("backup source %s failed: %s; trying again next cycle", src.name, str(e) or type(e).__name__)
         BACKUP["failing"] = True
         return
     if BACKUP["failing"]:
@@ -1538,11 +1564,15 @@ def probe_every(now: datetime, d: Day) -> timedelta:
     """How often to ask whether the data is back: often from the open until the evening jobs end, else rarely."""
     jt = d.times
     busy = jt is not None and jt.open <= now < jt.scan[1]
-    return timedelta(seconds=BLOCK_PROBE_S if busy else BLOCK_PROBE_IDLE_S)
+    if not busy:
+        return timedelta(seconds=BLOCK_PROBE_IDLE_S)
+    tries = BLOCK.get("tries", 0)  # 60 s three times, then 2, 4, 5 minutes: a long block costs few request slots
+    return timedelta(seconds=BLOCK_PROBE_S if tries < 3 else min(BLOCK_PROBE_MAX_S, BLOCK_PROBE_S * 2 ** (tries - 2)))
 
 
 async def job_probe(ib: IB) -> None:
     """While another login holds the data: one SPY request; bars mean it is back."""
+    BLOCK["tries"] = BLOCK.get("tries", 0) + 1
     got = await hist(ib, stock("SPY"), "1 D", "5 mins", P1, probe=True)
     if got and got[0]:
         unblock("SPY bars arrived")
@@ -1576,9 +1606,16 @@ def due_jobs(now: datetime, d: Day, cfg: Settings, busy: Callable[[str], bool] =
     out = []
     if cfg.orb and "orb" not in d.done and inside(jt.orb) and since("orb", timedelta(minutes=3)):
         out.append("orb")
-    if jt.hot[0] <= now <= jt.hot[1] and since("hot", HOT_EVERY) and not waits("hot", HOT_EVERY):
+    pace, side = every(cfg), side_every(cfg)
+    if jt.hot[0] <= now <= jt.hot[1] and since("hot", side) and not waits("hot", side):
         out.append("hot")
-    if "opening" not in d.done and inside((jt.opening[0], opening_until(d))) and since("opening", timedelta(minutes=5)):
+    # data back after a block: one catch-up cycle at once, and the opening bars wait for it (the plan symbols first)
+    cleared, last_cycle = BLOCK.get("cleared"), d.last_try.get("cycle", datetime.min)
+    in_window = cleared is not None and jt.cycle[0] <= cleared <= jt.cycle[1]
+    catch_up = cfg.day_plan and in_window and last_cycle < cleared and "gap" in d.done
+    catching_up = catch_up or (in_window and busy("cycle") and timedelta(0) <= last_cycle - cleared < CATCH_UP_START)
+    if ("opening" not in d.done and inside((jt.opening[0], opening_until(d))) and since("opening", timedelta(minutes=5))
+            and not catching_up):
         out.append("opening")
     if "daily" not in d.done and inside(jt.scan) and since("daily", timedelta(minutes=10)):
         out.append("daily")
@@ -1587,11 +1624,10 @@ def due_jobs(now: datetime, d: Day, cfg: Settings, busy: Callable[[str], bool] =
         if gap_pending and now >= jt.gap[0] and since("gap", timedelta(seconds=60)):
             out.append("gap")
         if not gap_pending and not busy("gap"):
-            slot = cycle_slot(now, jt)
-            if slot is not None and slot != d.last_slot:
+            slot = cycle_slot(now, jt, pace)
+            if (slot is not None and slot != d.last_slot) or (catch_up and jt.cycle[0] <= now <= jt.cycle[1]):
                 out.append("cycle")
-            every = timedelta(minutes=10)
-            if inside(jt.discovery) and since("discovery", every) and not waits("discovery", every):
+            if inside(jt.discovery) and since("discovery", side) and not waits("discovery", side):
                 out.append("discovery")
         if ("final" not in d.done and inside((jt.final_at, jt.final_at + FINAL_WINDOW)) and not busy("cycle")
                 and since("final", timedelta(minutes=5))):
@@ -1894,13 +1930,13 @@ async def main() -> None:
             for name in due_jobs(now, d, CFG, jobs.busy):
                 d.last_try[name] = now
                 if name == "cycle" and d.times is not None:
-                    d.last_slot = cycle_slot(now, d.times)
+                    d.last_slot = slot_at(now, d.times)
                 jobs.start(name, run_job(name, ib, d, now), JOB_TIMEOUTS.get(name, JOB_TIMEOUT))
             if lt_prices_due(now, d, jobs.busy):
                 d.last_try["lt_prices"] = now
                 jobs.start("lt_prices", job_lt_prices(ib, d), run_timeout(now))
         if backup_due(now, d, BACKUP["src"], usable_now=ok, busy=jobs.busy):
-            d.backup_slot = cycle_slot(now, d.times)
+            d.backup_slot = slot_at(now, d.times)
             jobs.start("backup", job_backup(BACKUP["src"], d, now), JOB_TIMEOUT)
 
         await asyncio.sleep(TICK_S)
