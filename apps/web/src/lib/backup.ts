@@ -20,6 +20,8 @@ export const BACKUP_TABLES: Record<string, string[]> = {
   lt_criteria: ['id'],
   lt_inputs: ['id'],
   lt_sector_medians: ['id'],
+  lt_saved_scans: ['id'],
+  lt_scan_runs: ['scan_id', 'id'],
 }
 
 type Row = Record<string, unknown>

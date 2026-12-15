@@ -98,7 +98,7 @@ fi
 TABLES=(
   account_settings trades watchlist cash_flows
   research_drafts research_policies research_decisions research_reviews research_theses
-  lt_criteria lt_inputs lt_sector_medians
+  lt_criteria lt_inputs lt_sector_medians lt_saved_scans lt_scan_runs
   market_signals plan_alerts plan_results
 )
 TABLE_ARGS=()
