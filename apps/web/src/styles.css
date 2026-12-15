@@ -1523,6 +1523,10 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
 .lt-implied-num{font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap}
 .lt-implied-range{font-size:12px;color:var(--muted)}
 .lt-implied .hint{flex-basis:100%;margin:2px 0 0}
+/* Reverse DCF under it (components/longterm/ReverseDcf.tsx): information only, no colour on the number. */
+.lt-info-chip{display:inline-block;margin-inline-start:6px;padding:0 6px;border:1px solid var(--line);border-radius:999px;font-size:11px;color:var(--muted)}
+.lt-reverse-sub{flex-basis:100%;font-size:13px}
+.lt-reverse-flags{flex-basis:100%;margin:2px 0 0;padding:0;list-style:none;font-size:12px;color:#e7c98c}
 /* Scenarios (components/longterm/Scenarios.tsx): the inputs sit under the name so three numbers fit a phone. */
 .lt-scenarios{margin-top:14px}
 .lt-scenarios h4{margin:0 0 4px;font-size:14px}

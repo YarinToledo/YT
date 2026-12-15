@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import ValueCard from './ValueCard'
 import ImpliedHeadline from './ImpliedHeadline'
+import ReverseDcf from './ReverseDcf'
 import IndustryCard from './IndustryCard'
 import { FIN_RULE_IDS, INDUSTRY_TEXT } from '../../lib/ltIndustryView'
 import InputsForm from './InputsForm'
@@ -253,6 +254,7 @@ function StockView({ ctx, s, screen }: { ctx: LtCtx; s: string; screen: LtScreen
           <dt>{t('P/E today')}</dt><dd dir="ltr">{px != null && eps.eps != null && eps.eps > 0 ? num2(px / eps.eps, 1) : '—'}</dd>
         </dl>
         <ImpliedHeadline outcome={outcome} />
+        <ReverseDcf outcome={outcome} price={px} minMarginPct={ctx.criteria.value.minMarginPct} checkAt={ctx.criteria.value.checkAt} sust={sustainProp(m?.gs)?.gs ?? null} hist={m?.lc ?? null} />
         {px == null && (
           <div className="field lt-typed-price">
             <label htmlFor="lt-typed-price">{t('No price loaded. Type one to run the calculator (not saved).')}</label>
