@@ -10,13 +10,26 @@ const strip = (h: string) => h.replace(/[⁦-⁩]/g, '')
 const html = (p: number, n: number | null) => strip(renderToStaticMarkup(createElement(LangProvider, null, createElement(LessonWinRange, { p, n }))))
 
 describe('the lessons’ win rates in the scanner get n and a Wilson range (in-product.md gap 6; spec §ד)', () => {
-  it('the figures are the lessons’: SC Swing 56% over 53 trades; Day After 61% with no n', () => {
-    expect(LESSON_WIN).toEqual({ scSwing: { p: 0.56, n: 53 }, dayAfter: { p: 0.61, n: null } })
+  it('the figures are the lessons’: SC Swing 56%, Day After 61%; n is not verified for either (research: the 53 has no source)', () => {
+    expect(LESSON_WIN).toEqual({ scSwing: { p: 0.56, n: null }, dayAfter: { p: 0.61, n: null } })
     expect(EXAMPLE_N).toEqual([20, 50, 100])
   })
   it('with n: the range and n, as in the analytics (WinRange)', () => {
     expect(html(0.56, 53)).toContain('range 43%–69% · n=53')
     expect(html(0.56, 53)).not.toContain('small sample')
+  })
+  it('n = 0 is a known n (no sample), not "n not known"', () => {
+    const h = html(0.56, 0)
+    expect(h).toContain('no sample')
+    expect(h).not.toContain('n not known')
+  })
+  it('the rule text no longer says "over 53 trades", in English or Hebrew', () => {
+    const src = readFileSync(new URL('./StrategyScanCard.tsx', import.meta.url), 'utf8')
+    const he = readFileSync(new URL('../lib/strategyscan-he.ts', import.meta.url), 'utf8')
+    expect(src).not.toMatch(/53 trades/)
+    expect(he).not.toMatch(/53 trades|53 עסקאות/)
+    expect(src).toContain('(lesson: 3R, 56%).')
+    expect(translate('he', 'Entry above the inside bar’s high, stop at its low; move the stop each day to the previous day’s low; target 2R–5R (lesson: 3R, 56%).')).toContain('(בשיעור: 3R, 56% הצלחה).')
   })
   it('without n: "n not known", with the range at n = 20, 50 and 100 (the spec’s fixed wording)', () => {
     const h = html(0.56, null)

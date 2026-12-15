@@ -25,8 +25,8 @@ export const WILSON_KEYS: readonly string[] = [
 ]
 
 /** Win rates the lessons state in the scanner's strategy rules (StrategyScanCard RULES), with n when the lesson gives
- * one: SC Swing 3R, 56% over 53 trades (sc-swing@05:56–09:00); Day After 1.7R, 61% with no count (day-after@05:19–06:11). */
-export const LESSON_WIN: Partial<Record<string, { p: number; n: number | null }>> = { scSwing: { p: 0.56, n: 53 }, dayAfter: { p: 0.61, n: null } }
+ * one: SC Swing 3R, 56% (sc-swing@05:56–09:00; the 53-trade count in the code had no source and is held until the lesson's table is checked); Day After 1.7R, 61% with no count (day-after@05:19–06:11). */
+export const LESSON_WIN: Partial<Record<string, { p: number; n: number | null }>> = { scSwing: { p: 0.56, n: null }, dayAfter: { p: 0.61, n: null } }
 /** The sample sizes shown when the lesson gives no n (spec §ד: one fixed wording, the same function). */
 export const EXAMPLE_N: readonly number[] = [20, 50, 100]
 export const LESSON_NO_N = 'n not known. For example, at n=20 the range is {a}, at n=50 {b}, at n=100 {c}.'

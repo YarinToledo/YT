@@ -20,7 +20,7 @@ import type { OpeningData } from '../lib/tws'
 
 const ORDER: StrategyId[] = ['scSwing', 'dayAfter', 'bollinger', 'gap', 'scm', 'scr']
 const RULES: Record<StrategyId, string> = {
-  scSwing: 'Entry above the inside bar’s high, stop at its low; move the stop each day to the previous day’s low; target 2R–5R (lesson: 3R, 56% over 53 trades).',
+  scSwing: 'Entry above the inside bar’s high, stop at its low; move the stop each day to the previous day’s low; target 2R–5R (lesson: 3R, 56%).',
   dayAfter: 'Days 2–4 after the big day: entry above the high of the first 30-minute candle, stop at its low, target 1.7R (lesson: 61%). Check that there was real news.',
   bollinger: 'Mean reversion back toward the middle band: look for an open outside the band, enter on the 30-minute chart, hold up to 10 days.',
   gap: 'Same-day strategy: entry above the first 5-minute candle’s high, stop at its low, 2R or close by the end of the day. Shown for review: the entry window has passed.',
