@@ -283,7 +283,7 @@ describe('connection state (conn) from the worker', () => {
     expect(parseBeat({ v: 2, connected: false, conn: 'other_ip', conn_since: '2026-12-02T10:40:00-05:00' }, SESSION))
       .toEqual({ at: SESSION, connected: false, conn: 'other_ip', connSince: '2026-12-02T10:40:00-05:00' })
     expect(parseBeat({ v: 2, connected: true, conn: 'sideways', conn_since: '2026-12-02T10:40:00-05:00' }, SESSION))
-      .toEqual({ at: SESSION, connected: true, connSince: '2026-12-02T10:40:00-05:00' })
+      .toEqual({ at: SESSION, connected: true })
     expect(parseBeat({ v: 2, connected: true, conn: 'ok', conn_since: 'yesterday' }, SESSION)).toEqual({ at: SESSION, connected: true, conn: 'ok' })
     for (const c of CONN_STATES) expect(parseBeat({ conn: c }, SESSION)!.conn).toBe(c)
     expect(CONN_STATES).toEqual(['ok', 'no_slot', 'tws_down', 'live_account', 'ibkr_link', 'other_ip'])
@@ -372,9 +372,42 @@ describe('connection state (conn) from the worker', () => {
     expect(decide(old, prev, at(SESSION)).send).toBeNull()
   })
 
+  it('qa D: a cause that flips every 4 minutes (conn_since moving) is still reported 10 minutes after it began', () => {
+    // tws_down ↔ ibkr_link every 4 min from 10:40 ET; the watchdog runs every 5 min. conn_since is always the last flip,
+    // so counting from it would never reach 10 minutes; counting from the first bad beat seen does.
+    let state: WatchState = INITIAL_STATE
+    const sent: { send: string; at: number }[] = []
+    const start = Date.parse('2026-12-02T15:40:00Z')   // 10:40 ET
+    for (let run = 0; run <= 8; run++) {
+      const t = start + run * 5 * 60_000
+      const flips = Math.floor((t - start) / (4 * 60_000))
+      const since = new Date(start + flips * 4 * 60_000).toISOString()
+      const d = decide(hb(flips % 2 ? 'ibkr_link' : 'tws_down', since, new Date(t).toISOString()), state, t)
+      if (d.send) sent.push({ send: d.send, at: (t - start) / 60_000 })
+      state = d.next
+    }
+    expect(sent).toEqual([{ send: 'down', at: 10 }])
+    expect(state).toMatchObject({ status: 'disconnected', since: '2026-12-02T15:40:00.000Z' })
+  })
+
+  it('qa 1: with an unknown conn, conn_since is not used: an old one does not skip the 10 minutes', () => {
+    const b = parseBeat({ v: 2, connected: false, conn: 'sideways', conn_since: '2026-12-02T09:00:00-05:00' }, SESSION)!
+    const d = decide(b, INITIAL_STATE, at(SESSION))
+    expect(d.send).toBeNull()
+    expect(d.next.since).toBe(SESSION)
+  })
+
+  it('qa G: a conn_since after the beat itself (the Mac clock ahead) is capped at the beat time', () => {
+    expect(parseBeat({ v: 2, connected: false, conn: 'tws_down', conn_since: '2026-12-02T11:30:00-05:00' }, SESSION))
+      .toEqual({ at: SESSION, connected: false, conn: 'tws_down', connSince: SESSION })
+    const d = decide(hb('tws_down', '2026-12-02T11:30:00-05:00'), INITIAL_STATE, at(SESSION))
+    expect(d.send).toBeNull()
+    expect(d.next.since).toBe(SESSION)
+  })
+
   it('the silent message says what to do too', () => {
     const d = decide(beat('2026-12-02T15:30:00Z'), INITIAL_STATE, at(SESSION))
     expect(d.send).toBe('down')
-    expect(d.text).toContain('מה לעשות: להעיר את המק, לבדוק שהוא מחובר לרשת ושה־worker רץ.')
+    expect(d.text).toContain('מה לעשות: העֵר את המק, בדוק שהוא מחובר לרשת ושה־worker רץ.')
   })
 })

@@ -74,11 +74,15 @@ export function parseBeat(payload: unknown, createdAt: unknown): Beat | null {
   const p = payload as Record<string, unknown>
   const at = okTime(createdAt) ?? okTime(p.at)
   if (!at) return null
+  // conn_since only with a conn we know (qa 1), and never after the beat itself: a Mac clock running ahead (qa G)
+  const conn = (CONN_STATES as readonly unknown[]).includes(p.conn) ? p.conn as Conn : null
+  const since = conn ? okTime(p.conn_since) : null
+  const connSince = since == null ? null : Date.parse(since) > Date.parse(at) ? at : since
   return {
     at, connected: typeof p.connected === 'boolean' ? p.connected : null,
     ...(p.blocked === true ? { blocked: true } : {}), ...(p.live_account === true ? { liveAccount: true } : {}),
-    ...((CONN_STATES as readonly unknown[]).includes(p.conn) ? { conn: p.conn as Conn } : {}),
-    ...(okTime(p.conn_since) ? { connSince: p.conn_since as string } : {}),
+    ...(conn ? { conn } : {}),
+    ...(connSince ? { connSince } : {}),
   }
 }
 
@@ -187,9 +191,11 @@ export function decide(beat: Beat | null, prev: WatchState, now: number): Decisi
     return { send: null, text: null, next: { ...base, status: check.status, since: prev.since ?? check.beatAt }, check }
   }
   if (check.status === 'disconnected') {
-    // hysteresis: wait until the disconnect has lasted DISCONNECT_CONFIRM_MIN, counted from when the worker says the
-    // state began (conn_since), else from the first bad beat seen; a good beat in between clears it
-    const pending = beat?.connSince ?? prev.since ?? beat?.at ?? nowIso
+    // hysteresis: wait until the disconnect has lasted DISCONNECT_CONFIRM_MIN, counted from the start already pending
+    // (kept while the cause flips: each flip moves conn_since, qa D), else from when the worker says the state began
+    // (conn_since: a state that began at night counts in full once the window opens), else from this beat; a good beat
+    // in between clears it
+    const pending = prev.since ?? beat?.connSince ?? beat?.at ?? nowIso
     const cause = causeOf(beat)
     // A live-account refusal is the worker's own decision, not a flaky link: no reason to wait before telling the user.
     if (cause !== 'live_account' && now - Date.parse(pending) < DISCONNECT_CONFIRM_MIN * 60_000) {
@@ -244,7 +250,7 @@ export const CAUSE_HE: Record<Cause, { title: string; todo: string }> = {
   other_ip: { title: 'חשבון IBKR פתוח בחיבור אחר', todo: 'IBKR נותן את הנתונים לחיבור אחר. התנתק בטלפון או באתר, ובדוק שהמק לא מחובר דרך נקודה חמה או VPN.' },
 }
 
-export const SILENT_TODO = 'להעיר את המק, לבדוק שהוא מחובר לרשת ושה־worker רץ.'
+export const SILENT_TODO = 'העֵר את המק, בדוק שהוא מחובר לרשת ושה־worker רץ.'
 
 export function downMessage(check: Check, since: string | null, now: number, cause: Cause | null = null): string {
   if (check.status === 'disconnected') {
