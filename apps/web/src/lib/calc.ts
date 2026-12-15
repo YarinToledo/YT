@@ -267,6 +267,18 @@ export interface RiskUsage {
   positionsFull: boolean
 }
 
+/** The open-risk cap: one trade's risk times the maximum open positions (the bar on Risk management). */
+export function openRiskCap(u: Pick<RiskUsage, 'riskPerTrade'>, s: Pick<AccountSettings, 'max_open_positions'>): number {
+  return u.riskPerTrade * s.max_open_positions
+}
+
+/** True when the open risk is above its cap (by more than half a cent). A warning only: opening positions is blocked by
+ * openBlockReason, which does not look at it. False without a cap (no capital: the no-capital lock speaks then). */
+export function openRiskOver(u: Pick<RiskUsage, 'openRisk' | 'riskPerTrade'>, s: Pick<AccountSettings, 'max_open_positions'>): boolean {
+  const cap = openRiskCap(u, s)
+  return cap > 0 && u.openRisk > cap + 0.005
+}
+
 /** Trades of the trading journal: everything except long-term holdings (investments, measured on their own). Used by
  * the loss locks, open risk and the trading statistics. Unclassified trades count as trading. */
 export const tradingTrades = <T extends Pick<Trade, 'investment_horizon'>>(trades: T[]): T[] => trades.filter(t => t.investment_horizon !== 'LONG_TERM')

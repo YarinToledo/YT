@@ -8,6 +8,7 @@ export const TODAY_HE: Record<string, string> = {
   'All alerts': 'לכל ההתראות',
   '1 more row in the full plan': 'עוד שורה אחת בתוכנית המלאה',
   '{n} more rows in the full plan': 'עוד {n} שורות בתוכנית המלאה',
+  'Open risk is above the limit: {risk} of {limit}': 'הסיכון הפתוח מעל התקרה: {risk} מתוך {limit}',
   'Not checked: the account data did not load.': 'לא נבדק: נתוני החשבון לא נטענו.',
 }
 

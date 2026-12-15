@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import SystemStatus, { StatusHeadline, useSystemBeat } from '../components/SystemStatus'
 import { PlanTable, useTodayPlan } from '../components/TodayPlanTable'
 import { openBlockReason } from '../components/PositionsTable'
 import { isDemo, unconfiguredDeploy } from '../lib/data'
-import { missingExitSince, startOfDay, startOfWeek } from '../lib/calc'
+import { missingExitSince, openRiskCap, openRiskOver, startOfDay, startOfWeek } from '../lib/calc'
 import { money } from '../lib/format'
 import { useT } from '../lib/i18n'
+import { etDay } from '../lib/marketClock'
 import { canShowAccountData } from '../lib/loadState'
 import { KIND_LABEL, loadSentAlerts, todayAlerts, WATCHDOG_TEXT, type AlertsRead } from '../lib/sentAlerts'
 import { PLAN_DISCLAIMER } from '../lib/sessionData'
@@ -67,12 +68,14 @@ function RiskCard() {
   }
   const { settings: s, usage: u, trades } = store
   const reason = openBlockReason(u)
+  const cap = openRiskCap(u, s)
+  const over = openRiskOver(u, s)
   const now = new Date()
   const missing = (n: number) => n > 0 && <div className="subtle risk-missing">{t('not including {n} without an exit price', { n })}</div>
   return (
     <Card id="today-risk" title={t('Open risk')} to="/risk" link={t('Open risk management')}>
       <div className="risk-list">
-        <div className="risk-row"><span>{t('Open risk · {a}/{b} positions', { a: u.openCount, b: s.max_open_positions })}</span><b dir="ltr">{money(u.openRisk)} / {money(u.riskPerTrade * s.max_open_positions)}</b></div>
+        <div className="risk-row"><span>{t('Open risk · {a}/{b} positions', { a: u.openCount, b: s.max_open_positions })}</span><b dir="ltr" className={over ? 'warn' : ''}>{money(u.openRisk)} / {money(cap)}</b></div>
         <div>
           <div className="risk-row"><span>{t('Daily loss · limit {v}%', { v: s.daily_loss_limit_pct })}</span><b dir="ltr">{money(u.dailyLoss)} / {money(u.dailyLimit)}</b></div>
           {missing(missingExitSince(trades, startOfDay(now)).length)}
@@ -82,14 +85,16 @@ function RiskCard() {
           {missing(missingExitSince(trades, startOfWeek(now)).length)}
         </div>
       </div>
+      {over && <p className="warning block" role="alert">{t('Open risk is above the limit: {risk} of {limit}', { risk: money(u.openRisk), limit: money(cap) })}</p>}
       {reason && <p className="warning block">{t('{reason}: the app blocks opening positions', { reason: t(reason) })}</p>}
     </Card>
   )
 }
 
-function AlertsCard({ read, today, now }: { read: AlertsRead | null; today: string; now: number }) {
+/** Today's alerts. "Today" is the New York trading day of `now` (plan_alerts.trading_day), not the local day. */
+export function AlertsCard({ read, now }: { read: AlertsRead | null; now: number }) {
   const t = useT()
-  const day = read ? todayAlerts(read, today) : null
+  const day = read ? todayAlerts(read, etDay(now)) : null
   return (
     <Card id="today-alerts" title={t('Alerts today')} to="/alerts" link={t('All alerts')}>
       {read == null ? <p className="subtle">{t('Loading…')}</p>
@@ -113,22 +118,32 @@ function AlertsCard({ read, today, now }: { read: AlertsRead | null; today: stri
   )
 }
 
+/** Reload the alerts on a plan refresh (a new view after the first one), not when the first view arrives: the mount
+ * load covers that. */
+export function alertsReloadNeeded(prev: unknown, next: unknown): boolean {
+  return prev != null && next != null && next !== prev
+}
+
 /** "Today" (/today): one phone screen with what needs doing first: the system status (what to do when something is
  * wrong), today's plan, open risk and today's alerts. Read-only; each card links to its full screen. */
 export default function Today() {
   const store = useStore()
-  const { view, wall, today, tradesToday } = useTodayPlan()
+  const { view, wall, tradesToday } = useTodayPlan()
   const [alerts, setAlerts] = useState<AlertsRead | null>(null)
-  const loadAlerts = useCallback(() => { loadSentAlerts().then(setAlerts) }, [])
-  // Alerts follow the plan's refresh: each new plan view reloads them.
-  useEffect(() => { loadAlerts() }, [loadAlerts, view])
+  const prevView = useRef<unknown>(null)
+  // Once on the first load; after that the alerts follow the plan's refreshes.
+  useEffect(() => { loadSentAlerts().then(setAlerts) }, [])
+  useEffect(() => {
+    if (alertsReloadNeeded(prevView.current, view)) loadSentAlerts().then(setAlerts)
+    prevView.current = view
+  }, [view])
 
   return (
     <div className="stack today-page">
       <StatusCard />
       <PlanCard view={view} tradesToday={tradesToday} showTrades={canShowAccountData(store)} />
       <RiskCard />
-      <AlertsCard read={alerts} today={today} now={wall} />
+      <AlertsCard read={alerts} now={wall} />
     </div>
   )
 }
