@@ -8,7 +8,7 @@ else. Two independent copies:
 Settings → Data → **Download full backup (JSON)**. One file `tradepilot-backup-YYYY-MM-DD.json`:
 `{ version, exportedAt, tables: { trades: [...], cash_flows: [...], ... } }` with every row of your account in
 account_settings (incl. prefs), trades, watchlist, cash_flows, research_*, lt_criteria, lt_inputs and
-lt_sector_medians. Shared market data is not included.
+lt_sector_medians, lt_saved_scans and lt_scan_runs. Shared market data is not included.
 
 ## 2. Dump on the Mac (about weekly; checked daily at 10:00)
 
