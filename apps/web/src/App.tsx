@@ -24,6 +24,7 @@ const Agents = lazy(() => import('./pages/Agents'))
 const Opportunities = lazy(() => import('./pages/Opportunities'))
 const More = lazy(() => import('./pages/More'))
 const Today = lazy(() => import('./pages/Today'))
+const ForwardTest = lazy(() => import('./pages/ForwardTest'))
 const TodayPlan = lazy(() => import('./pages/TodayPlan'))
 const LongTerm = lazy(() => import('./pages/LongTerm'))
 const Alerts = lazy(() => import('./pages/Alerts'))
@@ -45,6 +46,7 @@ function Shell({ email }: { email: string | null }) {
           {/* /positions merged into the portfolio screen ("More in the portfolio", opened by #open-positions). */}
           <Route path="positions" element={<Navigate to={{ pathname: '/', hash: '#open-positions' }} replace />} />
           <Route path="journal" element={<Lazy><Journal /></Lazy>} />
+          <Route path="forward-test" element={<Lazy><ForwardTest /></Lazy>} />
           <Route path="watch" element={<Lazy><MarketWatch /></Lazy>} />
           <Route path="opportunities" element={<Lazy><Opportunities /></Lazy>} />
           <Route path="analyze" element={<Lazy><Analyze /></Lazy>} />

@@ -16,6 +16,7 @@ export const WORKSPACE_LINKS = {
     { to: '/plan', label: "Today's plan" },
     { to: '/opportunities', label: 'Opportunities & watch' },
     { to: '/journal', label: 'Trade Journal' },
+    { to: '/forward-test', label: 'Forward test' },
     { to: '/risk', label: 'Risk Management' },
   ],
   '/analyze': [
