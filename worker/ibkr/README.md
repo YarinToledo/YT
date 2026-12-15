@@ -184,6 +184,12 @@ trade on this Mac (live and paper on one machine share the data) or use a second
 bars whose window (to 11:30) passed without data are fetched later, up to the final sweep, without the "open" message.
 The gap job is not repeated after 10:30. A change between "data arrives" and "no data" is reported at once.
 
+**Connection state (`conn` in the heartbeat):** one word for what is wrong and who has to act; the first match wins:
+`live_account` (TWS is logged in to a non-paper account, refused: log in to paper), `tws_down` (no TWS session: open TWS
+and log in), `ibkr_link` (TWS lost IBKR, 1100: usually the internet), `other_ip` (162: log out of IBKR on the phone, the
+website or another computer), `no_slot` (fine, symbols wait for a request slot: nothing to do), `ok`. `conn_since` is
+when it last changed. A change sends a beat at once, except between `ok` and `no_slot`, which rides on the regular beat.
+
 ## Long-term closes (`LT_PRICES=1`)
 
 Daily closes for **Long-term plan** (`/long-term`), in `ltprices.py`. Off by default; with `LT_PRICES` unset nothing

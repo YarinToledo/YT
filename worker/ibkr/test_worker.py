@@ -930,3 +930,48 @@ class BackupSourceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConnStateTests(unittest.TestCase):
+    """The heartbeat's `conn`: what is wrong with the connection and who has to act (watchdog alerts on it)."""
+
+    def tearDown(self):
+        worker.CONN.update(state="ok", since=None)
+
+    def test_each_state(self):
+        cs = worker.conn_state
+        self.assertEqual(cs(tws=True, link_ok=True, blocked=False, live_why="", deferred=[]), "ok")
+        self.assertEqual(cs(tws=False, link_ok=True, blocked=False, live_why="", deferred=[]), "tws_down")
+        self.assertEqual(cs(tws=False, link_ok=True, blocked=False, live_why="U1***67", deferred=[]), "live_account")
+        self.assertEqual(cs(tws=True, link_ok=False, blocked=False, live_why="", deferred=[]), "ibkr_link")
+        self.assertEqual(cs(tws=True, link_ok=True, blocked=True, live_why="", deferred=[]), "other_ip")
+        self.assertEqual(cs(tws=True, link_ok=True, blocked=False, live_why="", deferred=["AAPL"]), "no_slot")
+
+    def test_order_the_first_match_wins(self):
+        cs = worker.conn_state
+        # BLOCK can stay set while TWS is down: the screen must say TWS, not "another device"
+        self.assertEqual(cs(tws=False, link_ok=False, blocked=True, live_why="", deferred=["A"]), "tws_down")
+        self.assertEqual(cs(tws=True, link_ok=False, blocked=True, live_why="", deferred=["A"]), "ibkr_link")
+        self.assertEqual(cs(tws=True, link_ok=True, blocked=True, live_why="", deferred=["A"]), "other_ip")
+
+    def test_since_moves_only_on_a_change(self):
+        self.assertTrue(worker.note_conn("other_ip", "2026-12-15T10:15:00-05:00"))
+        self.assertFalse(worker.note_conn("other_ip", "2026-12-15T10:16:00-05:00"))
+        self.assertEqual(worker.CONN, {"state": "other_ip", "since": "2026-12-15T10:15:00-05:00"})
+        self.assertTrue(worker.note_conn("ok", "2026-12-15T10:20:00-05:00"))
+        self.assertEqual(worker.CONN["since"], "2026-12-15T10:20:00-05:00")
+
+    def test_the_heartbeat_carries_conn_and_since(self):
+        cal = NyseCalendar(FIXTURE)
+        now = datetime(2026, 12, 15, 10, 0)
+        d = worker.new_day(now.date(), cal, now)
+        worker.BLOCK.update(on=True)
+        try:
+            p = worker.heartbeat_row(False, d, now, tws=True)["payload"]
+            self.assertEqual(p["conn"], "other_ip")
+            self.assertIsNotNone(p["conn_since"])
+            p = worker.heartbeat_row(False, d, now, tws=False)["payload"]
+            self.assertEqual(p["conn"], "tws_down")
+            self.assertEqual(p["v"], 2)
+        finally:
+            worker.BLOCK.update(on=False, since=None)
