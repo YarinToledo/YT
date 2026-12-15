@@ -89,6 +89,28 @@ describe('scenarios (site goal 4, research spec: information only)', () => {
     expect(wrap(hist(0.18), { sust: gs(0.40) })).not.toContain('⚠️')
     expect(wrap(hist(0.18))).not.toContain('⚠️')
   })
+  it('bull is compared to gSust like SustainNote: above the bound + LT_SUST_TOL (2 points), through gAboveSustainable', () => {
+    // No history: bull = g + 5. gSust 0.20: bull 0.21 is within the tolerance, 0.23 is above it.
+    const bullSust = (g: number) => scenarios(base(g), price, hist(null), { bearDelta: 5, sust: gs(0.20) }).rows[2]
+    expect(bullSust(0.16).g).toBeCloseTo(0.21, 9)
+    expect(bullSust(0.16).aboveSust).toBe(false)
+    expect(bullSust(0.18).g).toBeCloseTo(0.23, 9)
+    expect(bullSust(0.18).aboveSust).toBe(true)
+    expect(wrap(hist(null), { g: 0.16, sust: gs(0.20) })).not.toContain('⚠️')
+    expect(wrap(hist(null), { g: 0.18, sust: gs(0.20) })).toMatch(/scn-bull[^]*⚠️/)
+  })
+  it('exit P/E − 5 not above 0: bear keeps the exit P/E, and the note says so instead of "− 5" (qa on #76)', () => {
+    const low = { ...v, multiple: { ...v.multiple, mid: 4 } }
+    const s = scenarios(low, price, hist(0.18), { bearDelta: 5 })
+    expect(s.rows[0].multiple).toBe(4)
+    expect(s.bearPeKept).toBe(true)
+    expect(scenarios(v, price, hist(0.18), { bearDelta: 5 }).bearPeKept).toBe(false)
+    const h = renderToStaticMarkup(createElement(LangProvider, null, createElement(Scenarios, { value: low, price, hist: hist(0.18), bearDelta: 5, sust: null })))
+    expect(h).toContain('Bear keeps the exit P/E: the exit P/E − 5 would not be above 0.')
+    expect(h).not.toContain('at the exit P/E − 5')
+    expect(wrap(hist(0.18))).toContain('at the exit P/E − 5')
+    expect(wrap(hist(0.18))).not.toContain('Bear keeps the exit P/E')
+  })
   it('renders three rows, bear, base, bull, and says it is information only', () => {
     const h = wrap(hist(0.18))
     expect(h.indexOf('scn-bear')).toBeLessThan(h.indexOf('scn-base'))

@@ -37,7 +37,7 @@ export default function Scenarios({ value, price, hist, bearDelta, sust }: { val
           </tbody>
         </table>
       </div>
-      <p className="hint">{t(X.note)}</p>
+      <p className="hint">{t(s.bearPeKept ? X.noteBearKept : X.noteBear, { d: num2(bearDelta, 0) })} {t(X.note)}</p>
     </section>
   )
 }
