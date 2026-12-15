@@ -5,6 +5,7 @@ import { reverseDcf } from '../../lib/ltReverse'
 import { BASIS_TEXT, type RevenueHistory } from '../../lib/ltScenarios'
 import type { LtSustain } from '../../lib/ltTypes'
 import type { ValueOutcome } from '../../lib/ltValue'
+import Term from '../Term'
 
 const LABEL = 'Growth implied by today’s price'
 const PER = 'a year for {y} years · analysts: {a}'
@@ -51,7 +52,7 @@ export default function ReverseDcf({ outcome, price, minMarginPct, checkAt, sust
   if (r.belowZero) flags.push(['ℹ️', t(FALL)])
   return (
     <div className="lt-implied lt-reverse">
-      <span className="lt-implied-label">{t(LABEL)} <span className="lt-info-chip">{t(INFO)}</span></span>
+      <span className="lt-implied-label"><Term id="implied_growth">{t(LABEL)}</Term> <span className="lt-info-chip">{t(INFO)}</span></span>
       <b className="lt-implied-num" dir="ltr">{g(r.g0[checkAt])}</b>
       <span className="lt-implied-range">{t(PER, { y: `⁦${v.years}⁩`, a: signedPct(r.analysts, 1) })}</span>
       {a !== b && <span className="lt-implied-range">{t(RANGE, { a: g(a), b: g(b) })}</span>}

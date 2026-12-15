@@ -112,6 +112,11 @@ describe('ReverseDcf in Hebrew: every number and word form in its own isolate (q
     expect(h).toContain('<b class="lt-implied-num" dir="ltr">\u2066+18.0%\u2069</b>')
     expect(h).toContain('הצמיחה הנדרשת למרווח \u206640%\u2069: \u2066+26.2%\u2069')
     expect(h).toContain('האנליסטים: \u2066+35.1%\u2069')
+    // The years carry their own isolate too (qa on #117: this mutation survived).
+    expect(h).toContain('ל־\u20665\u2069 שנים')
+    // The label is a Term: its "?" opens the implied growth definition, in Hebrew.
+    expect(h).toContain('<span class="term">צמיחה גלומה במחיר של היום<button type="button" class="term-q" aria-expanded="false"')
+    expect(h).toContain('aria-label="מה זה צמיחה גלומה במחיר של היום?"')
   })
   it('above 100%: the Hebrew words keep their order inside the number and in the g₄₀ line', async () => {
     // E 0.05, P 100, M 20, r 10%: g₀ 176%.
