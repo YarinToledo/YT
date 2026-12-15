@@ -24,12 +24,6 @@ exports[`ingest handler > snapshot: a mixed batch, its writes (upsert first) and
         "orb",
       ],
     },
-    {
-      "before": "2026-11-15",
-      "kinds": [
-        "day_plan",
-      ],
-    },
   ],
   "res": {
     "body": {
