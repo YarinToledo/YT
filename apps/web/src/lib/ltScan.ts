@@ -41,13 +41,18 @@ export interface ScanRow {
 }
 export interface ScanResult { rows: ScanRow[]; missing: string[]; truncated: number }
 
-/** lt_scan_runs.results is capped at 256 KiB; a row is ~200–300 bytes. */
+/** At most this many rows a run, after sorting. */
 export const SCAN_ROWS_MAX = 500
+/** lt_scan_runs.results is checked as octet_length(results::text) <= 262144; the rows are cut to 90% of it, measured
+ * as Postgres prints jsonb (jsonbTextBytes). A row is ~370 bytes, up to ~1.3 KB with every check unknown and a delta. */
+export const SCAN_BYTES_BUDGET = Math.floor(262144 * 0.9)
 
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+/** The day of a date or timestamp; null unless it is a real calendar day (2026-02-30 is not): the round trip through
+ * toISOString also rejects any other format. */
 const dayOf = (x: string | null | undefined): string | null => {
   const d = typeof x === 'string' ? x.slice(0, 10) : ''
-  return DAY_RE.test(d) && Number.isFinite(Date.parse(d + 'T00:00:00Z')) ? d : null
+  const t = Date.parse(d + 'T00:00:00Z')
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d ? d : null
 }
 const round2 = (x: number) => Math.round(x * 100) / 100
 
@@ -102,7 +107,7 @@ export function sortScan(rows: ScanRow[], sortBy: ScanDef['sortBy']): ScanRow[] 
 }
 
 /** Run a scan: the screen over the whole universe (sector stats need all of it), then the scan's stocks, sorted and
- * capped at SCAN_ROWS_MAX. */
+ * capped at SCAN_ROWS_MAX. The bytes are capped where the rows are stored: fitScanResults after withDelta. */
 export function runScan(def: ScanDef, metrics: LtMetrics[], crit: LtCriteria | LtCriteriaV1, inputs: Record<string, LtInputs | null | undefined>, ctx: LtRulesCtx): ScanResult {
   const { picked, missing } = scanSelect(def, metrics)
   const want = new Set(picked.map(m => m.s))
@@ -112,12 +117,52 @@ export function runScan(def: ScanDef, metrics: LtMetrics[], crit: LtCriteria | L
   return { rows: rows.slice(0, SCAN_ROWS_MAX), missing, truncated: Math.max(0, rows.length - SCAN_ROWS_MAX) }
 }
 
-/** Changes against the previous run, only when it ran on the same rules version; otherwise rulesChanged and no delta.
- * A stock not in the previous run has no delta. */
+const utf8 = new TextEncoder()
+/** Bytes of value::jsonb::text: JSON.stringify plus the space Postgres prints after every , and : outside strings. */
+export function jsonbTextBytes(value: unknown): number {
+  const s = JSON.stringify(value)
+  let extra = 0, inStr = false
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]
+    if (inStr) { if (ch === '\\') i++; else if (ch === '"') inStr = false }
+    else if (ch === '"') inStr = true
+    else if (ch === ',' || ch === ':') extra++
+  }
+  return utf8.encode(s).length + extra
+}
+
+/** The longest prefix of sorted rows within maxBytes as stored (the best rows are kept), and how many were cut.
+ * Call it on the rows as they are inserted, after withDelta. */
+export function fitScanResults(rows: ScanRow[], maxBytes = SCAN_BYTES_BUDGET): { rows: ScanRow[]; dropped: number } {
+  let total = 2, n = 0
+  for (const r of rows) {
+    const add = jsonbTextBytes(r) + (n ? 2 : 0)
+    if (total + add > maxBytes) break
+    total += add
+    n++
+  }
+  return { rows: rows.slice(0, n), dropped: rows.length - n }
+}
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null
+const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+const isStrs = (x: unknown): x is string[] => Array.isArray(x) && x.every(v => typeof v === 'string')
+/** A stored row withDelta can read; anything else (an older or broken shape) is skipped. */
+function prevRowOk(x: unknown): x is ScanRow {
+  if (!isObj(x) || typeof x.status !== 'string' || !isObj(x.gates)) return false
+  const g = x.gates
+  if (!isNum(g.pass) || !isStrs(g.passed) || !isStrs(g.failed)) return false
+  if (x.score !== null && !(isObj(x.score) && isNum(x.score.pass))) return false
+  return x.marginMid === null || isNum(x.marginMid)
+}
+
+/** Changes against the previous run, only when it ran on the same rules version (lt_criteria.version, not the format
+ * field crit.v); otherwise rulesChanged and no delta. A stock not in the previous run, or whose stored row has an
+ * unexpected shape, has no delta; a previous run of an unexpected shape counts as none. */
 export function withDelta(rows: ScanRow[], criteriaV: number, prev: { criteria_v: number; results: ScanRow[] } | null): { rows: ScanRow[]; rulesChanged: boolean } {
-  if (!prev) return { rows: rows.map(({ delta: _, ...r }) => r), rulesChanged: false }
+  if (!isObj(prev) || !Number.isInteger(prev.criteria_v) || !Array.isArray(prev.results)) return { rows: rows.map(({ delta: _, ...r }) => r), rulesChanged: false }
   if (prev.criteria_v !== criteriaV) return { rows: rows.map(({ delta: _, ...r }) => r), rulesChanged: true }
-  const before = new Map(prev.results.map(r => [r.ticker, r]))
+  const before = new Map((prev.results as unknown[]).filter(prevRowOk).map(r => [r.ticker, r]))
   return {
     rulesChanged: false,
     rows: rows.map(({ delta: _, ...r }) => {
