@@ -2,7 +2,8 @@
  * The formulas are the calculator's own (ltValue.fairValue, marginPctOf, annualPctOf), so the text cannot drift from
  * what is computed. Definitions only: no advice. */
 
-export const TERM_IDS = ['fair_value', 'margin', 'implied_return', 'exit_pe', 'wacc', 'g', 'roe'] as const
+export const TERM_IDS = ['fair_value', 'margin', 'implied_return', 'exit_pe', 'wacc', 'g', 'roe',
+  'eps', 'pe', 'peg', 'ltg', 'pb', 'ev_ebitda', 'roic', 'gross_margin', 'operating_margin', 'net_margin', 'gaap_adj', 'ocf_ni', 'fcf', 'div_yield', 'debt_cap', 'debt_equity', 'current_ratio', 'quick_ratio', 'market_cap'] as const
 export type TermId = typeof TERM_IDS[number]
 
 /** formula: shown as its own left-to-right line, untranslated, so a Hebrew line cannot reorder it. */
@@ -40,6 +41,100 @@ export const GLOSSARY: Record<TermId, { title: string; def: string; formula?: st
     def: 'Return on equity: how much profit the company makes on the owners’ capital. Large buybacks shrink equity and can make it look high; when equity is zero or negative, no ROE is shown.',
     formula: 'net income ÷ shareholders’ equity',
   },
+  // The terms below are from docs/knowledge/glossary-en.md and glossary-he.md (learning, 15.12.2026), copied as written.
+  eps: {
+    title: "EPS",
+    def: "The company's net income divided by its number of shares: how much profit \"belongs\" to each share. It is the base of the P/E and of the value calculator, which uses GAAP EPS for the trailing twelve months, diluted.",
+    formula: "Net income ÷ Shares",
+  },
+  pe: {
+    title: "P/E",
+    def: "The share price divided by earnings per share: how many dollars you pay for each dollar of yearly profit. A P/E of 20 means paying 20 times the yearly profit. The forward P/E uses the expected EPS of a future year instead.",
+    formula: "Price ÷ EPS",
+  },
+  peg: {
+    title: "PEG",
+    def: "The P/E divided by the expected growth rate. It tries to check whether a high P/E is \"justified\" by high growth; the lower it is, the lower the P/E relative to growth. It is not shown when the P/E or the growth is zero or negative.",
+    formula: "Forward P/E ÷ LTG (%)",
+  },
+  ltg: {
+    title: "LTG",
+    def: "How much analysts expect earnings per share to grow each year, on average, over the next 3–5 years (their consensus 3–5 year CAGR). It is the g in the value calculator.",
+  },
+  pb: {
+    title: "P/B",
+    def: "The share price relative to the book value of equity: how much you pay for each dollar of recorded equity. Most useful for banks and insurers. The site takes this figure from its data provider.",
+    formula: "Price ÷ Book value per share",
+  },
+  ev_ebitda: {
+    title: "EV/EBITDA",
+    def: "The value of the whole business (shares plus debt minus cash) relative to operating profit before depreciation and amortization. It compares companies with different debt more fairly than the P/E.",
+    formula: "(Market cap + Debt − Cash) ÷ EBITDA",
+  },
+  roic: {
+    title: "ROIC",
+    def: "Return on invested capital: how much after-tax operating profit the business makes on each dollar invested in it, from debt and equity together. If it is above the cost of capital, growth creates value. The site shows an approximation with an assumed tax rate.",
+    formula: "EBIT × (1 − Tax rate) ÷ (Debt + Equity − Cash)",
+  },
+  gross_margin: {
+    title: "Gross margin",
+    def: "How much is left of each sales dollar after the direct cost of the product. A 60% margin means 60 cents of every sales dollar remain before other expenses.",
+    formula: "Gross profit ÷ Revenue",
+  },
+  operating_margin: {
+    title: "Operating margin",
+    def: "How much operating profit is left of each sales dollar, after all operating expenses and before interest and tax. It measures the profitability of the business itself.",
+    formula: "EBIT ÷ Revenue",
+  },
+  net_margin: {
+    title: "Net margin",
+    def: "How much net income is left of each sales dollar, after all expenses, interest and tax. A 10% margin means 10 cents of profit from every dollar.",
+    formula: "Net income ÷ Revenue",
+  },
+  gaap_adj: {
+    title: "GAAP / adjusted EPS",
+    def: "GAAP is earnings under accounting rules. Adjusted is earnings after management removes items it calls \"non-recurring\". A gap of more than 20% between them is flagged as a sign to look closer. The calculator uses GAAP, and adjusted only when there is no GAAP EPS.",
+  },
+  ocf_ni: {
+    title: "OCF ÷ net income",
+    def: "Compares the cash the business actually generated with the profit it reported. A ratio near 1 or above means the profit is \"backed\" by cash; the course rule asks for at least 0.9. The same ratio without stock-based compensation is shown next to it.",
+    formula: "Operating cash flow ÷ Net income",
+  },
+  fcf: {
+    title: "FCF",
+    def: "The cash left after the company has paid for its operations and its investment in equipment and growth: money it can return to shareholders or lenders. The free cash flow yield on the site comes from its data provider.",
+    formula: "EBIT × (1 − Tax rate) − (Capex − Depreciation) − Δ Working capital",
+  },
+  div_yield: {
+    title: "Dividend yield",
+    def: "The yearly dividend per share divided by the share price. A 3% yield means about $3 of dividends a year for every $100 in the stock.",
+    formula: "Dividend per share ÷ Price",
+  },
+  debt_cap: {
+    title: "Debt ÷ market cap",
+    def: "Checks whether the company's debt is high relative to its size. Under the course rule it passes if cash and short-term investments cover the debt, or if net debt is at most 10% of market cap. This check never disqualifies a stock.",
+    formula: "(Debt − Cash) ÷ Market cap",
+  },
+  debt_equity: {
+    title: "Debt / equity",
+    def: "How much debt the company has relative to its equity. A ratio of 2 means debt is twice the equity; the higher it is, the more leveraged the company. The site takes this figure from its data provider.",
+    formula: "Debt ÷ Equity",
+  },
+  current_ratio: {
+    title: "Current ratio",
+    def: "Current assets (cash, receivables, inventory) divided by the liabilities due within a year. Above 1 means more short-term assets than short-term debts; the course rule asks for at least 1.",
+    formula: "Current assets ÷ Current liabilities",
+  },
+  quick_ratio: {
+    title: "Quick ratio",
+    def: "Like the current ratio, but without inventory, which cannot always be sold quickly. Above 1 means liquid assets cover short-term debts; the course rule asks for at least 1.",
+    formula: "(Current assets − Inventory) ÷ Current liabilities",
+  },
+  market_cap: {
+    title: "Market cap",
+    def: "What the whole company is worth on the stock market: share price times number of shares. The course rule asks for at least $300 million, preferably above $2 billion. The site takes this figure from its data provider.",
+    formula: "Price × Shares outstanding",
+  },
 }
 
 /** The English keys Term and the glossary show, for the Hebrew test. */
@@ -47,3 +142,47 @@ export const GLOSSARY_KEYS: readonly string[] = [
   'What is {x}?',
   ...TERM_IDS.map(id => GLOSSARY[id].def),
 ]
+
+/** Site labels (the glossary's keys, as the site writes them, before t()) → their term. Glossary keys that are not a
+ * label in the code are left out. A label not listed gets no "?". */
+export const TERM_LABELS: Readonly<Record<string, TermId>> = {
+  "EPS": 'eps',
+  "EPS (diluted)": 'eps',
+  "GAAP EPS": 'eps',
+  "FY1 EPS": 'eps',
+  "FY2 EPS": 'eps',
+  "P/E": 'pe',
+  "Forward P/E": 'pe',
+  "Sector forward P/E": 'pe',
+  "P/E against the sector": 'pe',
+  "PEG": 'peg',
+  "Long-term EPS growth (%/year)": 'ltg',
+  "Long-term growth": 'ltg',
+  "P/B": 'pb',
+  "EV/EBITDA": 'ev_ebitda',
+  "ROIC (approximate, {p}% tax assumed)": 'roic',
+  "Gross margin": 'gross_margin',
+  "Gross margin change": 'gross_margin',
+  "Operating margin": 'operating_margin',
+  "Net margin": 'net_margin',
+  "Net margin (annual report)": 'net_margin',
+  "Net margin at or above the sector median": 'net_margin',
+  "GAAP and adjusted EPS close together": 'gaap_adj',
+  "Adjusted EPS": 'gaap_adj',
+  "OCF ÷ net income": 'ocf_ni',
+  "Operating cash flow ÷ net income": 'ocf_ni',
+  "Free cash flow yield": 'fcf',
+  "Free cash flow ÷ net income": 'fcf',
+  "Dividend yield": 'div_yield',
+  "Debt ÷ market cap": 'debt_cap',
+  "Debt": 'debt_cap',
+  "Cash ÷ debt": 'debt_cap',
+  "Debt / equity": 'debt_equity',
+  "Current ratio": 'current_ratio',
+  "Quick ratio": 'quick_ratio',
+  "Market cap": 'market_cap',
+  'Return on equity': 'roe',
+}
+
+/** The term for a label as written in the code (before t()), or null. */
+export const termForLabel = (label: string): TermId | null => TERM_LABELS[label] ?? null

@@ -26,7 +26,7 @@ describe('glossary', () => {
     expect(GLOSSARY.implied_return.formula).toBe('(EPS × (1 + g)^5 × exit P/E ÷ price)^(1/5) − 1')
     expect(GLOSSARY.roe.formula).toBe('net income ÷ shareholders’ equity')
     expect(GLOSSARY.exit_pe.formula).toBe('forward P/E = price ÷ next fiscal year’s average analyst EPS estimate')
-    expect(TERM_IDS.filter(id => GLOSSARY[id].formula)).toEqual(['fair_value', 'margin', 'implied_return', 'exit_pe', 'roe'])
+    expect(TERM_IDS.slice(0, 7).filter(id => GLOSSARY[id].formula)).toEqual(['fair_value', 'margin', 'implied_return', 'exit_pe', 'roe'])
   })
   it('the r text names the calculator’s own fallback WACC', () => {
     expect(GLOSSARY.wacc.def).toContain(`uses ${LT_CRITERIA_V2.value.fallbackWaccPct}%.`)
