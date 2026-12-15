@@ -928,10 +928,6 @@ class BackupSourceTests(unittest.TestCase):
         self.assertFalse(worker.backup_due(at(sat, "10:20:30"), d, self.source(), usable_now=False))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ConnStateTests(unittest.TestCase):
     """The heartbeat's `conn`: what is wrong with the connection and who has to act (watchdog alerts on it)."""
 
@@ -975,3 +971,33 @@ class ConnStateTests(unittest.TestCase):
             self.assertEqual(p["v"], 2)
         finally:
             worker.BLOCK.update(on=False, since=None)
+
+    def test_since_is_set_on_the_first_note(self):
+        worker.CONN.update(state="ok", since=None)
+        self.assertTrue(worker.note_conn("ok", "2026-12-15T09:30:00-05:00"))  # same state, but no since yet
+        self.assertIsNotNone(worker.CONN["since"])
+
+    def test_current_conn_reads_link_live_and_the_pacer(self):
+        try:
+            self.assertEqual(worker.current_conn(True, {"deferred": []}), "ok")
+            self.assertEqual(worker.current_conn(True, {"deferred": ["AAPL"]}), "no_slot")
+            worker.LINK["ok"] = False
+            self.assertEqual(worker.current_conn(True, {"deferred": []}), "ibkr_link")
+            worker.LINK["ok"] = True
+            worker.LIVE["why"] = "U1***67"
+            self.assertEqual(worker.current_conn(False, {"deferred": []}), "live_account")
+        finally:
+            worker.LINK["ok"] = True
+            worker.LIVE["why"] = ""
+
+    def test_beat_state_ignores_ok_to_no_slot(self):
+        self.assertEqual(worker.beat_state(True, True, "ok"), worker.beat_state(True, True, "no_slot"))
+
+    def test_beat_state_sees_a_conn_change_the_other_fields_miss(self):
+        # same ok/blocked/live: only conn tells TWS closed from TWS without IBKR
+        self.assertNotEqual(worker.beat_state(False, False, "tws_down"), worker.beat_state(False, False, "ibkr_link"))
+        self.assertNotEqual(worker.beat_state(False, True, "ibkr_link"), worker.beat_state(False, True, "ok"))
+
+
+if __name__ == "__main__":
+    unittest.main()
