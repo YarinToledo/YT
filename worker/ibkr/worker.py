@@ -214,7 +214,8 @@ LINK = {"ok": True}  # False after TWS reports it lost its connection to IBKR (1
 # data). TWS itself stays connected, so nothing else tells. Cleared by a probe that brings bars, or by a new connection.
 # tries: probes sent during this block (probe_every backs off); cleared: when the last block ended (naive ET), for the
 # catch-up cycle that goes before the opening bars.
-BLOCK: dict = {"on": False, "since": None, "tries": 0, "cleared": None}
+# in_busy: the last probe was in the busy hours (note_probe).
+BLOCK: dict = {"on": False, "since": None, "tries": 0, "cleared": None, "in_busy": False}
 LIVE = {"why": ""}  # set while the worker refuses the TWS session as not paper (not_paper), cleared on a paper connect
 # The heartbeat's `conn` (conn_state) and when it last changed: the watchdog alerts on a state held for some minutes.
 CONN: dict = {"state": "ok", "since": None}
@@ -748,7 +749,7 @@ def on_ib_error(req_id: int, code: int, message: str, contract=None) -> None:
     d = CURRENT.get("day")
     if is_block_error(code, message):
         if not BLOCK["on"]:
-            BLOCK.update(on=True, since=wall_et(), tries=0)
+            BLOCK.update(on=True, since=wall_et(), tries=0, in_busy=False)
             log.warning("IBKR gives the market data to another login (%d): the account is open on another device. Jobs "
                         "wait; checking every %d s until the data is back", code, BLOCK_PROBE_S)
             note_error(d, "market data held by another IBKR login")
@@ -1560,11 +1561,26 @@ def note_outage(d: Day, now: datetime, ok: bool) -> None:
         d.opening_late = True
 
 
+def probe_busy(now: datetime, d: Day) -> bool:
+    """From the open until the evening jobs end: jobs wait for the data, so probe often."""
+    jt = d.times
+    return jt is not None and jt.open <= now < jt.scan[1]
+
+
+def note_probe(now: datetime, d: Day) -> None:
+    """A probe goes out now. Only probes in the busy hours count toward the backoff, and they count from 1 again when
+    the busy hours start, so a block left over from the evening still gets a probe every minute at the open."""
+    busy = probe_busy(now, d)
+    if busy and not BLOCK.get("in_busy"):
+        BLOCK["tries"] = 0
+    BLOCK["in_busy"] = busy
+    if busy:
+        BLOCK["tries"] = BLOCK.get("tries", 0) + 1
+
+
 def probe_every(now: datetime, d: Day) -> timedelta:
     """How often to ask whether the data is back: often from the open until the evening jobs end, else rarely."""
-    jt = d.times
-    busy = jt is not None and jt.open <= now < jt.scan[1]
-    if not busy:
+    if not probe_busy(now, d):
         return timedelta(seconds=BLOCK_PROBE_IDLE_S)
     tries = BLOCK.get("tries", 0)  # 60 s three times, then 2, 4, 5 minutes: a long block costs few request slots
     return timedelta(seconds=BLOCK_PROBE_S if tries < 3 else min(BLOCK_PROBE_MAX_S, BLOCK_PROBE_S * 2 ** (tries - 2)))
@@ -1572,7 +1588,6 @@ def probe_every(now: datetime, d: Day) -> timedelta:
 
 async def job_probe(ib: IB) -> None:
     """While another login holds the data: one SPY request; bars mean it is back."""
-    BLOCK["tries"] = BLOCK.get("tries", 0) + 1
     got = await hist(ib, stock("SPY"), "1 D", "5 mins", P1, probe=True)
     if got and got[0]:
         unblock("SPY bars arrived")
@@ -1612,7 +1627,9 @@ def due_jobs(now: datetime, d: Day, cfg: Settings, busy: Callable[[str], bool] =
     # data back after a block: one catch-up cycle at once, and the opening bars wait for it (the plan symbols first)
     cleared, last_cycle = BLOCK.get("cleared"), d.last_try.get("cycle", datetime.min)
     in_window = cleared is not None and jt.cycle[0] <= cleared <= jt.cycle[1]
-    catch_up = cfg.day_plan and in_window and last_cycle < cleared and "gap" in d.done
+    # a gap job that ran after the block cleared already fetched the plan symbols: no catch-up on top of it
+    catch_up = (cfg.day_plan and in_window and last_cycle < cleared and "gap" in d.done
+                and d.last_try.get("gap", datetime.min) < cleared)
     catching_up = catch_up or (in_window and busy("cycle") and timedelta(0) <= last_cycle - cleared < CATCH_UP_START)
     if ("opening" not in d.done and inside((jt.opening[0], opening_until(d))) and since("opening", timedelta(minutes=5))
             and not catching_up):
@@ -1924,6 +1941,7 @@ async def main() -> None:
         if connected and BLOCK["on"]:
             if not jobs.busy("probe") and now - last_probe >= probe_every(now, d):
                 last_probe = now
+                note_probe(now, d)
                 jobs.start("probe", job_probe(ib), HIST_TIMEOUT * 2)
         elif connected:
             give_up(d, now)
