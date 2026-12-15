@@ -784,6 +784,12 @@ def current_conn(tws: bool, budget: dict | None = None) -> str:
                       deferred=budget["deferred"])
 
 
+def beat_state(ok: bool, tws: bool, conn: str) -> tuple:
+    """What the main loop compares to send a heartbeat at once on a change. no_slot comes and goes with every cycle:
+    it counts as ok here, so it rides on the regular beat and does not send one by itself."""
+    return (ok, bool(BLOCK["on"] and tws), bool(LIVE["why"]), "ok" if conn == "no_slot" else conn)
+
+
 def heartbeat_row(connected: bool, d: Day, now: datetime, tws: bool = True) -> dict:
     """`tws`: the worker is connected to TWS. `blocked` is reported only then: BLOCK clears on SPY bars or a new
     connection, so with TWS down it could still be set, and the screen would say "open on another device" instead of
@@ -1872,9 +1878,7 @@ async def main() -> None:
 
         ok = connected and usable(ib)
         tws = ib.isConnected()
-        conn = current_conn(tws)
-        # no_slot comes and goes with every cycle: it rides on the regular beat and does not send one by itself
-        state = (ok, bool(BLOCK["on"] and tws), bool(LIVE["why"]), "ok" if conn == "no_slot" else conn)
+        state = beat_state(ok, tws, current_conn(tws))
         # a change is reported at once, so the screen and the Telegram alert do not wait for the next 15 minutes
         if now - last_beat >= timedelta(minutes=15) or state != last_state:
             await push([heartbeat_row(ok, d, now, tws)])
