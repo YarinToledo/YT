@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { LabelTerm } from '../components/Term'
 import ScrollableTable from '../components/living/ScrollableTable'
 import EquityChart from '../components/EquityChart'
 import ExpectancyCard from '../components/ExpectancyCard'
@@ -58,14 +59,14 @@ export default function Analytics() {
   const s = tradeStats(trades)
   const pf = s.profitFactor == null ? '—' : s.profitFactor === Infinity ? '∞' : s.profitFactor.toFixed(2)
   const cards: [string, string, string, string?][] = [
-    [t('Net realized P&L'), signedMoney(s.net), t('{n} closed trades', { n: s.closed }), tone(s.net)],
-    [t('Win rate'), pct(s.winRate, 0), t('{w} wins · {l} losses', { w: s.wins, l: s.losses })],
-    [t('Profit factor'), pf, t('Gross profit ÷ gross loss')],
-    [t('Expectancy'), s.expectancy == null ? '—' : signedMoney(s.expectancy), t('Average P&L per trade'), tone(s.expectancy ?? 0)],
-    [t('Average R'), rMult(s.avgR), t('P&L ÷ initial risk'), tone(s.avgR ?? 0)],
-    [t('Average win'), money(s.avgWin), t('Best {v}', { v: s.best == null ? '—' : signedMoney(s.best) }), 'positive'],
-    [t('Average loss'), money(s.avgLoss), t('Worst {v}', { v: s.worst == null ? '—' : signedMoney(s.worst) }), 'negative'],
-    [t('Gross profit / loss'), `${money(s.grossProfit)}`, t('Loss {v}', { v: money(s.grossLoss) })],
+    ['Net realized P&L', signedMoney(s.net), t('{n} closed trades', { n: s.closed }), tone(s.net)],
+    ['Win rate', pct(s.winRate, 0), t('{w} wins · {l} losses', { w: s.wins, l: s.losses })],
+    ['Profit factor', pf, t('Gross profit ÷ gross loss')],
+    ['Expectancy', s.expectancy == null ? '—' : signedMoney(s.expectancy), t('Average P&L per trade'), tone(s.expectancy ?? 0)],
+    ['Average R', rMult(s.avgR), t('P&L ÷ initial risk'), tone(s.avgR ?? 0)],
+    ['Average win', money(s.avgWin), t('Best {v}', { v: s.best == null ? '—' : signedMoney(s.best) }), 'positive'],
+    ['Average loss', money(s.avgLoss), t('Worst {v}', { v: s.worst == null ? '—' : signedMoney(s.worst) }), 'negative'],
+    ['Gross profit / loss', `${money(s.grossProfit)}`, t('Loss {v}', { v: money(s.grossLoss) })],
   ]
   return (
     <div className="stack">
@@ -73,7 +74,7 @@ export default function Analytics() {
       {longTermClosed > 0 && <p className="subtle">{longTermClosed === 1 ? t('1 closed long-term holding is not counted: these figures cover trading only.') : t('{n} closed long-term holdings are not counted: these figures cover trading only.', { n: longTermClosed })}</p>}
       <section className="grid metrics" style={{ marginBottom: 0 }}>
         {cards.map(([label, value, foot, cls]) => (
-          <article className="card" key={label}><div className="metric-label">{label}</div><div className={`metric-value ${cls ?? ''}`}>{value}</div><div className="metric-foot">{foot}</div></article>
+          <article className="card" key={label}><div className="metric-label"><LabelTerm label={label} /></div><div className={`metric-value ${cls ?? ''}`}>{value}</div><div className="metric-foot">{foot}</div></article>
         ))}
       </section>
       <EquityChart days={90} />

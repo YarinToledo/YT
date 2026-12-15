@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import Term from '../Term'
 import { useT } from '../../lib/i18n'
 import { useStore } from '../../lib/store'
 import {
@@ -95,7 +96,7 @@ export default function InputsForm({ symbol, company, demo, saved, today, gaapNo
     setF(applyPreview(f, preview.proposal, today)); setFromAi(true); setPreview(null)
   }
 
-  const num = (id: string, label: string, value: string, onChange: (e: React.ChangeEvent<HTMLInputElement>) => void, field: string, hint?: string, placeholder?: string) => (
+  const num = (id: string, label: string, value: string, onChange: (e: React.ChangeEvent<HTMLInputElement>) => void, field: string, hint?: ReactNode, placeholder?: string) => (
     <div key={id} className={`field${bad === field ? ' bad' : ''}`}><label htmlFor={id}>{label}</label><input id={id} inputMode="decimal" value={value} onChange={onChange} placeholder={placeholder} />{hint && <p className="hint">{hint}</p>}</div>
   )
   const est = (i: number) => {
@@ -137,7 +138,7 @@ export default function InputsForm({ symbol, company, demo, saved, today, gaapNo
       </div>
       {gaapNote && <p className="hint">{gaapNote}</p>}
       <div className="lt-form-row">
-        {num('lt-ltg', t('Long-term EPS growth (%/year)'), f.ltgPct, set('ltgPct'), 'ltgPct', t('Seeking Alpha: EPS FWD Long Term Growth (3–5Y CAGR) (invest-summary@00:48–01:01).'), '35.14')}
+        {num('lt-ltg', t('Long-term EPS growth (%/year)'), f.ltgPct, set('ltgPct'), 'ltgPct', <>{t('Seeking Alpha: EPS FWD Long Term Growth (3–5Y CAGR) (invest-summary@00:48–01:01).')} <Term id="cagr" /></>, '35.14')}
         {num('lt-wacc', t('WACC (%)'), f.waccPct, set('waccPct'), 'waccPct', `${t('From a WACC site such as Alpha Spread or GuruFocus (invest-summary@01:09–01:26).')}${fallbackWaccPct != null ? ` ${t('Empty: {x}% is used (an assumption).', { x: fallbackWaccPct })}` : ''}`, '10.17')}
         {num('lt-eps', t('Adjusted EPS, last 12 months (optional)'), f.ttmEpsAdj, set('ttmEpsAdj'), 'ttmEpsAdj', t('Used only when there is no GAAP EPS yet.'))}
         {num('lt-mult', t('Exit P/E (optional)'), f.multiple, set('multiple'), 'multiple', t('Empty: the middle of today’s and the forward P/E (invest-summary@01:31–01:52).'))}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import Term from './Term'
 import { Link } from 'react-router-dom'
 import { useLang, useT, type Lang } from '../lib/i18n'
 import type { Bar } from '../lib/indicators'
@@ -342,7 +343,7 @@ export default function PlanRow({ row, plan: p, day, demo, name, sharedAsOf = nu
         {resultLines(p, day).map((l, i) => <p key={`r${i}`} className="plan-line"><Tx k={l.key} v={lv(l.vars)} /></p>)}
         {cost && <p className="plan-line subtle"><Tx k={cost.key} v={cost.vars} /></p>}
         {size.ok && size.warnings.map((w, i) => <p key={`w${i}`} className="warning"><Tx k={w.key} v={w.vars} /></p>)}
-        {notes.length > 0 && <ul className="plan-notes">{notes.map(n => <li key={n.key}><Tx k={n.key} v={lv(n.vars)} /></li>)}</ul>}
+        {notes.length > 0 && <ul className="plan-notes">{notes.map(n => <li key={n.key}><Tx k={n.key} v={lv(n.vars)} />{n.key === SHORT_NOTE && <> <Term id="ssr" /></>}</li>)}</ul>}
 
         {p.checks.length > 0 && <>
           <div className="plan-sub">{t('Rule checks')}</div>
