@@ -3,7 +3,8 @@ import { LT_CRITERIA_V2 } from './ltCriteria'
 import { demoInputs, demoMetrics } from './ltDemo'
 import { screenAll, screenOne, sectorStats, type LtRulesCtx } from './ltRules'
 import {
-  SCAN_ROWS_MAX, runScan, scanRowOf, scanSelect, sortScan, statusChanges, withDelta, type ScanDef, type ScanRow,
+  SCAN_BYTES_BUDGET, SCAN_ROWS_MAX, fitScanResults, jsonbTextBytes, runScan, scanRowOf, scanSelect, sortScan, statusChanges, withDelta,
+  type ScanDef, type ScanRow,
 } from './ltScan'
 import type { LtInputs, LtMetrics, RuleResult, ScreenRow } from './ltTypes'
 import { courseValue, valueOpts } from './ltValue'
@@ -67,6 +68,9 @@ describe('scanRowOf: gates and score from the screen row', () => {
     expect(scanRowOf(s, mk('X', { day: '2026-10-01', filed: '2026-11-25' }), i, LT_CRITERIA_V2).dataAsOf).toBe('2026-10-01')
     expect(scanRowOf(s, mk('X', { day: '2026-12-12', filed: '2026-11-25T00:00:00Z' }), null, LT_CRITERIA_V2).dataAsOf).toBe('2026-11-25')
     expect(scanRowOf(s, mk('X', { day: 'bad', filed: null }), null, LT_CRITERIA_V2).dataAsOf).toBeNull()
+    // not a real day: never the oldest
+    expect(scanRowOf(s, mk('X', { day: '2026-02-30', filed: '2026-11-25' }), null, LT_CRITERIA_V2).dataAsOf).toBe('2026-11-25')
+    expect(scanRowOf(s, mk('X', { day: '2026-12-12', filed: '2026-13-01' }), null, LT_CRITERIA_V2).dataAsOf).toBe('2026-12-12')
   })
 
   it('marginMid is the course calculator mid margin, rounded to 0.01; null without inputs', () => {
@@ -219,5 +223,93 @@ describe('runScan over the existing rules', () => {
     expect(out.rows.length).toBe(SCAN_ROWS_MAX)
     expect(out.truncated).toBe(3)
     expect(out.rows[0].ticker).toBe('T0000')
+  })
+})
+
+/** A row as large as the rules make it: every check without data, a delta crossing every gate. */
+const fat = (i: number): ScanRow => {
+  const ids = ['capPreferred', 'profit', 'prof', 'growth', 'val', 'sector', 'netMargin', 'ltg', 'peg', 'fwd', 'peVsSector', 'gaapGap', 'debt', 'ocfNi', 'current', 'quick', 'trend', 'coverage', 'thesis']
+  const gates = ['cap', 'value', 'analysts', 'articles']
+  return row(`T${String(i).padStart(4, '0')}`, {
+    status: 'data', gates: { pass: 0, total: 4, passed: [], failed: [], noData: gates }, score: { pass: 0, total: 0, noData: ids, na: [] },
+    marginMid: -123456.78, dataAsOf: '2026-12-15',
+    delta: { gates: -4, score: null, marginMid: -99999.99, statusFrom: 'pass', crossed: gates.map(id => ({ id, to: 'pass' as const })) },
+  })
+}
+
+describe('fitScanResults: the stored results stay under the column cap', () => {
+  it('jsonbTextBytes counts the spaces Postgres adds after , and : outside strings, and UTF-8 bytes', () => {
+    expect(jsonbTextBytes([])).toBe(2)
+    expect(jsonbTextBytes([{ a: 1, b: [1, 2] }])).toBe('[{"a": 1, "b": [1, 2]}]'.length)
+    expect(jsonbTextBytes(['a,b:c', 'x'])).toBe('["a,b:c", "x"]'.length)
+    expect(jsonbTextBytes(['a\\"b,'])).toBe('["a\\\\\\"b,"]'.length)
+    expect(jsonbTextBytes(['é'])).toBe(6)   // ["é"]: é is 2 bytes
+  })
+
+  it('the rows that fit are a prefix (the best ones), the rest are counted', () => {
+    const rows = Array.from({ length: 500 }, (_, i) => fat(i))
+    expect(jsonbTextBytes(rows)).toBeGreaterThan(SCAN_BYTES_BUDGET)
+    const out = fitScanResults(rows)
+    expect(out.rows).toEqual(rows.slice(0, out.rows.length))
+    expect(out.dropped).toBe(500 - out.rows.length)
+    expect(jsonbTextBytes(out.rows)).toBeLessThanOrEqual(SCAN_BYTES_BUDGET)
+    expect(jsonbTextBytes(rows.slice(0, out.rows.length + 1))).toBeGreaterThan(SCAN_BYTES_BUDGET)
+  })
+
+  it('rows that fit are kept whole; a custom budget', () => {
+    const rows = [row('A'), row('B')]
+    expect(fitScanResults(rows)).toEqual({ rows, dropped: 0 })
+    const one = jsonbTextBytes([rows[0]])
+    expect(fitScanResults(rows, one)).toEqual({ rows: [rows[0]], dropped: 1 })
+    expect(fitScanResults(rows, one - 1)).toEqual({ rows: [], dropped: 2 })
+    expect(fitScanResults(rows, jsonbTextBytes(rows))).toEqual({ rows, dropped: 0 })
+  })
+
+  it('the budget leaves 10% of the 262144-byte cap', () => {
+    expect(SCAN_BYTES_BUDGET).toBe(Math.floor(262144 * 0.9))
+  })
+})
+
+describe('runScan keeps the best rows when it cuts', () => {
+  it('more than SCAN_ROWS_MAX: the failing stocks (sorted last) are the ones cut, though first by ticker', () => {
+    const fails = [0, 1, 2].map(i => mk(`A${i}`, { cap: 1e8 }))
+    const ok = Array.from({ length: SCAN_ROWS_MAX }, (_, i) => mk(`T${String(i).padStart(4, '0')}`, { cap: 1e10 }))
+    const out = runScan({ universe: { kind: 'lt_universe' }, sortBy: 'gates_then_score' }, [...fails, ...ok], LT_CRITERIA_V2, {}, ctx)
+    expect(out.rows.length).toBe(SCAN_ROWS_MAX)
+    expect(out.truncated).toBe(3)
+    expect(out.rows.some(r => r.ticker.startsWith('A'))).toBe(false)
+    expect(jsonbTextBytes(out.rows)).toBeLessThanOrEqual(SCAN_BYTES_BUDGET)
+  })
+})
+
+describe('withDelta: a previous run of an unexpected shape counts as no previous run', () => {
+  const cur = [row('MU')]
+  it.each([
+    ['null results', { criteria_v: 3, results: null }],
+    ['results not an array', { criteria_v: 3, results: { MU: 1 } }],
+    ['criteria_v a string', { criteria_v: '3', results: [row('MU')] }],
+    ['not an object', 'x'],
+  ])('%s', (_, prev) => {
+    expect(withDelta(cur, 3, prev as never)).toEqual({ rows: cur, rulesChanged: false })
+  })
+
+  it('a malformed row in the previous run is skipped; the others still give a delta', () => {
+    const prev = { criteria_v: 3, results: [{ ticker: 'MU', gates: null }, 'junk', null, row('NVDA', { marginMid: 40 })] }
+    const r = withDelta([row('MU'), row('NVDA')], 3, prev as never)
+    expect(r.rows[0].delta).toBeUndefined()
+    expect(r.rows[1].delta).toEqual({ gates: 0, score: 0, marginMid: 10, crossed: [] })
+  })
+
+  it.each([
+    ['passed missing', { ticker: 'MU', status: 'pass', gates: { pass: 4, failed: [] }, score: null, marginMid: 1 }],
+    ['failed missing', { ticker: 'MU', status: 'pass', gates: { pass: 4, passed: [] }, score: null, marginMid: 1 }],
+    ['pass not a number', { ticker: 'MU', status: 'pass', gates: { pass: '4', passed: [], failed: [] }, score: null, marginMid: 1 }],
+    ['status missing', { ticker: 'MU', gates: { pass: 4, passed: ['g1', 'g2', 'g3', 'g4'], failed: [] }, score: null, marginMid: 1 }],
+    ['passed not strings', { ticker: 'MU', status: 'pass', gates: { pass: 4, passed: [1, 2, 3, 4], failed: [] }, score: null, marginMid: 1 }],
+    ['failed not strings', { ticker: 'MU', status: 'pass', gates: { pass: 4, passed: ['g1', 'g2', 'g3', 'g4'], failed: [{}] }, score: null, marginMid: 1 }],
+    ['score.pass not a number', { ticker: 'MU', status: 'pass', gates: { pass: 4, passed: [], failed: [] }, score: { pass: 'x' }, marginMid: 1 }],
+    ['marginMid a string', { ticker: 'MU', status: 'pass', gates: { pass: 4, passed: [], failed: [] }, score: null, marginMid: '1' }],
+  ])('a previous row with %s gives no delta and does not throw', (_, bad) => {
+    expect(withDelta([row('MU')], 3, { criteria_v: 3, results: [bad] } as never).rows[0].delta).toBeUndefined()
   })
 })
