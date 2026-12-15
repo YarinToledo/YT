@@ -991,4 +991,7 @@ export const LONGTERM_HE: Record<string, string> = {
   "QQQ is an ETF on the Nasdaq-100 and SPY one on the S&P 500. Each buys a broad basket of large stocks at once. They are the base of the course portfolio.": "QQQ היא תעודת סל על Nasdaq-100, ו־SPY על S&P 500. כל אחת קונה בבת אחת סל רחב של מניות גדולות. זה הבסיס של התיק בקורס.",
   "A fund that tries to deliver 2× or 3× the daily move of an index or stock, or its inverse. The leverage resets every day, so over time the result differs from the multiple.": "קרן שמנסה לתת פי 2 או פי 3 מהתנועה היומית של מדד או מניה, או את ההפך. המינוף מתאפס כל יום, ולכן לאורך זמן התוצאה שונה מהמכפיל.",
   "A loan from the broker to buy more than the account holds, with the account's securities as collateral. You can lose more than you deposited. The site warns when a position is worth more than the account equity.": "הלוואה מהברוקר כדי לקנות יותר ממה שיש בחשבון, כשהניירות בחשבון משמשים בטוחה. אפשר להפסיד יותר מהכסף שהפקדת.",
+  // Implied growth (glossary-he.md, 15.12.2026 21:34), copied as written.
+  'Implied growth': 'צמיחה גלומה במחיר של היום',
+  "The yearly EPS growth over the five years at which the calculator's fair value equals today's price exactly. Above the analysts' g means the price assumes more growth than they expect. Derived, not taught in the course.": "קצב הצמיחה השנתי ברווח למניה ב־5 השנים, שבו השווי ההוגן במחשבון שווה בדיוק למחיר של היום. גבוה מה־g של האנליסטים = המחיר מניח יותר צמיחה ממה שהם צופים. מחושב, לא מהקורס.",
 }

@@ -33,7 +33,7 @@ const COPY: { id: TermId; def: string; formula: string | null; he: string }[] = 
   { id: "ssr", def: "Short sale restriction: a limit on short selling a specific stock. Before a short trade, check in TWS whether shares can be borrowed and whether the restriction is active.", formula: null, he: "הגבלה על מכירה בחסר (שורט) במניה מסוימת. לפני עסקת שורט צריך לבדוק ב־TWS אם יש מניות להשאלה ואם ההגבלה פעילה." },
   { id: "r", def: "The amount you lose if the stop is hit. A trade that made twice its risk is 2R. It measures trades of different sizes in the same unit.", formula: "1R = (Entry − Stop) × Shares; Result in R = P&L ÷ 1R", he: "הסכום שתפסיד אם הסטופ ייפגע. עסקה שהרוויחה פעמיים מהסיכון = 2R. מודדים כך עסקאות בגדלים שונים באותה יחידה." },
   { id: "win_rate", def: "The share of closed trades that made money; a trade that closed at zero is not counted. On its own it does not say whether a strategy is profitable: the size of the wins matters too. Shown with a 95% Wilson range.", formula: "Wins ÷ (Wins + Losses)", he: "כמה מהעסקאות הסגורות הרוויחו. עסקה שיצאה באפס לא נספרת. לבד הוא לא אומר אם האסטרטגיה רווחית: צריך גם את גודל הרווח." },
-  { id: "expectancy", def: "How much you make or lose on average per trade if you repeat it many times. A positive expectancy is the basic condition for a profitable strategy.", formula: "Win rate × Target − (1 − Win rate) − Costs (in R)", he: "כמה מרוויחים או מפסידים בממוצע על כל עסקה, אם חוזרים עליה הרבה פעמים. תוחלת חיובית היא התנאי הבסיסי לאסטרטגיה רווחית." },
+  { id: "expectancy", def: "How much you make or lose on average per trade if you repeat it many times. A positive expectancy is the basic condition for a profitable strategy.", formula: "$: Net P&L ÷ Closed trades; R: Win rate × Target − (1 − Win rate) − Costs", he: "כמה מרוויחים או מפסידים בממוצע על כל עסקה, אם חוזרים עליה הרבה פעמים. תוחלת חיובית היא התנאי הבסיסי לאסטרטגיה רווחית." },
   { id: "profit_factor", def: "Total profits divided by total losses. Above 1 means you made more than you lost; 1.5 means a dollar and a half of profit for every dollar of loss.", formula: "Gross profit ÷ Gross loss", he: "סך כל הרווחים חלקי סך כל ההפסדים. מעל 1 = הרווחת יותר משהפסדת. ‏1.5 = על כל דולר הפסד הרווחת דולר וחצי." },
   { id: "drawdown", def: "How far the portfolio can fall in a bad period. In the long-term plan, the site checks how much a bad year from the past would have taken off all the assets, against the limit you set.", formula: "Stock share × Worst-year decline", he: "כמה התיק יכול לרדת בתקופה רעה. בתוכנית לטווח ארוך האתר בודק כמה הייתה מורידה שנה גרועה מהעבר מכל הנכסים, מול הגבול שקבעת." },
   { id: "ttm", def: "Trailing twelve months: the last four quarters together, instead of the last fiscal year, so the figure is more current. For the balance sheet, the latest one is used.", formula: "Last fiscal year − Same period last year + Year to date", he: "ארבעת הרבעונים האחרונים יחד, במקום השנה הפיננסית האחרונה, כדי שהנתון יהיה עדכני יותר. במאזן משתמשים במאזן האחרון." },
@@ -68,6 +68,9 @@ const WIRED: [TermId, string, string][] = [
   ['drawdown', './longterm/PlanTab.tsx', `<th><Term id="drawdown">{t('Worst year in the course tables')}</Term></th>`],
   ['ttm', './longterm/ValueCard.tsx', `{t('P/E basis: adjusted TTM EPS when typed, else GAAP TTM (assumption). Score and info checks; none of them gates.')} <Term id="ttm" />`],
   ['qqq_spy', './Top10Card.tsx', `<Term id="qqq_spy" />`],
+  // The value margin (margin of safety) stays 'margin' in the calculator card; a swap to margin_account fails here (qa on #115).
+  ['margin', './longterm/ValueCard.tsx', `<Term id="margin">{t('Margin over the price')}</Term>`],
+  ['margin', './longterm/ValueCard.tsx', `<Term id="margin">{t('Margin')}</Term>`],
   ['margin_account', './TradePlanner.tsx', `{t('Position value exceeds account equity — this would need margin.')} <Term id="margin_account" />`],
 ]
 
@@ -85,8 +88,7 @@ const LABELS: Record<string, TermId> = {
 
 describe('Term: the glossary terms the site shows (25 more)', () => {
   it('25 new terms after the 26 of #68, #92 and #93, in this order', () => {
-    expect(TERM_IDS.length).toBe(51)
-    expect(TERM_IDS.slice(26)).toEqual(NEW)
+    expect(TERM_IDS.slice(26, 51)).toEqual(NEW)
   })
   it('the terms with no screen yet are not in the glossary code', () => {
     for (const id of ['beta', 'piotroski', 'beneish', 'altman', 'orb']) expect(TERM_IDS as readonly string[], id).not.toContain(id)
@@ -108,6 +110,18 @@ describe('Term: the glossary terms the site shows (25 more)', () => {
       expect(GLOSSARY[c.id].formula ?? null, c.id).toBe(c.formula)
       expect(he(c.def), c.id).toBe(c.he)
     }
+  })
+  it('implied growth (the reverse DCF of #117): learning’s text, as written (glossary 15.12.2026 21:34)', () => {
+    expect(TERM_IDS[51]).toBe('implied_growth')
+    expect(TERM_IDS.length).toBe(52)
+    expect(GLOSSARY.implied_growth.title).toBe('Implied growth')
+    expect(GLOSSARY.implied_growth.def).toBe("The yearly EPS growth over the five years at which the calculator's fair value equals today's price exactly. Above the analysts' g means the price assumes more growth than they expect. Derived, not taught in the course.")
+    expect(GLOSSARY.implied_growth.formula).toBe('g₀ = (P × (1 + r)^5 ÷ (EPS × Exit P/E))^(1/5) − 1')
+    expect(he(GLOSSARY.implied_growth.def)).toBe('קצב הצמיחה השנתי ברווח למניה ב־5 השנים, שבו השווי ההוגן במחשבון שווה בדיוק למחיר של היום. גבוה מה־g של האנליסטים = המחיר מניח יותר צמיחה ממה שהם צופים. מחושב, לא מהקורס.')
+    expect(he(GLOSSARY.implied_growth.title)).toBe('צמיחה גלומה במחיר של היום')
+  })
+  it('expectancy: the formula names both forms, since the journal card shows dollars and the expectancy table R (qa on #115)', () => {
+    expect(GLOSSARY.expectancy.formula).toBe('$: Net P&L ÷ Closed trades; R: Win rate × Target − (1 − Win rate) − Costs')
   })
   it('g and implied return: the glossary’s text (learning added them, 15.12.2026 21:05); the formula stays the calculator’s', () => {
     expect(GLOSSARY.g.def).toBe("The yearly growth of earnings per share over the five years, as entered in the calculator. Usually the analysts' long-term estimate (LTG).")
