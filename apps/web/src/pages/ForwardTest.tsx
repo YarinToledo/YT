@@ -23,10 +23,10 @@ function useName() {
     : s === 'boll1' || s === 'boll2' ? `${PLAN_STRATEGIES[s].tag} ${s === 'boll1' ? 1 : 2}` : PLAN_STRATEGIES[s].tag
 }
 
-function QualityLine({ q, g }: { q: 'A' | 'B'; g: FtGroup }) {
+function QualityLine({ q, g }: { q: 'A' | 'B' | 'none'; g: FtGroup }) {
   const { t } = useLang()
-  if (g.n === 0) return null
-  return <span>{t('{q}: n={n}, {p}', { q, n: g.n, p: g.winRate == null ? t('Not checked') : pct(g.winRate) })}</span>
+  const p = g.winRate == null ? t('Not checked') : pct(g.winRate)
+  return <span>{q === 'none' ? t('No quality: n={n}, {p}', { n: g.n, p }) : t('{q}: n={n}, {p}', { q, n: g.n, p })}</span>
 }
 
 function StrategyCard({ s }: { s: FtStrategy }) {
@@ -41,10 +41,14 @@ function StrategyCard({ s }: { s: FtStrategy }) {
       {lesson && <p className="subtle">{t('Lesson: {p}', { p: pct(lesson.p) })}</p>}
       <p>{t('Average R: gross {g} · net {n}', { g: s.grossAvg == null ? nc : r2(s.grossAvg), n: s.netAvg == null ? nc : r2(s.netAvg) })}</p>
       <p>{t('Net total: {r}', { r: s.netTotal == null ? nc : signedR(s.netTotal) })}</p>
-      <p>{t('Break-even win rate: {p}', { p: s.breakeven == null ? nc : pct(s.breakeven) })}</p>
+      <p>{t('Break-even win rate by the target: {p}', { p: s.breakeven == null ? nc : pct(s.breakeven) })}</p>
+      <p>{t('Break-even win rate by the actual results: {p}', { p: s.breakevenActual == null ? nc : pct(s.breakevenActual) })}</p>
       <p className="subtle">{t('Not triggered: {a} · Open: {b}', { a: s.notTriggered, b: s.open })}{s.noR > 0 && <> · {t('Closed without an R: {n}', { n: s.noR })}</>}</p>
-      {(s.byQuality.A.n > 0 || s.byQuality.B.n > 0) && (
-        <p className="subtle ft-quality"><QualityLine q="A" g={s.byQuality.A} />{s.byQuality.A.n > 0 && s.byQuality.B.n > 0 && ' · '}<QualityLine q="B" g={s.byQuality.B} /></p>
+      {(['A', 'B', 'none'] as const).some(q => s.byQuality[q].n > 0) && (
+        <p className="subtle ft-quality">
+          {(['A', 'B', 'none'] as const).filter(q => s.byQuality[q].n > 0)
+            .map((q, i) => <span key={q}>{i > 0 && ' · '}<QualityLine q={q} g={s.byQuality[q]} /></span>)}
+        </p>
       )}
     </section>
   )

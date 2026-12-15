@@ -90,7 +90,7 @@ describe('/forward-test: page', () => {
   const day = '2026-11-20'
   const plan = (i: number, status: string, r: number | null, quality = 'A') =>
     ({ ...planJson(`${day}:gap:S${i}:long:1`, status, r, day), quality, symbol: `S${i}`, seq: 1, lastEntryDay: day, targetKind: 'R', partial: null, risk: 1, armedAt: null, entryUntil: null, exitBy: null, holdSessions: null, sessionsHeld: 0, sessionN: null, refs: {}, checks: [], triggeredAt: null, rNow: null, rMax: null, notes: [], track: null }) as unknown as Plan
-  const read: FtRead = { state: 'ok', plans: [plan(1, 'target', 2), plan(2, 'stopped', -1, 'B'), plan(3, 'expired', null)] }
+  const read: FtRead = { state: 'ok', plans: [plan(1, 'target', 2), plan(2, 'stopped', -1, 'B'), plan(3, 'expired', null), plan(4, 'target', 2, null as unknown as string)] }
 
   it('the heading says 30 days, the disclaimer and the cost at the risk unit', async () => {
     const { FtView } = await import('./ForwardTest')
@@ -106,14 +106,17 @@ describe('/forward-test: page', () => {
     const h = wrap(createElement(FtView, { read }))
     const card = h.slice(h.indexOf('id="ft-gap"'), h.indexOf('</section>', h.indexOf('id="ft-gap"')))
     expect(card).toContain('Gap')
-    expect(card).toContain('Win rate 50%')
-    expect(card).toContain('range ⁦9%–91%⁩ · n=2 · small sample')
-    expect(card).toContain('Average R: gross ⁦0.50⁩ · net ⁦0.30⁩')
-    expect(card).toContain('Net total: ⁦+0.60R⁩')
-    expect(card).toContain('Break-even win rate: 40%')
+    expect(card).toContain('Win rate 67%')
+    expect(card).toContain('range ⁦21%–94%⁩ · n=3 · small sample')
+    expect(card).toContain('Average R: gross ⁦1.00⁩ · net ⁦0.80⁩')
+    expect(card).toContain('Net total: ⁦+2.40R⁩')
+    expect(card).toContain('Break-even win rate by the target: 40%')
+    // W̄ 2, L̄ 1, c 0.2: 1.2 ÷ 3
+    expect(card).toContain('Break-even win rate by the actual results: 40%')
     expect(card).toContain('Not triggered: 1 · Open: 0')
     expect(card).toContain('A: n=1, 100%')
     expect(card).toContain('B: n=1, 0%')
+    expect(card).toContain('No quality: n=1, 100%')
   })
 
   it('strategies without trades are one line each; a missing cost reads "Not checked"', async () => {
