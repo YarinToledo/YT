@@ -115,6 +115,16 @@ describe('lt_saved_scans migration, run on Postgres (PGlite)', () => {
     expect(await as('postgres', null, `select count(*)::int n from lt_scan_runs where scan_id = $1`, [scanA])).toEqual([{ n: 0 }])
   })
 
+  it('restore (scripts/backup/README.md): lt_saved_scans cannot be truncated alone; with lt_scan_runs in one command it can', async () => {
+    await as('authenticated', A, `insert into lt_saved_scans (name, def, criteria_v) values ('to truncate', $1, 3)`, [def()])
+    expect(await fails('postgres', null, `truncate public.lt_saved_scans`)).toBe(true)
+    await db.transaction(async tx => {
+      await tx.exec(`truncate public.lt_saved_scans, public.lt_scan_runs`)
+      expect((await tx.query<{ n: number }>(`select (select count(*) from lt_saved_scans) + (select count(*) from lt_scan_runs) n`)).rows[0].n).toBe(0)
+      await tx.rollback()   // keep the rows for the test below
+    })
+  })
+
   it('anon has nothing; RLS is on for both', async () => {
     const [p] = await as('postgres', null, `select has_table_privilege('anon', 'public.lt_saved_scans', 'select') a1, has_table_privilege('anon', 'public.lt_scan_runs', 'select') a2,
       (select bool_and(relrowsecurity) from pg_class where relname in ('lt_saved_scans', 'lt_scan_runs')) rls,
