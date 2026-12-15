@@ -2,7 +2,7 @@
  * No network and no AI. The symbols have six letters, which no US exchange lists, so they cannot be mistaken for real
  * tickers; the core ETF closes are fictional too. Every screen that shows this data says "Fictional example data".
  * Pure: `today` is passed in; nothing reads the clock or storage. */
-import type { LtChecklist, LtInputs, LtLifeCycle, LtMetrics, LtSectorMed, LtStage, ScreenRow } from './ltTypes'
+import type { LtChecklist, LtInputs, LtLifeCycle, LtMetrics, LtSectorMed, LtStage, ScreenRow, LtIndustry } from './ltTypes'
 import type { Closes } from './ltTrack'
 import type { Trade } from './types'
 import { prevSessionDay } from './marketClock'
@@ -57,6 +57,8 @@ export function demoMetrics(today: string): Record<string, LtMetrics> {
     }
     const lc = DEMO_LC[c.s]
     if (lc) out[c.s].lc = lc
+    const ind = DEMO_IND[c.s]
+    if (ind) out[c.s].ind = ind
   }
   return out
 }
@@ -182,4 +184,15 @@ export function demoTrades(today: string): Trade[] {
 export function demoJobs(today: string): { job: string; ranAt: string; ok: boolean; detail: Record<string, unknown> }[] {
   const ranAt = `${demoDay(today)}T22:30:00.000Z`
   return ['universe', 'facts', 'metrics', 'prices'].map(job => ({ job, ranAt, ok: true, detail: { demo: true } }))
+}
+
+/** Fictional industry tags (ltIndustry) for the demo: chips (cyclical by industry, normalized EPS shown), energy at a
+ * loss today but profitable across the cycle (cyclical, EPSnorm 0.04 × revenue ÷ shares) and payments (financial, not a bank or an insurer). */
+const indDemo = (more: Partial<LtIndustry>): LtIndustry => ({
+  v: 1, fin: null, cycAuto: false, roe: null, roeAvg: null, roeAvgN: 0, equity: null, epsNorm: null, nmAvg: null, epsNormN: 0, epsNormWhy: 'no_data', ...more,
+})
+const DEMO_IND: Record<string, LtIndustry> = {
+  TIDALC: indDemo({ cycAuto: true, roe: 0.21, roeAvg: 0.2, roeAvgN: 2, equity: 30e9, epsNorm: 5.12, nmAvg: 0.11, epsNormN: 6, epsNormWhy: null }),
+  SOLACE: indDemo({ cycAuto: true, roe: null, equity: 6e9, epsNorm: 1.47, nmAvg: 0.04, epsNormN: 6, epsNormWhy: null }),
+  MERIDP: indDemo({ fin: 'financial-other', roe: 0.18, roeAvg: 0.17, roeAvgN: 2, equity: 9e9 }),
 }

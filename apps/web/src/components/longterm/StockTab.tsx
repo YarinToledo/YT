@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import ValueCard from './ValueCard'
 import ImpliedHeadline from './ImpliedHeadline'
+import IndustryCard from './IndustryCard'
+import { FIN_RULE_IDS, INDUSTRY_TEXT } from '../../lib/ltIndustryView'
 import InputsForm from './InputsForm'
 import { SourceChips } from './RulesTab'
 import { LifeCycleCard, StageChip, ValidityNote } from './LifeCycle'
@@ -15,7 +17,7 @@ import { DEMO_SYMBOLS } from '../../lib/ltDemo'
 import { companyKey, isSymbol, toAppSymbol } from '../../lib/shareClass'
 import { compact, money, num2 } from '../../lib/format'
 import type { LtCtx } from '../../pages/LongTerm'
-import type { LtLifeCycle } from '../../lib/ltTypes'
+import type { LtLifeCycle, LtIndustry } from '../../lib/ltTypes'
 import { validityOf } from '../../lib/ltValidity'
 import { sustainProp } from '../../lib/ltSustainView'
 
@@ -272,7 +274,9 @@ function StockView({ ctx, s, screen }: { ctx: LtCtx; s: string; screen: LtScreen
 
       <LifeCycleCard lc={m?.lc} cur={m?.cur} filed={m?.filed} cyclical={inputs?.checklist?.cyclical} g2Pass={row?.rules.find(r => r.id === 'value')?.st === 'pass'} />
 
-      {row ? <RuleEvidence row={row} draft={typing} lc={m?.lc} /> : m == null && Object.keys(ctx.data.metrics).length > 0 && (
+      <IndustryCard ind={m?.ind ?? null} manualCyclical={inputs?.checklist?.cyclical} cap={m?.cap ?? null} value={outcome.ok ? outcome.value : null} />
+
+      {row ? <RuleEvidence row={row} draft={typing} lc={m?.lc} fin={m?.ind?.fin ?? null} /> : m == null && Object.keys(ctx.data.metrics).length > 0 && (
         <p className="card hint">{t('{s} is not in the collected data yet, so the rule screen has not checked it. “Collect its data” adds it to the next build.', { s })}</p>
       )}
 
@@ -316,7 +320,8 @@ export function checklistState(id: string, cl: LtChecklist | undefined, c: LtCri
 
 /** Every rule of the screen row, grouped (spec §5 RuleEvidence): ✓/✗/n/a/?, the level, the evidence it read, the
  * sector comparison items and the citation or "Assumption" badge. Statuses describe the lesson rules, not advice. */
-export function RuleEvidence({ row, draft, lc }: { row: ScreenRow; draft: boolean; lc?: LtLifeCycle | null }) {
+export function RuleEvidence({ row, draft, lc, fin }: { row: ScreenRow; draft: boolean; lc?: LtLifeCycle | null; fin?: LtIndustry['fin'] }) {
+  const bankLike = fin === 'bank' || fin === 'insurance'
   const t = useT()
   const groups = useMemo(() => {
     const out = new Map<Group, RuleResult[]>()
@@ -354,7 +359,7 @@ export function RuleEvidence({ row, draft, lc }: { row: ScreenRow; draft: boolea
               <li key={r.id} className={`lt-rule ${r.st}`}>
                 <span className="lt-mark" aria-hidden="true">{RULE_MARK[r.st]}</span>
                 <span className="lt-rule-body">
-                  <span>{t(RULE_TEXT[r.id] ?? r.id)} <span className="subtle">· {t(MODE_TEXT[r.mode] ?? r.mode)}</span><ValidityNote v={validityOf(r.id, lc)} />{r.id === 'ocfNi' && lc?.ocfNiExSbc != null && <span className="lt-sbc">{t('Without stock-based pay: {x}', { x: num2(lc.ocfNiExSbc) })}</span>}</span>
+                  <span>{t(RULE_TEXT[r.id] ?? r.id)} <span className="subtle">· {t(MODE_TEXT[r.mode] ?? r.mode)}</span><ValidityNote v={validityOf(r.id, lc)} />{r.id === 'ocfNi' && lc?.ocfNiExSbc != null && <span className="lt-sbc">{t('Without stock-based pay: {x}', { x: num2(lc.ocfNiExSbc) })}</span>}{bankLike && FIN_RULE_IDS.includes(r.id) && <span className="lt-fin-note">{t(INDUSTRY_TEXT.ruleNote)}</span>}</span>
                   {shown.length > 0 && <span className="lt-items">{shown.map(([k, v]) => (
                     <span key={k} className="subtle">{t(EVIDENCE_TEXT[k])} <span dir="ltr">{fmt(r.id, k, v)}</span></span>
                   ))}{typeof r.v.medSrc === 'string' && <span className="subtle">{t('Median from: {src}', { src: t(MED_SRC_TEXT[r.v.medSrc] ?? r.v.medSrc) })}</span>}</span>}
