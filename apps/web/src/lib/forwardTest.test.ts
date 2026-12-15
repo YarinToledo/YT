@@ -176,3 +176,31 @@ describe('qa notes on #101', () => {
     }
   })
 })
+
+describe('qa notes on #104', () => {
+  it('(1) same day: a closed status beats an open one when neither filled (expired over waiting), in either order', () => {
+    const waiting = plan({ key: 'k', status: 'waiting' })
+    const expired = plan({ key: 'k', status: 'expired' })
+    for (const order of [[waiting, expired], [expired, waiting]]) {
+      const out = latestPlans([{ day: '2026-12-01', plans: [order[0]] }, { day: '2026-12-01', plans: [order[1]] }])
+      expect(out.map(p => p.status)).toEqual(['expired'])
+    }
+  })
+  it('(1) across days: a more advanced snapshot is not lost to a later, less advanced one; a tie goes to the later day', () => {
+    const closed = plan({ key: 'k', status: 'target', r: 2 })
+    const open = plan({ key: 'k', status: 'triggered' })
+    expect(latestPlans([{ day: '2026-12-01', plans: [closed] }, { day: '2026-12-02', plans: [open] }]).map(p => p.status)).toEqual(['target'])
+    const expired = plan({ key: 'j', status: 'expired' })
+    const waiting = plan({ key: 'j', status: 'waiting' })
+    expect(latestPlans([{ day: '2026-12-01', plans: [expired] }, { day: '2026-12-02', plans: [waiting] }]).map(p => p.status)).toEqual(['expired'])
+    const early = { ...plan({ key: 'm', status: 'triggered' }), rNow: 0.1 }
+    const late = { ...plan({ key: 'm', status: 'triggered' }), rNow: 0.7 }
+    expect(latestPlans([{ day: '2026-12-02', plans: [late] }, { day: '2026-12-01', plans: [early] }]).map(p => p.rNow)).toEqual([0.7])
+  })
+  it('(2) actualBreakeven: a net R of exactly 0 is a loss of size 0, like the win rate', () => {
+    // wins [0.5] → W̄n 0.5; losses [0, 1] → L̄n 0.5
+    expect(actualBreakeven([0.5, 0, -1])).toBeCloseTo(0.5, 10)
+    // a 0 alone on the loss side: L̄n 0 → break-even 0
+    expect(actualBreakeven([0.5, 0])).toBe(0)
+  })
+})
