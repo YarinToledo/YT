@@ -42,8 +42,8 @@ beforeAll(async () => {
   db = new PGlite()
   await db.exec(`create role anon; create role authenticated; create role service_role;
     create table public.market_signals (id bigserial primary key, kind text not null, trading_day date not null, symbol text, payload jsonb not null);
-    grant all on all tables in schema public to service_role;
-    alter default privileges in schema public grant all on tables to service_role;`)   // as Supabase does
+    grant all on all tables in schema public to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`)   // as Supabase does
   for (const [day, sym, payload] of ROWS) {
     await db.query(`insert into market_signals(kind, trading_day, symbol, payload) values ('day_plan', $1, $2, $3)`, [day, sym, JSON.stringify(payload)])
   }
@@ -91,10 +91,14 @@ describe('plan_results migration, run on Postgres (PGlite)', () => {
       has_table_privilege('service_role', 'public.plan_results', 'update') s_upd, has_table_privilege('service_role', 'public.plan_results', 'delete') s_del,
       has_table_privilege('service_role', 'public.plan_results', 'truncate') s_trunc,
       has_table_privilege('authenticated', 'public.plan_results', 'select') a_sel, has_table_privilege('authenticated', 'public.plan_results', 'insert') a_ins,
-      has_table_privilege('authenticated', 'public.plan_results', 'update') a_upd, has_table_privilege('anon', 'public.plan_results', 'select') n_sel,
+      has_table_privilege('authenticated', 'public.plan_results', 'update') a_upd, has_table_privilege('authenticated', 'public.plan_results', 'delete') a_del,
+      has_table_privilege('authenticated', 'public.plan_results', 'truncate') a_trunc,
+      has_table_privilege('anon', 'public.plan_results', 'select') n_sel, has_table_privilege('anon', 'public.plan_results', 'insert') n_ins,
+      has_table_privilege('anon', 'public.plan_results', 'update') n_upd, has_table_privilege('anon', 'public.plan_results', 'delete') n_del,
       (select relrowsecurity from pg_class where oid = 'public.plan_results'::regclass) rls,
       (select count(*)::int from pg_policies where tablename = 'plan_results') policies`)
-    expect(p).toEqual({ s_sel: true, s_ins: true, s_upd: false, s_del: false, s_trunc: false, a_sel: true, a_ins: false, a_upd: false, n_sel: false, rls: true, policies: 1 })
+    expect(p).toEqual({ s_sel: true, s_ins: true, s_upd: false, s_del: false, s_trunc: false, a_sel: true, a_ins: false, a_upd: false, a_del: false, a_trunc: false,
+      n_sel: false, n_ins: false, n_upd: false, n_del: false, rls: true, policies: 1 })
   })
 
   it('append-only even for the owner: update, delete and truncate raise; a new key inserts; a duplicate is ignored', async () => {
@@ -107,6 +111,18 @@ describe('plan_results migration, run on Postgres (PGlite)', () => {
       on conflict (plan_key) do nothing`)
     expect(await rows(`select plan_key, symbol from plan_results where plan_key in ('new', 'near') order by plan_key`))
       .toEqual([{ plan_key: 'near', symbol: 'MSFT' }, { plan_key: 'new', symbol: 'NVDA' }])
+  })
+
+  it('restore into the same project (scripts/backup/README.md): truncate with the trigger off, in one transaction', async () => {
+    await db.transaction(async tx => {
+      await tx.exec(`alter table public.plan_results disable trigger plan_results_no_truncate; truncate public.plan_results;
+        insert into plan_results(plan_key, result_day, symbol, strategy, side, status, plan) values ('restored', '2026-12-15', 'MU', 'gap', 'long', 'eod', '{}');
+        alter table public.plan_results enable trigger plan_results_no_truncate;`)
+    })
+    expect(await rows(`select plan_key from plan_results`)).toEqual([{ plan_key: 'restored' }])
+    expect(await refused(`truncate plan_results`)).toBe(true)   // the trigger is back on
+    const [t] = await rows<{ tgenabled: string }>(`select tgenabled from pg_trigger where tgname = 'plan_results_no_truncate'`)
+    expect(t.tgenabled).toBe('O')
   })
 
   it('the checks refuse a bad status, side, symbol or risk_usd', async () => {
