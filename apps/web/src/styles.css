@@ -1550,3 +1550,20 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
 .today-details{margin-top:8px}
 .today-details summary{cursor:pointer;color:var(--muted,inherit)}
 .today-alerts{list-style:none;margin:6px 0;padding:0;display:grid;gap:4px}
+
+/* Saved scans (long-term): list, runs, a run's rows. Wraps at 375px; tickers stay left to right. */
+.lt-scans-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.lt-scan-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+.lt-scan-card.selected{border-color:var(--gold, #c9aa70)}
+.lt-scan-pick{all:unset;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0;flex:1 1 200px}
+.lt-scan-pick:focus-visible{outline:2px solid var(--gold, #c9aa70);outline-offset:2px;border-radius:6px}
+.lt-scan-name{overflow-wrap:anywhere}
+.lt-scan-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.lt-scan-runs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.lt-scan-runs .chip.active{color:var(--gold, #c9aa70);border-color:currentColor}
+.lt-scan-rows{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.lt-scan-row{border-top:1px solid var(--line);padding-top:8px;display:grid;gap:4px;min-width:0}
+.lt-scan-head{display:flex;align-items:center;gap:8px}
+.lt-scan-ticker{font-weight:700}
+.lt-scan-counts{display:flex;flex-wrap:wrap;gap:4px 14px}
+.lt-scan-delta{overflow-wrap:anywhere}
