@@ -12,3 +12,4 @@ worker.log
 launchd.out.log
 launchd.err.log
 .stock_types.json
+.env.paper-backup
