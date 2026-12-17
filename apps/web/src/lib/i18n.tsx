@@ -19,6 +19,7 @@ import { TODAY_HE } from './today-he'
 import { FT_HE } from './forwardtest-he'
 import { REVERSE_HE } from './reverse-he'
 import { SAVED_SCANS_HE } from './savedscans-he'
+import { REDESIGN_HE } from './redesign-he'
 import { LIFECYCLE_HE } from './lifecycle-he'
 
 export type Lang = 'en' | 'he'
@@ -49,6 +50,7 @@ const HE: Record<string, string> = {
   ...FT_HE,
   ...REVERSE_HE,
   ...SAVED_SCANS_HE,
+  ...REDESIGN_HE,
   ...LIFECYCLE_HE,
   'range {range} · n={n}': 'טווח {range} · n={n}',
   'small sample': 'מדגם קטן',

@@ -1,9 +1,12 @@
-import type { Ref } from 'react'
+import { lazy, Suspense, type Ref } from 'react'
 import { Link } from 'react-router-dom'
 import { LangToggle, useLang } from '../../lib/i18n'
 import { PRIMARY } from '../../lib/navSection'
 import Icon from '../Icon'
 import SystemStatus from '../SystemStatus'
+
+// Its own chunk: the plan, prices and status it reads are not part of the first load.
+const HomeHero = lazy(() => import('./HomeHero'))
 
 export default function HomeMasthead({ headingRef }: { headingRef: Ref<HTMLHeadingElement> }) {
   const { t, lang } = useLang()
@@ -21,9 +24,10 @@ export default function HomeMasthead({ headingRef }: { headingRef: Ref<HTMLHeadi
             </Link>
           ))}
         </nav>
-        <div className="ttt-home-tools"><LangToggle /></div>
+        <div className="ttt-home-tools"><LangToggle /><Link to="/plan" className="ttt-cta">{t("Today's trading plan")}</Link></div>
       </header>
       <div className="ttt-home-service"><SystemStatus compact /></div>
+      <Suspense fallback={null}><HomeHero /></Suspense>
     </>
   )
 }
