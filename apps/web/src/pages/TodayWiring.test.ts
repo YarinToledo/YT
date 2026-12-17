@@ -75,7 +75,7 @@ describe('/today wiring', () => {
 
   it('the plan card renders 5 rows and "N more rows"', () => {
     const h = card(wrap(createElement(Today)), 'today-plan')
-    expect((h.match(/<tr><td><span class="ticker">/g) ?? []).length).toBe(5)
+    expect((h.match(/<span class="dash-check" aria-hidden="true">/g) ?? []).length).toBe(5)
     expect(h).toContain('3 more rows in the full plan')
     plans = plans.slice(0, 6)
     expect(card(wrap(createElement(Today)), 'today-plan')).toContain('1 more row in the full plan')

@@ -34,20 +34,38 @@ describe('/today: route and navigation', () => {
 })
 
 describe('/today: page', () => {
-  it('shows the four cards in order: system, plan, risk, alerts', async () => {
+  it('shows the four cards in the reference order: plan, risk, system, alerts', async () => {
     const { default: Today } = await import('./Today')
     const h = wrap(createElement(Today))
-    const ids = ['today-status', 'today-plan', 'today-risk', 'today-alerts'].map(id => h.indexOf(`id="${id}"`))
+    const ids = ['today-plan', 'today-risk', 'today-status', 'today-alerts'].map(id => h.indexOf(`id="${id}"`))
     expect(ids.every(i => i > 0)).toBe(true)
     expect([...ids].sort((a, b) => a - b)).toEqual(ids)
     // each card links to its full screen
     for (const to of ['/plan', '/risk', '/alerts']) expect(h).toContain(`href="${to}"`)
   })
 
+  it('no bull and no drops: the stage holds the TTT lockup, as on the home page (Yarin, 17.12)', async () => {
+    const { default: Today } = await import('./Today')
+    const h = wrap(createElement(Today))
+    const stage = h.slice(h.indexOf('class="dash-stage"'), h.indexOf('class="dash-quick"'))
+    expect(stage).toContain('src="/ttt-v032-metallic.webp"')
+    expect(stage).toContain('alt=""')
+    expect(h).not.toMatch(/ttt-bull|ttt-blob|ttt-orb|dash-orbit|dash-plinth/)
+    expect(src('./Today.tsx')).not.toContain('BullStage')
+  })
+
+  it('the focus of the day waits for the account: "Not loaded", never a 0 / 2 bar', async () => {
+    const { default: Today } = await import('./Today')
+    const h = wrap(createElement(Today))
+    const hero = h.slice(h.indexOf('class="dash-hero"'), h.indexOf('class="dash-kpis"'))
+    expect(hero).toContain('Not loaded')
+    expect(hero).not.toContain('dash-progress')
+  })
+
   it('risk numbers that did not load read "Not checked", never $0', async () => {
     const { default: Today } = await import('./Today')
     const h = wrap(createElement(Today))
-    const risk = h.slice(h.indexOf('id="today-risk"'), h.indexOf('id="today-alerts"'))
+    const risk = h.slice(h.indexOf('id="today-risk"'), h.indexOf('id="today-status"'))
     expect(risk).toContain('Not checked')
     expect(risk).not.toContain('$')
   })
@@ -102,7 +120,9 @@ describe('/today: Hebrew', () => {
 
 describe('/today: plan rows', () => {
   it('the Today card caps the plan at 5 rows and says how many more; /mini keeps all', () => {
-    expect(src('./Today.tsx')).toContain('<PlanTable view={view} max={5} />')
+    expect(src('./Today.tsx')).toContain('<PlanTasks view={view} max={5} />')
+    // the trades tile counts this week's trades per session day, only from loaded account data
+    expect(src('./Today.tsx')).toContain('weekTrades={account ? weekOpened(store.trades, wall) : null}')
     expect(src('./Mini.tsx')).toContain('<PlanTable view={view} />')
     expect(translate('he', '{n} more rows in the full plan', { n: 7 })).toBe('עוד 7 שורות בתוכנית המלאה')
   })

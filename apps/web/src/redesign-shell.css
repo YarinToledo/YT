@@ -1,0 +1,640 @@
+/* Redesign, part C1 (2026-12): the shared shell of every screen except home, as the glowing glass Yarin picked: a deep
+ * night-blue page, see-through cards with a lit blue-violet rim, glowing accent pills for the current page, tab and
+ * main button, the display face for titles and bold even digits for numbers. Loaded last. Every selector starts with
+ * the scope below, so the home screen does not change. Layout, content and numbers stay as they are. */
+
+/* ---------------------------------------------------------------- tokens the older sheets read */
+.ttt-shell:not(.ttt-home-shell) {
+  --font-ui: 'Heebo', 'Assistant', system-ui, sans-serif;
+  --font-serif: 'David', 'Times New Roman', serif; /* system fonts: no outside font (qa on #130) */
+  --neon: #5fc8ff;
+  --glow: #5b6cff;
+  --cyan: #5ee0ff;
+  --glow-violet: #9b6bff;
+  --glass: linear-gradient(160deg, #1a1f4dcc, #0b0d24d9 62%);
+  --glass-rim: #7d89ff3d;
+  --glass-shadow: inset 0 1px 0 #ffffff1a, 0 0 22px #5b6cff26, 0 10px 30px #0008;
+  --pill: linear-gradient(135deg, var(--accent), var(--glow-violet));
+  --ttt-rail-bg: #070918;
+  --ttt-shell-line: #7d89ff24;
+  --ttt-active-line: var(--accent);
+  --ttt-lilac: var(--accent-soft);
+  --ttt-glass-bg: #0f1230;
+  --ttt-glass-line: var(--glass-rim);
+  --ttt-rim: #8a96ff66;
+  --ttt-glass-radius: 18px;
+  --board-panel: #0f1230;
+  --board-rim: var(--glass-rim);
+  --board-violet: var(--accent-soft);
+  --board-quiet: #b9bfe6;
+  --line: #7d89ff24;
+  background: #05061a;
+}
+
+/* ---------------------------------------------------------------- the page: night blue with two soft glows */
+.ttt-shell:not(.ttt-home-shell) > .ttt-workspace {
+  background:
+    radial-gradient(1px 1px at 12% 18%, #ffffffb3, transparent 60%),
+    radial-gradient(1px 1px at 67% 9%, #ffffff99, transparent 60%),
+    radial-gradient(1.5px 1.5px at 84% 34%, #bcd8ffcc, transparent 60%),
+    radial-gradient(1px 1px at 31% 47%, #ffffff80, transparent 60%),
+    radial-gradient(1px 1px at 52% 71%, #ffffff8c, transparent 60%),
+    radial-gradient(1.5px 1.5px at 8% 83%, #c9b8ffb3, transparent 60%),
+    radial-gradient(1px 1px at 93% 88%, #ffffff80, transparent 60%),
+    radial-gradient(ellipse 60% 40% at 70% 6%, #4b39c766, transparent 70%),
+    radial-gradient(ellipse 70% 45% at 50% -8%, #2a2f8a66, transparent 70%),
+    radial-gradient(ellipse 45% 35% at 0% 60%, #1d3f9a33, transparent 70%),
+    radial-gradient(ellipse 50% 40% at 100% 100%, #4a237a59, transparent 70%),
+    #04051a;
+}
+
+/* ---------------------------------------------------------------- side navigation */
+.ttt-shell:not(.ttt-home-shell) > .sidebar {
+  background: linear-gradient(180deg, #0c0f2c, #070918);
+  border-inline-end: 1px solid #7d89ff24;
+}
+.ttt-shell:not(.ttt-home-shell) .sidebar .brand::after { display: none; }
+.ttt-shell:not(.ttt-home-shell) .sidebar .workspace-brand-link.board-lockup {
+  flex-wrap: wrap;
+  justify-content: center;
+  padding-block: 4px 18px;
+  margin-block-end: 12px;
+  border-block-end: 1px solid #7d89ff24;
+}
+.ttt-shell:not(.ttt-home-shell) .sidebar .board-lockup span { font-size: 9px; }
+.ttt-shell:not(.ttt-home-shell) .sidebar .nav a,
+.ttt-shell:not(.ttt-home-shell) .sidebar .nav a:hover:not(.active) {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  box-shadow: none;
+  color: #c3c8ee;
+}
+.ttt-shell:not(.ttt-home-shell) .sidebar .nav a:hover:not(.active) { background: #ffffff0d; color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .sidebar .nav a .ico { color: #8f98d8; }
+.ttt-shell:not(.ttt-home-shell) .sidebar .nav a.active {
+  border: 1px solid #a9b2ff66;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--accent), var(--glow-violet));
+  box-shadow: 0 0 18px #5b6cff73, inset 0 1px 0 #ffffff40;
+  color: #fff;
+}
+.ttt-shell:not(.ttt-home-shell) .sidebar .nav a.active .ico { color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .sidebar .nav a.active::before { display: none; }
+
+/* The top bar of the board screens. */
+.ttt-shell:not(.ttt-home-shell) .board-top {
+  background: #070918e6;
+  border-block-end: 1px solid #7d89ff24;
+  backdrop-filter: blur(10px);
+}
+.ttt-shell:not(.ttt-home-shell) .board-lockup b { color: #fff; text-shadow: 0 0 12px #5b6cff99; font-family: var(--font-display); font-style: normal; letter-spacing: .02em; }
+.ttt-shell:not(.ttt-home-shell) .board-lockup span { font-family: var(--font-mono); font-weight: 400; letter-spacing: .12em; color: #c3c8eecc; }
+.ttt-shell:not(.ttt-home-shell) .board-top-nav a,
+.ttt-shell:not(.ttt-home-shell) .board-top-nav a:hover {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  box-shadow: none;
+  color: #c3c8ee;
+}
+.ttt-shell:not(.ttt-home-shell) .board-top-nav a:hover { background: #ffffff0d; color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .board-top-nav a[aria-current=page] {
+  border: 1px solid #a9b2ff66;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--accent), var(--glow-violet));
+  box-shadow: 0 0 16px #5b6cff73, inset 0 1px 0 #ffffff40;
+  color: #fff;
+}
+
+/* ---------------------------------------------------------------- the page header */
+/* The picture banner goes; the title sits on the night glow. */
+.ttt-shell:not(.ttt-home-shell) .board-art { display: none; }
+.ttt-shell:not(.ttt-home-shell) .board-hero {
+  min-height: 0;
+  padding-block: clamp(22px, 3vw, 40px) clamp(10px, 1.6vw, 18px);
+  background: none;
+}
+.ttt-shell:not(.ttt-home-shell) .board-hero::after,
+.ttt-shell:not(.ttt-home-shell) .board-hero:dir(rtl)::after { background: none; }
+.ttt-shell:not(.ttt-home-shell) .page-title,
+.ttt-shell:not(.ttt-home-shell) .board-title h1 {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: clamp(1.9rem, 3.4vw, 3rem);
+  line-height: 1.1;
+  letter-spacing: -.01em;
+  color: #f4f5ff;
+  text-shadow: 0 0 28px #5b6cff59;
+}
+.ttt-shell:not(.ttt-home-shell) .board-title p {
+  margin-block-start: 10px;
+  font-size: .95rem;
+  color: #b9bfe6;
+}
+/* Screens without a board scene keep their compact header, now on glass. */
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .topbar {
+  border: 1px solid var(--glass-rim);
+  border-radius: 18px;
+  background: var(--glass);
+  box-shadow: var(--glass-shadow);
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-heading-icon {
+  border: 1px solid #a9b2ff66;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #5b6cff40, #9b6bff33);
+  box-shadow: 0 0 14px #5b6cff4d;
+  color: #fff;
+}
+
+/* ---------------------------------------------------------------- page links and tabs: a glass rail of pills */
+.ttt-shell:not(.ttt-home-shell) .workspace-context-nav,
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.tabs, .lt-tabs, .res-kind-tabs) {
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--glass-rim);
+  border-radius: 999px;
+  background: #0d1030b3;
+  width: fit-content;
+  max-width: 100%;
+}
+.ttt-shell:not(.ttt-home-shell) .workspace-context-nav a,
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.tabs, .lt-tabs, .res-kind-tabs) button {
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  box-shadow: none;
+  padding: 7px 14px;
+  color: #b9bfe6;
+}
+.ttt-shell:not(.ttt-home-shell) .workspace-context-nav a:hover,
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.tabs, .lt-tabs, .res-kind-tabs) button:hover { color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .workspace-context-nav a[aria-current=page] {
+  color: #fff;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--accent), var(--glow-violet));
+  box-shadow: 0 0 14px #5b6cff80, inset 0 1px 0 #ffffff40;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.tabs, .lt-tabs, .res-kind-tabs) button.active:not(.danger) {
+  color: #fff;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--accent), var(--glow-violet));
+  box-shadow: 0 0 14px #5b6cff80, inset 0 1px 0 #ffffff40;
+}
+
+/* ---------------------------------------------------------------- cards: glowing glass */
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.card, .ttt-glass, .more-link):not(.danger, .warning, .risk-note, .pf-header) {
+  background: linear-gradient(160deg, #1a2150d9, #0a0c22e6 60%);
+  border: 1px solid #5fc8ff66;
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 #bfe6ff59, inset 0 0 24px #5fc8ff1a, 0 0 18px #3f9dff40, 0 10px 30px #0008;
+  backdrop-filter: blur(14px);
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .card .card:not(.danger, .warning, .risk-note, .pf-header) {
+  background: #ffffff08;
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 #ffffff12;
+  backdrop-filter: none;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .more-link:hover { border-color: #a9b2ff80; box-shadow: inset 0 1px 0 #ffffff1a, 0 0 26px #5b6cff4d; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.az-search-card, .res-source):not(.danger, .res-section) {
+  background: linear-gradient(160deg, #1a1f4dcc, #0b0d24d9 62%);
+  border-color: #7d89ff3d;
+  box-shadow: inset 0 1px 0 #ffffff1a, 0 0 22px #5b6cff26;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.card-title, .opp-section-title, .plan-section-title, .more-group-title) {
+  font-weight: 650;
+  color: #e6e8ff;
+}
+
+/* ---------------------------------------------------------------- numbers */
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.num, .plan-num, .pf-num, .hl-val, .activity-val, .journal-metric strong) {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .ticker { font-family: var(--font-mono); letter-spacing: .02em; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .positive { color: #45d49a; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .negative { color: #ff6b7d; }
+
+/* ---------------------------------------------------------------- buttons, chips, fields */
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .btn { border-radius: 999px; font-weight: 650; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .btn:not(.secondary, .danger, [aria-pressed=true]) {
+  background: linear-gradient(135deg, var(--accent), var(--glow-violet));
+  border: 1px solid #a9b2ff66;
+  border-radius: 999px;
+  color: #fff;
+  box-shadow: 0 0 16px #5b6cff66, inset 0 1px 0 #ffffff40;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .btn:not(.secondary, .danger, [aria-pressed=true]):hover { box-shadow: 0 0 24px #5b6cff99, inset 0 1px 0 #ffffff59; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .btn.secondary {
+  background: #ffffff0a;
+  border-color: #7d89ff4d;
+  color: #e6e8ff;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .btn.secondary:hover { border-color: #a9b2ff99; color: #fff; box-shadow: 0 0 12px #5b6cff40; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .btn[aria-pressed=true],
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .opp-filter button[aria-pressed=true] {
+  background: #5b6cff33;
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 0 12px #5b6cff4d;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.chip, .pill, .top10-chip) { border-radius: 999px; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(input:not([type=checkbox], [type=radio], [type=range]), select, textarea) {
+  background: #080a20;
+  color: #f4f5ff;
+  border-color: #7d89ff3d;
+  border-radius: 12px;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  box-shadow: 0 0 14px #5b6cff66;
+}
+
+/* ---------------------------------------------------------------- tables */
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace table th {
+  background: #ffffff08;
+  color: #b9bfe6;
+  font-size: .72rem;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace table :is(th, td) { border-color: #7d89ff1f; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .table-scroll { scrollbar-color: #7d89ff55 transparent; }
+.ttt-shell:not(.ttt-home-shell) :is(.chart-wrap, .lt-chart-box) { background: #080a20; border-color: #7d89ff2e; border-radius: 14px; }
+.ttt-shell:not(.ttt-home-shell) .chart-grid { stroke: #7d89ff26; opacity: 1; }
+.ttt-shell:not(.ttt-home-shell) .chart-line { stroke: var(--accent-soft); filter: drop-shadow(0 0 4px #5b6cffaa); }
+
+/* ---------------------------------------------------------------- /today: the dashboard of the reference */
+.ttt-shell:not(.ttt-home-shell) .today-page { max-width: 1120px; gap: 14px; }
+.ttt-shell:not(.ttt-home-shell) .today-page .dash-ico {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--cyan);
+  filter: drop-shadow(0 0 6px #5ee0ff88);
+}
+.ttt-shell:not(.ttt-home-shell) .today-page .dash-ico.ring { border: 1.5px solid #5ee0ff99; box-shadow: 0 0 12px #5ee0ff40, inset 0 0 8px #5ee0ff26; filter: none; }
+.ttt-shell:not(.ttt-home-shell) .today-page .dash-ico.tile {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid #7d89ff3d;
+  background: #ffffff0a;
+  color: #c9d2ff;
+  font-size: 1rem;
+  filter: none;
+}
+.ttt-shell:not(.ttt-home-shell) .today-page .card-title { display: flex; align-items: center; gap: 8px; font-size: 1rem; }
+.ttt-shell:not(.ttt-home-shell) .today-page .today-link {
+  border: 1px solid #a9b2ff59;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: .8rem;
+  color: #e6e8ff;
+  text-decoration: none;
+  background: #5b6cff1f;
+  box-shadow: 0 0 10px #5b6cff33;
+}
+
+/* The hero: greeting and focus on the start side, the TTT lockup in the middle, quick links in a glass column. */
+.ttt-shell:not(.ttt-home-shell) .dash-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(220px, 1.25fr) auto;
+  gap: 16px;
+  align-items: center;
+  min-height: 300px;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-hello { margin: 0; font-family: var(--font-ui); font-weight: 400; font-size: 1.15rem; color: #dfe3ff; }
+.ttt-shell:not(.ttt-home-shell) .dash-hello span { display: block; }
+.ttt-shell:not(.ttt-home-shell) .dash-hello b { display: block; margin-top: 2px; font-size: clamp(1.9rem, 3.6vw, 2.8rem); font-weight: 700; color: #fff; line-height: 1.1; }
+.ttt-shell:not(.ttt-home-shell) .dash-hello i { font-style: normal; color: var(--cyan); text-shadow: 0 0 12px #5ee0ff; font-size: .7em; vertical-align: middle; }
+.ttt-shell:not(.ttt-home-shell) .dash-quote { margin: 8px 0 16px; color: #b9bfe6; font-size: .95rem; }
+.ttt-shell:not(.ttt-home-shell) .dash-focus {
+  padding: 14px 16px;
+  border: 1px solid #5fc8ff66;
+  border-radius: 18px;
+  background: linear-gradient(160deg, #1a2150d9, #0a0c22e6 60%);
+  box-shadow: inset 0 1px 0 #a8d4ff40, 0 0 22px #5b6cff2e;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-focus-title { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 650; color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .dash-focus-text { margin: 6px 0 8px; color: #dfe3ff; font-size: .9rem; }
+.ttt-shell:not(.ttt-home-shell) .dash-progress { display: flex; align-items: center; gap: 10px; }
+.ttt-shell:not(.ttt-home-shell) .dash-progress b { font-size: .85rem; color: #dfe3ff; }
+.ttt-shell:not(.ttt-home-shell) .dash-progress-bar { flex: 1; height: 6px; border-radius: 999px; background: #ffffff1a; overflow: hidden; }
+.ttt-shell:not(.ttt-home-shell) .dash-progress-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--cyan), #a66bff); box-shadow: 0 0 10px var(--cyan); }
+.ttt-shell:not(.ttt-home-shell) .dash-stage { position: relative; height: 280px; }
+.ttt-shell:not(.ttt-home-shell) .dash-quick {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid #5fc8ff66;
+  border-radius: 20px;
+  background: #0d1030b3;
+  box-shadow: inset 0 1px 0 #a8d4ff33, 0 0 18px #5b6cff26;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-quick a { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 6px; border-radius: 14px; color: #c3c8ee; text-decoration: none; font-size: .78rem; letter-spacing: .04em; }
+.ttt-shell:not(.ttt-home-shell) .dash-quick a:hover { background: #ffffff0d; color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .dash-quick .dash-ico { width: 26px; height: 26px; border: 1px solid #a9b2ff4d; color: #c9d2ff; filter: none; }
+
+/* Four tiles in a row: icon in a lit ring, value, label, a line or bars at the corner. */
+.ttt-shell:not(.ttt-home-shell) .dash-kpis { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ttt-shell:not(.ttt-home-shell) .dash-kpi {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-height: 132px;
+  padding: 14px 14px 12px;
+  border: 1px solid #5fc8ff66;
+  border-radius: 18px;
+  background: linear-gradient(160deg, #1a2150d9, #0a0c22e6 60%);
+  box-shadow: inset 0 1px 0 #bfe6ff59, inset 0 0 24px #5fc8ff1a, 0 0 18px #3f9dff40;
+  overflow: hidden;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-kpi .dash-ico { margin-bottom: 6px; }
+.ttt-shell:not(.ttt-home-shell) .dash-kpi-val { font-size: 1.55rem; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.ttt-shell:not(.ttt-home-shell) .dash-kpi-val.up { color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .dash-kpi-val.down { color: #ff8a9a; }
+.ttt-shell:not(.ttt-home-shell) .dash-kpi-label { color: #c3c8ee; font-size: .82rem; }
+.ttt-shell:not(.ttt-home-shell) .dash-kpi-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: auto; }
+.ttt-shell:not(.ttt-home-shell) .dash-kpi-art { flex: 0 1 52%; height: 28px; display: flex; align-items: flex-end; justify-content: flex-end; }
+.ttt-shell:not(.ttt-home-shell) .dash-spark { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 4px #7d89ffaa); }
+.ttt-shell:not(.ttt-home-shell) .dash-bars { display: flex; align-items: flex-end; gap: 3px; height: 28px; }
+.ttt-shell:not(.ttt-home-shell) .dash-bars i { width: 4px; border-radius: 2px; background: linear-gradient(180deg, var(--cyan), #a66bff); box-shadow: 0 0 6px #5ee0ff66; }
+.ttt-shell:not(.ttt-home-shell) .dash-bars i.down { background: #ff6b7d; box-shadow: 0 0 6px #ff6b7d66; }
+
+/* The cards: the system status wide like the reference's assistant, then two pairs. */
+.ttt-shell:not(.ttt-home-shell) .dash-pair { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.ttt-shell:not(.ttt-home-shell) .dash-bubble {
+  padding: 12px 16px;
+  border: 1px solid #7d89ff3d;
+  border-radius: 16px;
+  background: #ffffff08;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-seg { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+.ttt-shell:not(.ttt-home-shell) .dash-seg button {
+  border: 1px solid #7d89ff3d;
+  border-radius: 999px;
+  padding: 5px 14px;
+  background: transparent;
+  color: #c3c8ee;
+  font: inherit;
+  font-size: .8rem;
+  cursor: pointer;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-seg button[aria-pressed=true] {
+  border-color: #b9a6ff80;
+  background: linear-gradient(135deg, #8f9bff, #a66bff);
+  color: #fff;
+  box-shadow: 0 0 14px #8f7bff80;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ttt-shell:not(.ttt-home-shell) .dash-tasks li {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-tasks li.done { background: #ffffff0a; }
+.ttt-shell:not(.ttt-home-shell) .dash-check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid #c3c8ee99;
+  border-radius: 50%;
+  color: #fff;
+  font-size: .72rem;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-tasks li.done .dash-check { border-color: transparent; background: linear-gradient(135deg, #8f9bff, #a66bff); box-shadow: 0 0 10px #8f7bff99; }
+.ttt-shell:not(.ttt-home-shell) .dash-task-copy { display: grid; min-width: 0; }
+.ttt-shell:not(.ttt-home-shell) .dash-task-copy b { font-weight: 600; color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .dash-task-copy small { justify-self: start; color: #b9bfe6; font-size: .78rem; }
+.ttt-shell:not(.ttt-home-shell) .dash-task-status { color: #c3c8ee; font-size: .78rem; white-space: nowrap; }
+
+.ttt-shell:not(.ttt-home-shell) .dash-ring { position: relative; width: min(190px, 70%); margin: 6px auto 14px; }
+.ttt-shell:not(.ttt-home-shell) .dash-ring svg { display: block; width: 100%; height: auto; overflow: visible; }
+.ttt-shell:not(.ttt-home-shell) .dash-ring-track { fill: none; stroke: #ffffff14; stroke-width: 9; }
+.ttt-shell:not(.ttt-home-shell) .dash-ring-arc { fill: none; stroke-width: 9; stroke-linecap: round; filter: drop-shadow(0 0 6px #5ee0ffaa); }
+.ttt-shell:not(.ttt-home-shell) .dash-ring-copy { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.ttt-shell:not(.ttt-home-shell) .dash-ring-copy b { font-size: 1.8rem; font-weight: 700; color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .dash-ring-copy small { color: #c3c8ee; font-size: .78rem; max-width: 9em; }
+.ttt-shell:not(.ttt-home-shell) .dash-week { margin-top: 14px; }
+.ttt-shell:not(.ttt-home-shell) .dash-week-title { margin: 0 0 8px; color: #b9bfe6; font-size: .8rem; }
+.ttt-shell:not(.ttt-home-shell) .dash-week ol { list-style: none; margin: 0; padding: 0; display: flex; justify-content: space-between; gap: 6px; }
+.ttt-shell:not(.ttt-home-shell) .dash-week li { flex: 1; display: grid; justify-items: center; gap: 6px; color: #b9bfe6; }
+.ttt-shell:not(.ttt-home-shell) .dash-week li.ahead { opacity: .45; }
+.ttt-shell:not(.ttt-home-shell) .dash-week-col { display: flex; align-items: flex-end; justify-content: center; width: 12px; height: 48px; border-radius: 999px; background: #ffffff0f; overflow: hidden; }
+.ttt-shell:not(.ttt-home-shell) .dash-week-col i { display: block; width: 100%; border-radius: 999px; background: linear-gradient(180deg, var(--cyan), #a66bff); box-shadow: 0 0 8px #5ee0ff88; }
+.ttt-shell:not(.ttt-home-shell) .dash-week-col i.down { background: #ff6b7d; box-shadow: 0 0 8px #ff6b7d88; }
+
+.ttt-shell:not(.ttt-home-shell) .dash-go-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 18px;
+  border: 1px solid #a9b2ff66;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #2a3280, #1b1f55);
+  box-shadow: inset 0 1px 0 #ffffff33, 0 0 18px #5b6cff4d;
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-go-btn:hover { box-shadow: inset 0 1px 0 #ffffff4d, 0 0 26px #5b6cff80; }
+
+/* ---------------------------------------------------------------- /today: closer to the reference */
+.ttt-shell:not(.ttt-home-shell) .dash-kpi { display: flex; flex-direction: column; }
+.ttt-shell:not(.ttt-home-shell) .dash-tagline { margin: 0 0 10px; color: #8f97c9; font-size: .72rem; letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ttt-shell:not(.ttt-home-shell) .dash-hello b { font-family: var(--font-serif); font-weight: 500; letter-spacing: 0; }
+.ttt-shell:not(.ttt-home-shell) .dash-focus-title .dash-ico { width: 24px; height: 24px; border: 1.5px solid #5ee0ff99; box-shadow: 0 0 10px #5ee0ff40; filter: none; }
+
+/* The stage: the TTT lockup from the home page, on a soft violet glow. No orbs, drops or bull (Yarin, 17.12). */
+.ttt-shell:not(.ttt-home-shell) .dash-stage { display: grid; place-items: center; isolation: isolate; }
+.ttt-shell:not(.ttt-home-shell) .dash-stage::before {
+  content: '';
+  position: absolute;
+  inset: 12% 8%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, #7d5bff40, transparent 70%);
+  z-index: -1;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-stage .ttt-wordmark { width: min(100%, 420px); height: auto; filter: drop-shadow(0 0 25px #9135d664); }
+
+/* The quick links: a tall glass column, an icon over each label. */
+.ttt-shell:not(.ttt-home-shell) .dash-quick { gap: 10px; padding: 12px 8px; border-radius: 22px; }
+.ttt-shell:not(.ttt-home-shell) .dash-quick a { flex-direction: column; gap: 4px; padding: 4px 6px; font-size: .66rem; letter-spacing: .08em; }
+.ttt-shell:not(.ttt-home-shell) .dash-quick .dash-ico { width: 30px; height: 30px; }
+
+/* Card heads: the link reads as "see all" with a round lit arrow, as in the reference. */
+.ttt-shell:not(.ttt-home-shell) .today-page .today-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: #c9d2ff;
+}
+.ttt-shell:not(.ttt-home-shell) .today-page .today-link::after {
+  content: '→';
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #8f9bff, #a66bff);
+  box-shadow: 0 0 12px #8f7bffb3, inset 0 1px 0 #ffffff59;
+  color: #fff;
+  font-size: .85rem;
+}
+.ttt-shell:not(.ttt-home-shell) .today-page .today-link:dir(rtl)::after { content: '←'; }
+
+/* The task list: a dark rail of filters, then the rows on an inset panel with hairlines between them. */
+.ttt-shell:not(.ttt-home-shell) .dash-seg { display: inline-flex; padding: 4px; border-radius: 999px; background: #05061a99; border: 1px solid #7d89ff2e; }
+.ttt-shell:not(.ttt-home-shell) .dash-seg button { border-color: transparent; }
+.ttt-shell:not(.ttt-home-shell) .dash-tasks { gap: 0; padding: 4px; border-radius: 16px; background: #05061a73; border: 1px solid #7d89ff24; }
+.ttt-shell:not(.ttt-home-shell) .dash-tasks li + li { border-top: 1px solid #7d89ff1f; border-radius: 0; }
+.ttt-shell:not(.ttt-home-shell) .dash-tasks li.done { border-radius: 12px; }
+
+/* Open risk: a thick lit ring, the three numbers as a legend under it. */
+.ttt-shell:not(.ttt-home-shell) .dash-ring-track, .ttt-shell:not(.ttt-home-shell) .dash-ring-arc { stroke-width: 11; }
+.ttt-shell:not(.ttt-home-shell) .dash-ring::before {
+  content: '';
+  position: absolute;
+  inset: 16%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #5b6cff2e, transparent 70%);
+  z-index: -1;
+}
+.ttt-shell:not(.ttt-home-shell) #today-risk .risk-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; text-align: center; }
+.ttt-shell:not(.ttt-home-shell) #today-risk .risk-row { display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; padding: 0; border: 0; }
+.ttt-shell:not(.ttt-home-shell) #today-risk .risk-row span { color: #b9bfe6; font-size: .72rem; line-height: 1.3; }
+.ttt-shell:not(.ttt-home-shell) #today-risk .risk-row span::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 5px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 6px var(--cyan);
+  vertical-align: middle;
+}
+.ttt-shell:not(.ttt-home-shell) #today-risk .risk-list > :nth-child(2) .risk-row span::before { background: #a66bff; box-shadow: 0 0 6px #a66bff; }
+.ttt-shell:not(.ttt-home-shell) #today-risk .risk-list > :nth-child(3) .risk-row span::before { background: #8f9bff; box-shadow: 0 0 6px #8f9bff; }
+.ttt-shell:not(.ttt-home-shell) #today-risk .risk-row b { font-size: .95rem; color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .dash-week-col { width: 8px; height: 56px; }
+
+/* The system status as the reference's assistant: a lit figure at the start, the status in a speech bubble. */
+.ttt-shell:not(.ttt-home-shell) #today-status { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 16px; align-items: center; }
+.ttt-shell:not(.ttt-home-shell) #today-status > .card-head { grid-column: 2; grid-row: 1; }
+.ttt-shell:not(.ttt-home-shell) #today-status > .dash-bot { grid-column: 1; grid-row: 1 / span 2; }
+.ttt-shell:not(.ttt-home-shell) #today-status > .dash-bubble { grid-column: 2; grid-row: 2; }
+.ttt-shell:not(.ttt-home-shell) .dash-bot {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  color: #8ff0ff;
+  background: radial-gradient(circle at 40% 35%, #3d4bb0, #151a4a 60%, #0a0c26);
+  border: 1.5px solid #5ee0ff80;
+  box-shadow: 0 0 26px #5ee0ff59, inset 0 0 18px #5ee0ff40;
+  filter: drop-shadow(0 0 6px #5ee0ff88);
+}
+.ttt-shell:not(.ttt-home-shell) .dash-bubble { border-color: #5fc8ff4d; background: #ffffff0a; border-start-start-radius: 4px; }
+
+/* The last card: a nebula in its corner, as behind the reference's focus card. */
+.ttt-shell:not(.ttt-home-shell) .dash-go { position: relative; overflow: hidden; }
+.ttt-shell:not(.ttt-home-shell) .dash-nebula {
+  position: absolute;
+  inset-block-start: -20px;
+  inset-inline-end: -30px;
+  width: 55%;
+  height: 120px;
+  background:
+    radial-gradient(1px 1px at 30% 40%, #fff, transparent 60%),
+    radial-gradient(1px 1px at 70% 30%, #fff, transparent 60%),
+    radial-gradient(1.5px 1.5px at 55% 65%, #cfe2ff, transparent 60%),
+    radial-gradient(ellipse 60% 50% at 60% 50%, #a66bff59, transparent 70%),
+    radial-gradient(ellipse 40% 40% at 40% 60%, #5ee0ff40, transparent 70%);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- less transparency, when asked */
+/* ---------------------------------------------------------------- phone */
+@media (max-width: 760px) {
+  .ttt-shell:not(.ttt-home-shell) .page-title,
+  .ttt-shell:not(.ttt-home-shell) .board-title h1 { font-size: clamp(2rem, 10vw, 2.8rem); }
+  .ttt-shell:not(.ttt-home-shell) .board-hero { padding-block: 18px 10px; }
+  .ttt-shell:not(.ttt-home-shell) .workspace-context-nav { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+  .ttt-shell:not(.ttt-home-shell) .workspace-context-nav a { white-space: nowrap; padding: 7px 11px; }
+  .ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.card, .ttt-glass):not(.danger, .warning, .risk-note, .pf-header) { border-radius: 16px; backdrop-filter: none; }
+  /* As in the reference: the greeting and focus on one side, the lockup beside them, the quick links in a narrow column. */
+  .ttt-shell:not(.ttt-home-shell) .dash-hero { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto; gap: 8px; min-height: 0; align-items: start; }
+  .ttt-shell:not(.ttt-home-shell) .dash-hello { font-size: .95rem; }
+  .ttt-shell:not(.ttt-home-shell) .dash-hello b { font-size: 1.5rem; }
+  .ttt-shell:not(.ttt-home-shell) .dash-quote { margin: 6px 0 10px; font-size: .78rem; }
+  .ttt-shell:not(.ttt-home-shell) .dash-focus { padding: 10px; border-radius: 14px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-focus-text { font-size: .74rem; }
+  .ttt-shell:not(.ttt-home-shell) .dash-stage { height: 170px; align-self: center; }
+  .ttt-shell:not(.ttt-home-shell) .dash-quick { padding: 5px; border-radius: 16px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-quick a { flex-direction: column; gap: 2px; font-size: .62rem; padding: 5px 4px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-kpis { gap: 8px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-kpi { min-height: 116px; padding: 10px 9px; border-radius: 14px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-kpi .dash-ico.ring { width: 26px; height: 26px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-kpi-val { font-size: 1.05rem; }
+  .ttt-shell:not(.ttt-home-shell) .dash-kpi-label { font-size: .68rem; }
+  .ttt-shell:not(.ttt-home-shell) .dash-kpi-foot { flex-direction: column; align-items: stretch; gap: 6px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-kpi-art { flex: none; height: 18px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-pair { grid-template-columns: minmax(0, 1fr); }
+  .ttt-shell:not(.ttt-home-shell) .dash-tagline { font-size: .6rem; letter-spacing: 0; }
+  .ttt-shell:not(.ttt-home-shell) .dash-ring { width: 150px; }
+  .ttt-shell:not(.ttt-home-shell) #today-risk .risk-row b { font-size: .8rem; }
+  .ttt-shell:not(.ttt-home-shell) .dash-quick { gap: 6px; padding: 8px 4px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-quick .dash-ico { width: 26px; height: 26px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-bot { width: 58px; height: 58px; }
+  .ttt-shell:not(.ttt-home-shell) #today-status { column-gap: 10px; }
+  .ttt-shell:not(.ttt-home-shell) .bottom-nav {
+    margin: 0 10px 10px;
+    border: 1px solid #7d89ff3d;
+    border-radius: 24px;
+    background: #0b0d24e6;
+    box-shadow: 0 0 22px #5b6cff33;
+    backdrop-filter: blur(12px);
+  }
+  .ttt-shell:not(.ttt-home-shell) .bottom-nav a.active { background: none; border-color: transparent; color: #fff; box-shadow: none; }
+  .ttt-shell:not(.ttt-home-shell) .bottom-nav a.active svg {
+    box-sizing: content-box;
+    padding: 9px;
+    margin-block: -14px 2px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #8fb4ff, var(--accent) 55%, #3b3fd6);
+    box-shadow: 0 0 18px #5b8cffb3, inset 0 1px 0 #ffffff66;
+    color: #fff;
+  }
+}
+
+/* ------------------------------------------------- reduced transparency */
+/* Last in the file, so it wins over every blur above it, the phone's bottom nav included. */
+@media (prefers-reduced-transparency: reduce) {
+  .ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.card, .ttt-glass, .more-link):not(.danger, .warning, .risk-note, .pf-header) {
+    background: #10133a;
+    backdrop-filter: none;
+  }
+  .ttt-shell:not(.ttt-home-shell) .board-top { background: #070918; backdrop-filter: none; }
+  .ttt-shell:not(.ttt-home-shell) .bottom-nav { background: #0b0d24; backdrop-filter: none; }
+}
