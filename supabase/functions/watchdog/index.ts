@@ -87,7 +87,7 @@ Deno.serve(async (req: Request) => {
     const gaps = await recordGaps(now, {
       haveDays: cutoff => db(`worker_data_gaps?trading_day=gte.${cutoff}&select=trading_day`).then(r => r.json())
         .then((rows: { trading_day: string }[]) => rows.map(r => r.trading_day)),
-      beats: day => db(`market_signals?kind=eq.heartbeat&trading_day=eq.${day}&select=payload,created_at&order=created_at.asc&limit=5000`).then(r => r.json()),
+      beats: day => db(`market_signals?kind=eq.heartbeat&trading_day=eq.${day}&select=payload,created_at&order=created_at.asc,id.asc&limit=5000`).then(r => r.json()),
       insert: row => db('worker_data_gaps?on_conflict=trading_day', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal', body: [row] }).then(() => undefined),
     })
     return json({ ok: true, status: d.check.status, window: d.check.window.kind, ageMin: d.check.ageMin, sent: d.send,

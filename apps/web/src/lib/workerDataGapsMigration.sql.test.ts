@@ -57,6 +57,23 @@ describe('worker_data_gaps migration, run on Postgres (PGlite)', () => {
     expect(await rows(`select count(*)::int n from worker_data_gaps`)).toEqual([{ n: 1 }])
   })
 
+  it('a non-superuser owner (as postgres is on Supabase) holds every privilege, and only the trigger refuses its update, delete and truncate', async () => {
+    await db.exec(`create role gaps_owner nosuperuser; alter table public.worker_data_gaps owner to gaps_owner;`)
+    try {
+      const [p] = await rows<{ upd: boolean }>(`select has_table_privilege('gaps_owner', 'public.worker_data_gaps', 'update') upd`)
+      expect(p.upd).toBe(true)   // so a refusal below comes from the trigger, not from a missing grant
+      for (const sql of [`update public.worker_data_gaps set beats = beats + 1`, `delete from public.worker_data_gaps`, `truncate public.worker_data_gaps`]) {
+        let msg = ''
+        try { await db.exec(`set role gaps_owner; ${sql}`) } catch (e) { msg = (e as Error).message }
+        await db.exec('reset role')
+        expect(msg, sql).toMatch(/worker_data_gaps is append-only \((UPDATE|DELETE|TRUNCATE) refused\)/)
+      }
+      expect(await rows(`select beats from worker_data_gaps where trading_day = '2026-12-14'`)).toEqual([{ beats: 30 }])
+    } finally {
+      await db.exec(`reset role; alter table public.worker_data_gaps owner to current_user;`)
+    }
+  })
+
   it('authenticated and anon cannot read or write it', async () => {
     for (const role of ['authenticated', 'anon']) {
       expect(await refused(`set role ${role}; select * from public.worker_data_gaps`), role).toBe(true)
