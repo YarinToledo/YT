@@ -29,11 +29,12 @@ describe('the home page is back to its look before the redesign', () => {
     expect(selectors.filter(s => /^(html|body)\b/.test(s)).every(s => s.includes(':not(:has(.ttt-home-shell))'))).toBe(true)
   })
 
-  it('the fonts stay local files under the OFL, and the theme still loads after every other sheet', () => {
+  it('the fonts stay local files under the OFL, and the theme and the shell still load after every other sheet', () => {
     expect(css).toContain("font-family: 'Karantina'")
     expect(css).toContain("font-family: 'JetBrains Mono'")
     expect(src('../assets/fonts/OFL-Karantina.txt')).toContain('SIL OPEN FONT LICENSE')
     const main = src('../main.tsx')
-    expect(main.trim().split('\n').filter(l => l.startsWith("import './")).pop()).toBe("import './redesign.css'")
+    // the C1 shell sheet comes right after it
+    expect(main.trim().split('\n').filter(l => l.startsWith("import './")).slice(-2)).toEqual(["import './redesign.css'", "import './redesign-shell.css'"])
   })
 })

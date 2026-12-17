@@ -4,7 +4,6 @@ import { useStore } from '../lib/store'
 import { LangToggle, useT } from '../lib/i18n'
 import Icon from './Icon'
 import SystemStatus from './SystemStatus'
-import TradingWordmark from './living/TradingWordmark'
 import WorkspaceHeading from './living/WorkspaceHeading'
 import { BOARD_LINKS, BoardHeader, BoardHero, boardNavRoute, boardScene } from './living/BoardMasthead'
 import HomeMasthead from './living/HomeMasthead'
@@ -36,14 +35,6 @@ const PAGES = [
 /** My portfolio shows its own load card and stale-data note. Settings, Risk and Today's plan replace the whole page with the
  * "data did not load" card until the first load succeeds. The shell banner would repeat those. */
 const OWN_LOAD_CARD = new Set(['/settings', '/risk', '/plan'])
-
-function Brand() {
-  return (
-    <div className="brand ttt-brand">
-      <TradingWordmark eager />
-    </div>
-  )
-}
 
 export default function Layout({ email }: { email: string | null }) {
   const { pathname, hash, search } = useLocation()
@@ -80,7 +71,9 @@ export default function Layout({ email }: { email: string | null }) {
         <div className="avatar" title={email ?? t('Demo user')}>{email ? email.slice(0, 2) : 'DM'}</div>
       </BoardHeader>}
       {!isHome && <aside className="sidebar">
-        {!scene && <Link className="workspace-brand-link" to="/" aria-label={t('Home')}><Brand /></Link>}
+        {!scene && <Link className="workspace-brand-link board-lockup" to="/" aria-label={t('Home')} dir="ltr">
+          <b>TTT</b><span>THE TRADING TEAM</span>
+        </Link>}
         <nav className="nav primary-nav" aria-label={t('Main navigation')}>
           {(scene ? BOARD_LINKS : PRIMARY).map(({ to, label, icon }) => (
             <Link key={to} to={to} {...(scene ? { className: boardNavRoute(to) === current ? 'active' : undefined, 'aria-current': boardNavRoute(to) === current ? 'page' as const : undefined } : navProps(to))}>
