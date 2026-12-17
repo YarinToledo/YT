@@ -1,7 +1,7 @@
 """Worker settings and schedule, without TWS or network: DAY_PLAN=0 is the default and keeps today's behaviour."""
-import logging
 import asyncio
 import json
+import logging
 import os
 import tempfile
 import unittest
@@ -522,6 +522,30 @@ class ReviewFixTests(unittest.TestCase):
         self.assertIn("no account", worker.not_paper([]))
         self.assertNotIn("1234567", worker.not_paper(["U1234567"]))  # the full id never reaches the log
 
+    def test_allowed_accounts_reads_a_comma_list(self):
+        self.assertEqual(worker.allowed_accounts({}), frozenset())
+        self.assertEqual(worker.allowed_accounts({"WORKER_ALLOWED_ACCOUNTS": "  "}), frozenset())
+        self.assertEqual(worker.allowed_accounts({"WORKER_ALLOWED_ACCOUNTS": " u1234567, ,F7654321 "}),
+                         frozenset({"U1234567", "F7654321"}))
+
+    def test_not_paper_accepts_a_listed_live_account(self):
+        allowed = frozenset({"U1234567"})
+        self.assertEqual(worker.not_paper(["U1234567"], allowed), "")
+        self.assertEqual(worker.not_paper([" u1234567 "], allowed), "")  # TWS spelling does not matter
+        self.assertEqual(worker.not_paper(["DU1234567"], allowed), "")  # paper keeps working with a list
+        self.assertEqual(worker.not_paper([], allowed), worker.not_paper([]))  # no account is still refused
+        refused = worker.not_paper(["U1234567", "U7654321"], allowed)  # every live account must be listed
+        self.assertIn("U7***21", refused)
+        self.assertNotIn("U1***67", refused)
+        self.assertIn("WORKER_ALLOWED_ACCOUNTS", refused)
+        self.assertNotIn("7654321", refused)
+        self.assertIn("live account", worker.not_paper(["U1234567"], frozenset({"U12345"})))  # exact ids only
+
+    def test_not_paper_without_a_list_refuses_every_live_account(self):
+        for acct in ("U1234567", "F1234567", "I1234567"):
+            self.assertIn("live account", worker.not_paper([acct]))
+            self.assertIn("live account", worker.not_paper([acct], frozenset()))
+
     def connected_ib(self, accounts):
         ib = mock.Mock()
         ib.isConnected.return_value = False
@@ -539,6 +563,64 @@ class ReviewFixTests(unittest.TestCase):
         self.assertFalse(worker.LINK["ok"])
         self.assertIn("paper only", logs.output[0])
         self.assertEqual(b.failures, 1)
+
+    def test_ensure_connected_refuses_an_unlisted_live_session_with_a_list(self):
+        ib, b = self.connected_ib(["U7654321"]), worker.Backoff()
+        self.addCleanup(worker.LIVE.update, why=worker.LIVE["why"])
+        with mock.patch.object(worker, "ALLOWED_ACCOUNTS", frozenset({"U1234567"})), \
+                self.assertLogs("worker", "ERROR") as logs:
+            self.assertFalse(run(worker.ensure_connected(ib, b)))
+        ib.disconnect.assert_called_once()
+        self.assertTrue(worker.LIVE["why"])
+        self.assertNotIn("7654321", "\n".join(logs.output))
+
+    def test_ensure_connected_keeps_a_listed_live_session_read_only(self):
+        ib = self.connected_ib(["U1234567"])
+        self.addCleanup(worker.LIVE.update, why=worker.LIVE["why"])
+        self.addCleanup(worker.LINK.update, ok=worker.LINK["ok"])
+        worker.LIVE["why"] = "refused before"
+        with mock.patch.object(worker, "ALLOWED_ACCOUNTS", frozenset({"U1234567"})), \
+                self.assertLogs("worker", "INFO") as logs:
+            self.assertTrue(run(worker.ensure_connected(ib, worker.Backoff())))
+        ib.disconnect.assert_not_called()
+        self.assertIs(ib.connectAsync.call_args.kwargs["readonly"], True)
+        self.assertEqual(worker.LIVE["why"], "")
+        out = "\n".join(logs.output)
+        self.assertIn("live account U1***67", out)
+        self.assertNotIn("1234567", out)  # the full id never reaches the log
+
+    def test_ensure_connected_always_asks_for_read_only(self):
+        self.addCleanup(worker.LIVE.update, why=worker.LIVE["why"])
+        self.addCleanup(worker.LINK.update, ok=worker.LINK["ok"])
+        for accounts in (["DU1234567"], ["U1234567"]):
+            ib = self.connected_ib(accounts)
+            with mock.patch.object(worker, "ALLOWED_ACCOUNTS", frozenset({"U1234567"})):
+                run(worker.ensure_connected(ib, worker.Backoff()))
+            self.assertIs(ib.connectAsync.call_args.kwargs["readonly"], True)
+
+    def test_ensure_connected_skips_ib_async_account_sync(self):
+        from ib_async.ib import StartupFetch
+        ib = self.connected_ib(["DU1234567"])
+        self.addCleanup(worker.LINK.update, ok=worker.LINK["ok"])
+        run(worker.ensure_connected(ib, worker.Backoff()))
+        fetch = ib.connectAsync.call_args.kwargs["fetchFields"]
+        self.assertEqual(fetch, StartupFetch(0))  # no account updates, executions or orders at connect
+        self.assertFalse(fetch & (StartupFetch.ACCOUNT_UPDATES | StartupFetch.SUB_ACCOUNT_UPDATES |
+                                  StartupFetch.EXECUTIONS | StartupFetch.ORDERS_OPEN | StartupFetch.ORDERS_COMPLETE))
+
+    def test_ib_async_logs_nothing_below_warning(self):
+        # ib_async logs positions, portfolio rows and executions (with the full account id) at INFO.
+        for name in ("ib_async", "ib_async.wrapper", "ib_async.client", "ib_async.ib"):
+            self.assertFalse(logging.getLogger(name).isEnabledFor(logging.INFO), name)
+        worker.quiet_ib_async()
+        self.assertGreater(logging.getLogger("ib_async").getEffectiveLevel(), logging.INFO)
+
+    def test_position_lines_never_reach_the_log(self):
+        with self.assertLogs(level="INFO") as logs:
+            logging.getLogger("worker").info("marker")
+            logging.getLogger("ib_async.wrapper").info("position: Position(account='U1234567', ...)")
+            logging.getLogger("ib_async.wrapper").info("updatePortfolio: PortfolioItem(account='U1234567')")
+        self.assertNotIn("U1234567", "\n".join(logs.output))
 
     def test_ensure_connected_keeps_a_paper_session(self):
         ib = self.connected_ib(["DU1234567"])

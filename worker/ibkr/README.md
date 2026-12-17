@@ -3,8 +3,10 @@
 Runs next to TWS or IB Gateway (paper account, read-only API) and pushes market data to Supabase: a hot-stocks snapshot,
 the after-close scan with daily bars, the first 30 minutes of the session, and (with `DAY_PLAN=1`) 5-minute session bars
 for **Today's trading plan**. It never places, changes or cancels orders, and it connects with `readonly=True`.
-It also checks the account: when TWS is logged in to a live account (ids not starting with D), it disconnects,
-logs an error and tries again every minute, so it never reads a live session.
+It also checks the account: when TWS is logged in to a live account (ids not starting with D) that is not listed in
+`WORKER_ALLOWED_ACCOUNTS`, it disconnects, logs an error and tries again every minute. With the list empty (the
+default) it never reads a live session. To run it on the real account, read-only, see
+[חשבון אמיתי בקריאה בלבד](#חשבון-אמיתי-בקריאה-בלבד).
 
 ## One-time setup
 
@@ -112,7 +114,8 @@ latter with a warning in the log). To run a job again on purpose, delete the fil
 | `DAILY_EXTRA` | – | Comma-separated symbols always in the after-close scan. |
 | `DAILY_CANDIDATES`, `HOT_ROWS`, `ORB_CANDIDATES` | 40, 15, 40 | Scanner sizes. |
 | `BACKUP_SOURCE` | – | A backup source of 5-minute bars (`backup.py`) for the session hours when IBKR gives no data (another login holds it, TWS lost IBKR, or TWS is down): once per cycle SPY and the plan symbols are fetched from it and pushed as `session_bars` with `source: "backup"`, and the heartbeat gains a `backup` field. Needs `DAY_PLAN=1`. **No provider is registered yet**, so any value only logs a warning and changes nothing. |
-| `IB_HOST`, `IB_PORT`, `IB_CLIENT_ID` | `ib-gateway`, `4004`, `17` | Where TWS / IB Gateway listens. Only one process can use a client id. |
+| `IB_HOST`, `IB_PORT`, `IB_CLIENT_ID` | `ib-gateway`, `4004`, `17` | Where TWS / IB Gateway listens. Only one process can use a client id. TWS defaults: **7497** paper login, **7496** live login; IB Gateway 4002 / 4001; the Docker image 4004 / 4003. |
+| `WORKER_ALLOWED_ACCOUNTS` | – | Comma-separated **live** account ids (e.g. `U1234567`) the worker may connect to, read-only. Empty: paper only. Every live account of the session must be listed; ids are never logged in full. |
 
 ## Data delay
 
@@ -194,6 +197,78 @@ The gap job is not repeated after 10:30. A change between "data arrives" and "no
 and log in), `ibkr_link` (TWS lost IBKR, 1100: usually the internet), `other_ip` (162: log out of IBKR on the phone, the
 website or another computer; check the Mac is not on a hotspot or VPN), `no_slot` (fine, symbols wait for a request slot: nothing to do), `ok`. `conn_since` is
 when it last changed. A change sends a beat at once, except between `ok` and `no_slot`, which rides on the regular beat.
+
+## חשבון אמיתי בקריאה בלבד
+
+ברירת המחדל: ה־worker עובד רק מול paper, ומתנתק מכל חשבון אמיתי. כדי שיעבוד מול TWS שמחובר למשתמש האמיתי (live), צריך
+לרשום את מספר החשבון ב־`WORKER_ALLOWED_ACCOUNTS`. גם אז הוא **קריאה בלבד**:
+
+- הוא מתחבר עם `readonly=True` (בדיקה ב־`test_worker.py`).
+- `test_readonly.py` נכשל אם הקוד של ה־worker עצמו (כל קובץ ב־`worker/ibkr`) קורא לשליחה או ביטול של הוראות (`placeOrder`, `cancelOrder`,
+  `reqGlobalCancel`, `bracketOrder`, `exerciseOptions` ועוד) או לנתוני החשבון (`reqPositions`, `reqAccountUpdates`,
+  `reqAccountSummary`, `reqPnL`, `reqExecutions`, `reqCompletedOrders` ועוד).
+- מספר החשבון לא נכתב ללוג ולא נשלח ל־Supabase במלואו, רק מוסתר (`U1***67`).
+- **מה בכל זאת קורה בחיבור:** הספרייה ib_async ‏(2.1.0) מבקשת מ־TWS את רשימת הפוזיציות בכל חיבור, ואי אפשר לכבות
+  את זה. הקוד של ה־worker לא קורא אותן, והן לא נשלחות לשום מקום. השאר כבוי: ה־worker מתחבר עם
+  `fetchFields=StartupFetch(0)`, כך שאין מנוי לעדכוני חשבון, אין executions ואין הוראות. הלוגרים של ib_async
+  מוגדרים ל־WARNING, כי ברמת INFO הם כותבים כל פוזיציה עם מספר החשבון המלא. כך זה לא מגיע ל־`worker.log`
+  (בדיקה ב־`test_worker.py`). זה נכון גם ל־paper וגם לחשבון שנדחה, כי הבדיקה של החשבון מגיעה אחרי החיבור.
+- חשבון אמיתי שלא ברשימה נדחה בדיוק כמו היום: התנתקות, שגיאה בלוג, ו־`conn: "live_account"` ב־heartbeat.
+
+ההגנה השלישית היא **Read-Only API** בתוך TWS עצמו: TWS חוסם כל הוראה שמגיעה דרך ה־API, גם אם הקוד ישתנה. ה־API של
+TWS לא מאפשר לבדוק מהקוד אם הסימון פעיל (אין קריאה שמחזירה את ההגדרה; הדרך היחידה לראות אותה מבחוץ היא לנסות לשלוח
+הוראה, וזה בדיוק מה שאסור). לכן זה **צעד ידני**, והוא חובה לפני המעבר.
+
+### לסמן Read-Only API ב־TWS (פעם אחת, במשתמש האמיתי)
+
+1. פתח את TWS והתחבר עם המשתמש **האמיתי**.
+2. **File → Global Configuration** (ב־Mac לפעמים **Edit → Global Configuration**) → בצד שמאל **API → Settings**.
+3. סמן **Read-Only API**.
+4. באותו מסך: **Enable ActiveX and Socket Clients** מסומן, **Allow connections from localhost only** מסומן,
+   ו־**Socket port** הוא **7496** (ברירת המחדל של המשתמש האמיתי. אפשר גם להשאיר 7497, ואז `IB_PORT` נשאר 7497).
+5. **Apply** ואז **OK**.
+6. בדיקה: סגור את TWS, פתח מחדש, התחבר, וודא שהסימון עדיין שם. ההגדרות נשמרות לכל משתמש בנפרד, אז הסימון במשתמש
+   ה־paper לא מכסה את המשתמש האמיתי.
+
+### להגדיר את ה־worker
+
+ב־`worker/ibkr/.env` (לא נכנס ל־git):
+
+```bash
+IB_HOST=127.0.0.1
+IB_PORT=7496                         # הפורט שמופיע ב־TWS של המשתמש האמיתי (7496 כברירת מחדל)
+WORKER_ALLOWED_ACCOUNTS=U1234567     # מספר החשבון האמיתי, מלא. כמה חשבונות: מופרדים בפסיק
+```
+
+את מספר החשבון רואים בפינה העליונה של TWS או ב־Client Portal. אם ב־TWS יש יותר מחשבון אחד, צריך לרשום את כולם, אחרת
+ה־worker יתנתק.
+
+### רשימת מעבר (רק אחרי אישור של ירין ואחרי qa)
+
+1. ה־PR הזה ממוזג, ו־`git pull` בתיקייה הראשית `/Users/yarintoledo/code/TradePilot`.
+2. Read-Only API מסומן במשתמש האמיתי, ושרד הפעלה מחדש של TWS (למעלה).
+3. גיבוי: `cp worker/ibkr/.env worker/ibkr/.env.paper-backup`.
+4. ב־`.env`: `IB_PORT=7496` ו־`WORKER_ALLOWED_ACCOUNTS=<מספר החשבון>`.
+5. לצאת מ־TWS של paper, ולהתחבר ל־TWS עם המשתמש האמיתי.
+6. להפעיל מחדש את ה־worker (`launchctl kickstart -k gui/$(id -u)/com.tradepilot.worker`).
+7. בלוג (`worker/ibkr/worker.log`) צריכה להופיע שורה
+   `connected to IB Gateway at 127.0.0.1:7496 (live account U1***67, allowed by WORKER_ALLOWED_ACCOUNTS; read-only)`.
+   אם מופיע `not in WORKER_ALLOWED_ACCOUNTS`, מספר החשבון ב־`.env` לא תואם.
+8. בתוך 5 דקות: דף מצב המערכת באתר מראה TWS **מחובר**, וזמן הנתונים מתקדם.
+9. לא לשלוח הוראה כדי "לבדוק" את החסימה.
+
+**מסחר במקביל:** משתמש אחד ב־IBKR מחזיק סשן מסחר אחד. אם תתחבר עם אותו משתמש ב־IBKR Mobile, באתר או ב־TWS אחר,
+IBKR ישאל אם לסגור את הסשן הקודם, וזה ינתק את ה־TWS שה־worker יושב עליו. אפשר לסחור מאותו TWS על ה־Mac (ה־worker
+רק קורא). לסחור מהטלפון בלי לנתק: צריך משתמש שני, עם מנויי נתונים משלו.
+
+### חזרה ל־paper (rollback)
+
+1. ב־`.env`: למחוק את `WORKER_ALLOWED_ACCOUNTS` (או להשאיר ריק) ולהחזיר `IB_PORT=7497`.
+   (או: `cp worker/ibkr/.env.paper-backup worker/ibkr/.env`.)
+2. לצאת מ־TWS האמיתי ולהתחבר עם משתמש ה־paper.
+3. להפעיל מחדש את ה־worker, ולוודא בלוג `connected to IB Gateway at 127.0.0.1:7497` בלי "live account".
+
+עם רשימה ריקה הקוד מתנהג בדיוק כמו לפני השינוי: כל חשבון אמיתי נדחה.
 
 ## Long-term closes (`LT_PRICES=1`)
 

@@ -2,6 +2,7 @@
 __pycache__/
 .venv/
 worker.log
+worker.log.*
 .daily_movers.json
 .daily_symbols.json
 .daily_context.json
@@ -12,3 +13,4 @@ worker.log
 launchd.out.log
 launchd.err.log
 .stock_types.json
+.env.paper-backup

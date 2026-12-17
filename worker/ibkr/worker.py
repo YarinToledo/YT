@@ -65,6 +65,7 @@ from zoneinfo import ZoneInfo
 
 import certifi
 from ib_async import IB, ScannerSubscription, Stock, TagValue
+from ib_async.ib import StartupFetch
 
 from backup import BarSource, make_source
 from ltprices import Got, LtSettings, Pause, lt_due, lt_settings, run_deadline, run_lt_prices, run_timeout
@@ -140,7 +141,9 @@ CFG = settings_from_env(os.environ)
 LT: LtSettings = lt_settings(os.environ)
 
 IB_HOST = os.environ.get("IB_HOST", "ib-gateway")
-IB_PORT = int(os.environ.get("IB_PORT", "4004"))  # 4004 = paper via the gnzsnz/ib-gateway image, 4003 = live
+# 4004 = paper via the gnzsnz/ib-gateway image, 4003 = live; TWS on the Mac: 7497 = paper login, 7496 = live login
+# (TWS defaults; the port is whatever TWS's API settings say, so the account check below decides, not the port).
+IB_PORT = int(os.environ.get("IB_PORT", "4004"))
 CLIENT_ID = int(os.environ.get("IB_CLIENT_ID", "17"))
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
@@ -1812,18 +1815,40 @@ def mask_account(acct: str) -> str:
     return a[:2] + "***" + a[-2:] if len(a) > 4 else "***"
 
 
-def not_paper(accounts: list[str]) -> str:
-    """Why the session TWS is logged in to is not paper-only, or "" when it is. IBKR names paper accounts D… (DU for an
-    individual, DF for an advisor master); live accounts start with another letter (U, F, I). The port alone does not
-    tell: TWS uses one port setting for whichever login is open, and the live login answers on 7497 too if set so."""
+def allowed_accounts(env) -> frozenset[str]:
+    """The live accounts the worker may sit on, from WORKER_ALLOWED_ACCOUNTS (a comma list of full ids, e.g. U1234567),
+    upper-cased. Empty (the default) means paper only, as before."""
+    return frozenset(a.strip().upper() for a in env.get("WORKER_ALLOWED_ACCOUNTS", "").split(",") if a.strip())
+
+
+ALLOWED_ACCOUNTS = allowed_accounts(os.environ)  # live accounts the worker may read market data on (default: none)
+
+
+def live_accounts(accounts: list[str]) -> list[str]:
+    """The ids in `accounts` that are not paper. IBKR names paper accounts D… (DU for an individual, DF for an advisor
+    master); live accounts start with another letter (U, F, I)."""
     accts = [a.strip() for a in accounts if a and a.strip()]
-    if not accts:
+    return [a for a in accts if not a.upper().startswith("D")]
+
+
+def not_paper(accounts: list[str], allowed: frozenset[str] = frozenset()) -> str:
+    """Why the worker must not use the session TWS is logged in to, or "" when it may: every account is paper, or a
+    live account listed in `allowed` (WORKER_ALLOWED_ACCOUNTS). The port alone does not tell: TWS uses one port setting
+    for whichever login is open, and the live login answers on 7497 too if set so. The worker stays read-only either
+    way (readonly=True, test_readonly.py); the list only lets it read market data on the live login."""
+    if not [a for a in accounts if a and a.strip()]:
         return "TWS reported no account for this session, so it cannot be confirmed as paper"
-    live = [a for a in accts if not a.upper().startswith("D")]
-    if live:
-        return "TWS is logged in to a live account (%s), not paper: the worker runs on paper only" % (
-            ", ".join(mask_account(a) for a in live))
+    refused = [a for a in live_accounts(accounts) if a.upper() not in allowed]
+    if refused:
+        return ("TWS is logged in to a live account (%s), not paper and not in WORKER_ALLOWED_ACCOUNTS: the worker runs "
+                "on paper only unless the account is listed" % ", ".join(mask_account(a) for a in refused))
     return ""
+
+
+# What IB.connectAsync syncs at connect besides positions: nothing. ib_async 2.1.0 always asks for positions
+# (held in its memory; the worker never reads, logs or pushes them); the flags stop the account updates,
+# sub-account updates, executions and (already off with readonly) orders it would otherwise subscribe to.
+NO_ACCOUNT_SYNC = StartupFetch(0)
 
 
 async def ensure_connected(ib: IB, backoff: Backoff | None = None) -> bool:
@@ -1835,7 +1860,8 @@ async def ensure_connected(ib: IB, backoff: Backoff | None = None) -> bool:
     if backoff is not None and not backoff.due(loop.time()):
         return False
     try:
-        await ib.connectAsync(IB_HOST, IB_PORT, clientId=CLIENT_ID, timeout=20, readonly=True)
+        await ib.connectAsync(IB_HOST, IB_PORT, clientId=CLIENT_ID, timeout=20, readonly=True,
+                              fetchFields=NO_ACCOUNT_SYNC)
     except Exception as e:
         err = str(e) or type(e).__name__
         if backoff is None:
@@ -1844,18 +1870,23 @@ async def ensure_connected(ib: IB, backoff: Backoff | None = None) -> bool:
             log.warning("connect failed: %s; trying again in %d s, then every %d s until it connects", err,
                         backoff.delay_s, backoff.max_s)
         return False
-    refused = not_paper(ib.client.getAccounts())
+    accounts = ib.client.getAccounts()
+    refused = not_paper(accounts, ALLOWED_ACCOUNTS)
     if refused:
         ib.disconnect()
         LIVE["why"] = refused
         if backoff is None or backoff.failed(loop.time(), refused):
-            log.error("%s; disconnected. Log TWS in with the paper username (paper account ids start with D).", refused)
+            log.error("%s; disconnected. Log TWS in with the paper username (paper account ids start with D), or list "
+                      "the live account in WORKER_ALLOWED_ACCOUNTS.", refused)
         return False
     LINK["ok"] = True
     LIVE["why"] = ""
     unblock("new connection")
     failures = backoff.succeeded() if backoff is not None else 0
-    log.info("connected to IB Gateway at %s:%s%s", IB_HOST, IB_PORT,
+    live = live_accounts(accounts)
+    log.info("connected to IB Gateway at %s:%s%s%s", IB_HOST, IB_PORT,
+             f" (live account {', '.join(mask_account(a) for a in live)}, allowed by WORKER_ALLOWED_ACCOUNTS; "
+             f"read-only)" if live else "",
              f" after {failures} failed attempts" if failures else "")
     return True
 
@@ -1888,7 +1919,17 @@ class BenignIbErrors(logging.Filter):
         return not any(code == c and text in msg for c, text in BENIGN_IB_ERRORS)
 
 
+def quiet_ib_async() -> None:
+    """ib_async logs every position, portfolio row, order and execution at INFO, with the full account id
+    (wrapper.position / updatePortfolio / execDetails). Keep its loggers at WARNING so none of it reaches worker.log."""
+    logging.getLogger("ib_async").setLevel(logging.WARNING)
+
+
+quiet_ib_async()
+
+
 def setup_logging(to_file: bool = False) -> None:
+    quiet_ib_async()
     handlers: list[logging.Handler] = [logging.StreamHandler()]
     if to_file:
         # Also log to worker.log (rotating, gitignored) so a missed run can be traced after the fact.
