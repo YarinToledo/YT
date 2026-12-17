@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-// Redesign part C1: the shared shell of every screen except home (header, side nav, tabs, cards, buttons, tables) in
-// the language of the home screen. Home must not change, so every rule is scoped away from it.
+// Redesign part C1: the shared shell of every screen except home (header, side nav, tabs, cards, buttons, tables) as
+// the glowing glass Yarin picked: a dark dashboard with lit blue-violet cards. Home must not change, so every rule is
+// scoped away from it.
 const src = fileURLToPath(new URL('..', import.meta.url))
 const css = readFileSync(`${src}redesign-shell.css`, 'utf8')
 const main = readFileSync(`${src}main.tsx`, 'utf8')
@@ -61,36 +62,51 @@ describe('redesign part C1: the shared shell', () => {
     expect(unscoped).toEqual([])
   })
 
-  it('drops the picture banner for a plain black header with the display face', () => {
+  it('drops the picture banner for a title on the night glow, in the display face', () => {
     expect(bodyFor('.board-art')).toMatch(/display:\s*none/)
     expect(bodyFor('.page-title')).toMatch(/font-family:\s*var\(--font-display\)/)
-    expect(bodyFor('.board-title p')).toMatch(/font-family:\s*var\(--font-mono\)/)
+    const page = all.find(r => r.media === null && r.selectors.includes(`${SCOPE} > .ttt-workspace`))
+    expect(page?.body).toMatch(/radial-gradient\([^;]*#[0-9a-f]{6}/)
   })
 
-  it('marks the current page and tab with the accent, not a purple pill', () => {
-    expect(bodyFor('.workspace-context-nav a[aria-current')).toMatch(/var\(--accent\)/)
-    expect(bodyFor('button.active')).toMatch(/var\(--accent\)/)
-    expect(bodyFor('.board-top-nav a[aria-current')).toMatch(/var\(--accent\)/)
+  it('lights the current page and tab as a glowing accent pill', () => {
+    for (const needle of ['.workspace-context-nav a[aria-current', 'button.active', '.board-top-nav a[aria-current', '.nav a.active']) {
+      const body = bodyFor(needle)
+      expect(body, needle).toMatch(/linear-gradient\([^;]*var\(--accent\)/)
+      expect(body, needle).toMatch(/box-shadow:[^;]*0 0 \d+px/)
+      expect(body, needle).toMatch(/border-radius:\s*999px/)
+    }
   })
 
-  it('draws cards as black panels with a thin line, no glass blur', () => {
-    const card = bodyFor('.card')
-    expect(card).toMatch(/background:\s*#0[0-9a-f]{5}\b/)
-    expect(card).toMatch(/border:\s*1px solid/)
-    expect(card).toMatch(/backdrop-filter:\s*none/)
+  it('draws cards as glowing glass: see-through, a lit rim, rounded, blurred behind', () => {
+    const card = all.find(r => r.media === null && r.selectors.some(sel => sel.endsWith(':is(.card, .ttt-glass, .more-link):not(.danger, .warning, .risk-note, .pf-header)')))?.body ?? ''
+    expect(card).toMatch(/background:\s*linear-gradient\([^;]*#[0-9a-f]{8}/)
+    expect(card).toMatch(/border:\s*1px solid #[0-9a-f]{8}/)
+    expect(card).toMatch(/border-radius:\s*1[4-9]px/)
+    expect(card).toMatch(/box-shadow:[^;]*0 0 \d+px #5b6cff/)
+    expect(card).toMatch(/backdrop-filter:\s*blur\(\d+px\)/)
   })
 
-  it('sets numbers, labels and buttons in mono', () => {
-    expect(bodyFor('.num')).toMatch(/font-family:\s*var\(--font-mono\)/)
-    expect(bodyFor('.card-title')).toMatch(/font-family:\s*var\(--font-mono\)/)
-    expect(bodyFor('.btn')).toMatch(/font-family:\s*var\(--font-mono\)/)
-    expect(bodyFor('th')).toMatch(/font-family:\s*var\(--font-mono\)/)
+  it('turns the glass solid when the reader asks for less transparency', () => {
+    const rule = all.find(r => r.media?.includes('prefers-reduced-transparency: reduce') && r.selectors.some(s => s.includes('.card')))
+    expect(rule?.body).toMatch(/backdrop-filter:\s*none/)
+    expect(rule?.body).toMatch(/background:\s*#[0-9a-f]{6}\b/)
   })
 
-  it('gives the main button the accent and the secondary one an outline', () => {
-    const rule = all.find(r => r.media === null && r.selectors.some(s => /\.btn:not\(/.test(s)))
-    expect(rule?.body).toMatch(/background:\s*var\(--accent\)/)
-    expect(bodyFor('.btn.secondary')).toMatch(/background:\s*transparent/)
+  it('sets numbers bold with even digits, and labels quiet', () => {
+    const num = bodyFor('.num')
+    expect(num).toMatch(/font-variant-numeric:\s*tabular-nums/)
+    expect(num).toMatch(/font-weight:\s*7\d\d/)
+    expect(bodyFor('.card-title')).toMatch(/color:\s*#[0-9a-f]{6,8}/)
+    expect(bodyFor('th')).toMatch(/font-size:\s*\.\d+rem/)
+  })
+
+  it('gives the main button a glowing accent pill and the secondary one a glass outline', () => {
+    const rule = all.find(r => r.media === null && r.selectors.some(s => /\.btn:not\(/.test(s)) && !r.selectors.some(s => s.includes(':hover')))
+    expect(rule?.body).toMatch(/background:\s*linear-gradient\([^;]*var\(--accent\)/)
+    expect(rule?.body).toMatch(/border-radius:\s*999px/)
+    expect(rule?.body).toMatch(/box-shadow:[^;]*0 0 \d+px/)
+    expect(bodyFor('.btn.secondary')).toMatch(/background:\s*#[0-9a-f]{8}/)
   })
 
   it('puts the text lockup of the top bar in the side panel, not the old picture logo', () => {
@@ -99,9 +115,9 @@ describe('redesign part C1: the shared shell', () => {
     expect(layout).toMatch(/<Link className="workspace-brand-link board-lockup" to="\/" aria-label=\{t\('Home'\)\} dir="ltr">\s*<b>TTT<\/b><span>THE TRADING TEAM<\/span>\s*<\/Link>/)
   })
 
-  it('gives black fields light text, so a select never reads black on black', () => {
+  it('gives dark fields light text, so a select never reads black on black', () => {
     const field = all.find(r => r.media === null && r.selectors.some(s => s.includes('select') && s.includes('textarea') && !s.includes(':focus')))
-    expect(field?.body).toMatch(/background:\s*#000/)
+    expect(field?.body).toMatch(/background:\s*#0[0-9a-f]{5,7}\b/)
     expect(field?.body).toMatch(/(^|[;{\s])color:\s*#f/)
   })
 
