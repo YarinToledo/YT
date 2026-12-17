@@ -65,6 +65,7 @@ from zoneinfo import ZoneInfo
 
 import certifi
 from ib_async import IB, ScannerSubscription, Stock, TagValue
+from ib_async.ib import StartupFetch
 
 from backup import BarSource, make_source
 from ltprices import Got, LtSettings, Pause, lt_due, lt_settings, run_deadline, run_lt_prices, run_timeout
@@ -1844,6 +1845,12 @@ def not_paper(accounts: list[str], allowed: frozenset[str] = frozenset()) -> str
     return ""
 
 
+# What IB.connectAsync syncs at connect besides positions: nothing. ib_async 2.1.0 always asks for positions
+# (held in its memory; the worker never reads, logs or pushes them); the flags stop the account updates,
+# sub-account updates, executions and (already off with readonly) orders it would otherwise subscribe to.
+NO_ACCOUNT_SYNC = StartupFetch(0)
+
+
 async def ensure_connected(ib: IB, backoff: Backoff | None = None) -> bool:
     """Connected to TWS / IB Gateway (read-only), connecting when needed. With `backoff` (the main loop), attempts are
     spaced out while it stays unreachable."""
@@ -1853,7 +1860,8 @@ async def ensure_connected(ib: IB, backoff: Backoff | None = None) -> bool:
     if backoff is not None and not backoff.due(loop.time()):
         return False
     try:
-        await ib.connectAsync(IB_HOST, IB_PORT, clientId=CLIENT_ID, timeout=20, readonly=True)
+        await ib.connectAsync(IB_HOST, IB_PORT, clientId=CLIENT_ID, timeout=20, readonly=True,
+                              fetchFields=NO_ACCOUNT_SYNC)
     except Exception as e:
         err = str(e) or type(e).__name__
         if backoff is None:
@@ -1911,7 +1919,17 @@ class BenignIbErrors(logging.Filter):
         return not any(code == c and text in msg for c, text in BENIGN_IB_ERRORS)
 
 
+def quiet_ib_async() -> None:
+    """ib_async logs every position, portfolio row, order and execution at INFO, with the full account id
+    (wrapper.position / updatePortfolio / execDetails). Keep its loggers at WARNING so none of it reaches worker.log."""
+    logging.getLogger("ib_async").setLevel(logging.WARNING)
+
+
+quiet_ib_async()
+
+
 def setup_logging(to_file: bool = False) -> None:
+    quiet_ib_async()
     handlers: list[logging.Handler] = [logging.StreamHandler()]
     if to_file:
         # Also log to worker.log (rotating, gitignored) so a missed run can be traced after the fact.

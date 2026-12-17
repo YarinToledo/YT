@@ -2,6 +2,7 @@
 __pycache__/
 .venv/
 worker.log
+worker.log.*
 .daily_movers.json
 .daily_symbols.json
 .daily_context.json

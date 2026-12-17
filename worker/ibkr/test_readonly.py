@@ -1,6 +1,11 @@
-"""The worker is read-only: no source file may place, change or cancel orders, or read the account (positions, P&L,
-executions, balances), and it connects with readonly=True. This matters most once the worker may sit on the live
-account (WORKER_ALLOWED_ACCOUNTS): the check scans every .py under worker/ibkr except the tests."""
+"""The worker is read-only: no source file may place, change or cancel orders, or ask for account data (positions,
+P&L, executions, balances), and it connects with readonly=True and fetchFields=NO_ACCOUNT_SYNC. This matters most once
+the worker may sit on the live account (WORKER_ALLOWED_ACCOUNTS): the check scans every .py under worker/ibkr except
+the tests.
+
+What this does not cover: ib_async's IB.connectAsync (2.1.0) always asks TWS for positions itself, whatever the flags.
+They stay in ib_async's memory; the worker never reads them, and its ib_async loggers sit at WARNING so the position
+lines (which carry the full account id) never reach worker.log (test_worker: test_ib_async_logs_nothing_below_warning)."""
 import glob
 import os
 import re
@@ -68,6 +73,9 @@ class ReadOnlyTests(unittest.TestCase):
         self.assertTrue(calls)
         for args in calls:
             self.assertIn("readonly=True", args)
+            self.assertIn("fetchFields=NO_ACCOUNT_SYNC", args)
+        self.assertIn("NO_ACCOUNT_SYNC = StartupFetch(0)", text)
+        self.assertIn('logging.getLogger("ib_async").setLevel(logging.WARNING)', text)
         self.assertIsNone(re.search(r"readonly\s*=\s*False", text))
         self.assertIsNone(re.search(r"\.connect\(", text))  # only connectAsync, which the line above checks
 

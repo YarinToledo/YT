@@ -1,7 +1,7 @@
 """Worker settings and schedule, without TWS or network: DAY_PLAN=0 is the default and keeps today's behaviour."""
-import logging
 import asyncio
 import json
+import logging
 import os
 import tempfile
 import unittest
@@ -597,6 +597,30 @@ class ReviewFixTests(unittest.TestCase):
             with mock.patch.object(worker, "ALLOWED_ACCOUNTS", frozenset({"U1234567"})):
                 run(worker.ensure_connected(ib, worker.Backoff()))
             self.assertIs(ib.connectAsync.call_args.kwargs["readonly"], True)
+
+    def test_ensure_connected_skips_ib_async_account_sync(self):
+        from ib_async.ib import StartupFetch
+        ib = self.connected_ib(["DU1234567"])
+        self.addCleanup(worker.LINK.update, ok=worker.LINK["ok"])
+        run(worker.ensure_connected(ib, worker.Backoff()))
+        fetch = ib.connectAsync.call_args.kwargs["fetchFields"]
+        self.assertEqual(fetch, StartupFetch(0))  # no account updates, executions or orders at connect
+        self.assertFalse(fetch & (StartupFetch.ACCOUNT_UPDATES | StartupFetch.SUB_ACCOUNT_UPDATES |
+                                  StartupFetch.EXECUTIONS | StartupFetch.ORDERS_OPEN | StartupFetch.ORDERS_COMPLETE))
+
+    def test_ib_async_logs_nothing_below_warning(self):
+        # ib_async logs positions, portfolio rows and executions (with the full account id) at INFO.
+        for name in ("ib_async", "ib_async.wrapper", "ib_async.client", "ib_async.ib"):
+            self.assertFalse(logging.getLogger(name).isEnabledFor(logging.INFO), name)
+        worker.quiet_ib_async()
+        self.assertGreater(logging.getLogger("ib_async").getEffectiveLevel(), logging.INFO)
+
+    def test_position_lines_never_reach_the_log(self):
+        with self.assertLogs(level="INFO") as logs:
+            logging.getLogger("worker").info("marker")
+            logging.getLogger("ib_async.wrapper").info("position: Position(account='U1234567', ...)")
+            logging.getLogger("ib_async.wrapper").info("updatePortfolio: PortfolioItem(account='U1234567')")
+        self.assertNotIn("U1234567", "\n".join(logs.output))
 
     def test_ensure_connected_keeps_a_paper_session(self):
         ib = self.connected_ib(["DU1234567"])

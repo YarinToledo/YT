@@ -204,10 +204,15 @@ when it last changed. A change sends a beat at once, except between `ok` and `no
 לרשום את מספר החשבון ב־`WORKER_ALLOWED_ACCOUNTS`. גם אז הוא **קריאה בלבד**:
 
 - הוא מתחבר עם `readonly=True` (בדיקה ב־`test_worker.py`).
-- `test_readonly.py` נכשל אם קוד כלשהו ב־`worker/ibkr` קורא לשליחה או ביטול של הוראות (`placeOrder`, `cancelOrder`,
+- `test_readonly.py` נכשל אם הקוד של ה־worker עצמו (כל קובץ ב־`worker/ibkr`) קורא לשליחה או ביטול של הוראות (`placeOrder`, `cancelOrder`,
   `reqGlobalCancel`, `bracketOrder`, `exerciseOptions` ועוד) או לנתוני החשבון (`reqPositions`, `reqAccountUpdates`,
   `reqAccountSummary`, `reqPnL`, `reqExecutions`, `reqCompletedOrders` ועוד).
 - מספר החשבון לא נכתב ללוג ולא נשלח ל־Supabase במלואו, רק מוסתר (`U1***67`).
+- **מה בכל זאת קורה בחיבור:** הספרייה ib_async ‏(2.1.0) מבקשת מ־TWS את רשימת הפוזיציות בכל חיבור, ואי אפשר לכבות
+  את זה. הקוד של ה־worker לא קורא אותן, והן לא נשלחות לשום מקום. השאר כבוי: ה־worker מתחבר עם
+  `fetchFields=StartupFetch(0)`, כך שאין מנוי לעדכוני חשבון, אין executions ואין הוראות. הלוגרים של ib_async
+  מוגדרים ל־WARNING, כי ברמת INFO הם כותבים כל פוזיציה עם מספר החשבון המלא. כך זה לא מגיע ל־`worker.log`
+  (בדיקה ב־`test_worker.py`). זה נכון גם ל־paper וגם לחשבון שנדחה, כי הבדיקה של החשבון מגיעה אחרי החיבור.
 - חשבון אמיתי שלא ברשימה נדחה בדיוק כמו היום: התנתקות, שגיאה בלוג, ו־`conn: "live_account"` ב־heartbeat.
 
 ההגנה השלישית היא **Read-Only API** בתוך TWS עצמו: TWS חוסם כל הוראה שמגיעה דרך ה־API, גם אם הקוד ישתנה. ה־API של
