@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LT_CRITERIA_V2 } from './ltCriteria'
+import { LT_CRITERIA_V1, LT_CRITERIA_V2 } from './ltCriteria'
 import { demoInputs, demoMetrics } from './ltDemo'
 import { screenAll, screenOne, sectorStats, type LtRulesCtx } from './ltRules'
 import {
@@ -412,6 +412,25 @@ describe('scanCriteriaV: the rules version runs are compared on', () => {
     const reordered = Object.fromEntries(Object.entries(LT_CRITERIA_V2).reverse()) as typeof LT_CRITERIA_V2
     expect(builtinCriteriaV(reordered)).toBe(BUILTIN_CRITERIA_V)
     expect(builtinCriteriaV(structuredClone(LT_CRITERIA_V2))).toBe(BUILTIN_CRITERIA_V)
+  })
+
+  it('every rule set, not only the built-in one, gives a whole number in [1e9, 2^31): above any stored version, fits int', () => {
+    const configs: unknown[] = [
+      LT_CRITERIA_V2, LT_CRITERIA_V1, {}, [], null, 0, 'x',
+      { ...LT_CRITERIA_V2, cap: { ...LT_CRITERIA_V2.cap, min: 0 } },
+      { ...LT_CRITERIA_V2, cap: { ...LT_CRITERIA_V2.cap, min: 1e15 } },
+      { ...LT_CRITERIA_V2, note: 'é'.repeat(5000) },
+    ]
+    for (let i = 0; i < 200; i++) configs.push({ ...LT_CRITERIA_V2, cap: { ...LT_CRITERIA_V2.cap, min: i * 1_000_003 } })
+    const seen = new Set<number>()
+    for (const c of configs) {
+      const v = builtinCriteriaV(c as typeof LT_CRITERIA_V2)
+      expect(Number.isInteger(v), JSON.stringify(c)?.slice(0, 60)).toBe(true)
+      expect(v).toBeGreaterThanOrEqual(1_000_000_000)
+      expect(v).toBeLessThan(2 ** 31)
+      seen.add(v)
+    }
+    expect(seen.size).toBeGreaterThan(200)   // the cap edits all differ
   })
 
   it('a run on the built-in rules, then one on stored version 1: rules updated, no delta', () => {
