@@ -8,6 +8,7 @@ import StockTab from '../components/longterm/StockTab'
 import Top10Tab from '../components/longterm/Top10Tab'
 import TrackingTab from '../components/longterm/TrackingTab'
 import RulesTab from '../components/longterm/RulesTab'
+import SavedScansTab from '../components/longterm/SavedScansTab'
 import { useT } from '../lib/i18n'
 import { useStore } from '../lib/store'
 import { isDemo } from '../lib/data'
@@ -18,13 +19,14 @@ import { freshness, latestInputs, loadLt, screenUniverse, type Freshness, type L
 import { demoScreen, demoTrades } from '../lib/ltDemo'
 import type { Trade } from '../lib/types'
 
-export const LT_TABS = ['plan', 'shortlist', 'stock', 'top10', 'tracking', 'rules'] as const
+export const LT_TABS = ['plan', 'shortlist', 'stock', 'top10', 'scans', 'tracking', 'rules'] as const
 export type LtTab = typeof LT_TABS[number]
 const TAB_TEXT: Record<LtTab, string> = {
   plan: 'Plan',
   shortlist: 'Shortlist',
   stock: 'Stock',
   top10: 'Top 10',
+  scans: 'Saved scans',
   tracking: 'Tracking',
   rules: 'Rules',
 }
@@ -59,7 +61,7 @@ export interface LtCtx {
   setTab(tab: LtTab): void
 }
 
-/** Long-term portfolio planner (spec §5): /long-term?tab=plan|shortlist|stock|top10|tracking|rules&s=SYM.
+/** Long-term portfolio planner (spec §5): /long-term?tab=plan|shortlist|stock|top10|scans|tracking|rules&s=SYM.
  * Every tab is a rule check from the course lessons, not a recommendation. */
 export default function LongTerm() {
   const t = useT()
@@ -124,6 +126,7 @@ export default function LongTerm() {
           {tab === 'shortlist' && <ShortlistTab ctx={ctx} />}
           {tab === 'stock' && <StockTab ctx={ctx} symbol={symbol} />}
           {tab === 'top10' && <Top10Tab ctx={ctx} />}
+          {tab === 'scans' && <SavedScansTab ctx={ctx} />}
           {tab === 'tracking' && <TrackingTab ctx={ctx} />}
           {tab === 'rules' && <RulesTab ctx={ctx} />}
         </>}
