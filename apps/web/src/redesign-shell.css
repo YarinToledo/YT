@@ -6,7 +6,7 @@
 /* ---------------------------------------------------------------- tokens the older sheets read */
 .ttt-shell:not(.ttt-home-shell) {
   --font-ui: 'Heebo', 'Assistant', system-ui, sans-serif;
-  --font-serif: 'Frank Ruhl Libre', 'Times New Roman', serif;
+  --font-serif: 'David', 'Times New Roman', serif; /* system fonts: no outside font (qa on #130) */
   --neon: #5fc8ff;
   --glow: #5b6cff;
   --cyan: #5ee0ff;
@@ -575,14 +575,6 @@
 }
 
 /* ---------------------------------------------------------------- less transparency, when asked */
-@media (prefers-reduced-transparency: reduce) {
-  .ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.card, .ttt-glass, .more-link):not(.danger, .warning, .risk-note, .pf-header) {
-    background: #10133a;
-    backdrop-filter: none;
-  }
-  .ttt-shell:not(.ttt-home-shell) .board-top { background: #070918; backdrop-filter: none; }
-}
-
 /* ---------------------------------------------------------------- phone */
 @media (max-width: 760px) {
   .ttt-shell:not(.ttt-home-shell) .page-title,
@@ -634,4 +626,15 @@
     box-shadow: 0 0 18px #5b8cffb3, inset 0 1px 0 #ffffff66;
     color: #fff;
   }
+}
+
+/* ------------------------------------------------- reduced transparency */
+/* Last in the file, so it wins over every blur above it, the phone's bottom nav included. */
+@media (prefers-reduced-transparency: reduce) {
+  .ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.card, .ttt-glass, .more-link):not(.danger, .warning, .risk-note, .pf-header) {
+    background: #10133a;
+    backdrop-filter: none;
+  }
+  .ttt-shell:not(.ttt-home-shell) .board-top { background: #070918; backdrop-filter: none; }
+  .ttt-shell:not(.ttt-home-shell) .bottom-nav { background: #0b0d24; backdrop-filter: none; }
 }

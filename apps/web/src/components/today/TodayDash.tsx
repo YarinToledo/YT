@@ -116,9 +116,8 @@ export interface KpiProps {
 /** Four number tiles: icon, value, label, and a line or bars where the journal has a series. */
 export function KpiTiles({ plans, tradesToday, net, winRate, wave, results, weekTrades = null }: KpiProps) {
   const t = useT()
-  const dash = '—'
   const tiles: { key: string; icon: string; value: string; tone?: string; art: ReactNode; note?: string }[] = [
-    { key: 'Plans today', icon: 'plan', value: plans == null ? dash : ltr(String(plans)), art: null },
+    { key: 'Plans today', icon: 'plan', value: plans == null ? t('Not loaded') : ltr(String(plans)), art: null },
     { key: 'Trades opened today', icon: 'positions', value: tradesToday == null ? t('Not loaded') : ltr(String(tradesToday)), art: weekTrades && weekTrades.some(n => n > 0) ? <Bars values={weekTrades} /> : null, note: weekTrades ? t('Trades per day this week') : undefined },
     { key: 'Net P&L', icon: 'analytics', value: net == null ? t('Not loaded') : signedMoney(net), tone: net == null ? undefined : net >= 0 ? 'up' : 'down', art: <Spark values={wave} />, note: wave ? t('P&L, last 14 days') : undefined },
     { key: 'Win rate', icon: 'hot', value: winRate == null ? t('Not loaded') : pct(winRate, 0), art: <Bars values={results} />, note: results ? t('Last {n} closed trades', { n: ltr(String(results.length)) }) : undefined },
@@ -140,16 +139,22 @@ export function KpiTiles({ plans, tradesToday, net, winRate, wave, results, week
 }
 
 const DONE = new Set(['triggered', 'target', 'stopped', 'eod'])
-type Filter = 'all' | 'triggered' | 'waiting'
+export type TaskFilter = 'all' | 'triggered' | 'waiting'
+
+/** Whether a plan row shows under a filter: "Triggered" is a plan that filled (open or closed), "Waiting" one still
+ * waiting or forming. */
+export function inFilter(status: string, filter: TaskFilter): boolean {
+  return filter === 'all' || (filter === 'triggered' ? DONE.has(status) : status === 'waiting' || status === 'forming')
+}
 
 /** Today's plan as a task list: a check for a plan that triggered, the symbol and side, its levels, and its status. */
 export function PlanTasks({ view, max = 5 }: { view: PlanView | null; max?: number }) {
   const t = useT()
-  const [filter, setFilter] = useState<Filter>('all')
+  const [filter, setFilter] = useState<TaskFilter>('all')
   if (!view) return <p className="subtle">{t('Loading…')}</p>
   const all = miniPlans(view.sections)
   if (all.length === 0) return <p className="subtle">{t('No plan rows for this session yet.')}</p>
-  const shown = all.filter(p => filter === 'all' || (filter === 'triggered' ? DONE.has(p.status) : p.status === 'waiting' || p.status === 'forming')).slice(0, max)
+  const shown = all.filter(p => inFilter(p.status, filter)).slice(0, max)
   const more = all.length - Math.min(all.length, max)
   return (
     <>

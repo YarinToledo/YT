@@ -15,7 +15,7 @@ import { canShowAccountData } from '../lib/loadState'
 import { KIND_LABEL, loadSentAlerts, todayAlerts, WATCHDOG_TEXT, type AlertsRead } from '../lib/sentAlerts'
 import { DAILY_TRADE_LIMIT } from '../lib/planRisk'
 import { PLAN_DISCLAIMER } from '../lib/sessionData'
-import { greetingKey, pnlWave, resultBars, ringShare, weekBars } from '../lib/todayDash'
+import { greetingKey, pnlWave, resultBars, ringShare, weekBars, weekOpened } from '../lib/todayDash'
 import { israelStamp, systemStatus } from '../lib/systemStatus'
 import { useStore } from '../lib/store'
 
@@ -176,7 +176,7 @@ export default function Today() {
         winRate={stats && stats.closed > 0 ? stats.winRate : null}
         wave={account ? pnlWave(store.trades, 14, wall) : null}
         results={account ? resultBars(store.trades, 8) : null}
-        weekTrades={account ? weekBars(store.trades, wall).map(b => b.n) : null} />
+        weekTrades={account ? weekOpened(store.trades, wall) : null} />
       <div className="dash-pair">
         <PlanCard view={view} tradesToday={tradesToday} showTrades={account} />
         <RiskCard />

@@ -3,6 +3,7 @@
 import { realizedTrades, tradePnl } from './calc'
 import { etDay, etParts, ISRAEL_ZONE, zoneParts } from './marketClock'
 import { realizedOnEtDay } from './mini'
+import { tradesOpenedOn } from './sessionData'
 import type { Trade } from './types'
 
 export const GREETINGS = ['Good morning', 'Good afternoon', 'Good evening', 'Good night'] as const
@@ -62,6 +63,12 @@ export function weekBars(trades: Trade[], now: number): WeekBar[] {
     const r = realizedOnEtDay(trades, day)
     return { day, pnl: r.pnl, n: r.n, ahead: day > p.day }
   })
+}
+
+/** Trades opened on each session day of the week of `now`, Monday first: the same count as the "Trades opened today"
+ * tile (tradesOpenedOn: by opened_at, open trades too, no long-term trades), so the bars and the number agree. */
+export function weekOpened(trades: Trade[], now: number): number[] {
+  return weekBars([], now).map(b => tradesOpenedOn(trades, b.day).n)
 }
 
 /** The used share of a cap, between 0 and 1; null without a cap. */

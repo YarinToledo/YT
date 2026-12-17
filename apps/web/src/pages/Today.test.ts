@@ -122,7 +122,7 @@ describe('/today: plan rows', () => {
   it('the Today card caps the plan at 5 rows and says how many more; /mini keeps all', () => {
     expect(src('./Today.tsx')).toContain('<PlanTasks view={view} max={5} />')
     // the trades tile counts this week's trades per session day, only from loaded account data
-    expect(src('./Today.tsx')).toContain('weekTrades={account ? weekBars(store.trades, wall).map(b => b.n) : null}')
+    expect(src('./Today.tsx')).toContain('weekTrades={account ? weekOpened(store.trades, wall) : null}')
     expect(src('./Mini.tsx')).toContain('<PlanTable view={view} />')
     expect(translate('he', '{n} more rows in the full plan', { n: 7 })).toBe('עוד 7 שורות בתוכנית המלאה')
   })

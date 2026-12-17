@@ -1,10 +1,10 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { LangProvider, translate } from '../lib/i18n'
 import type { PlanView } from '../lib/sessionData'
-import { Bars, DASH_KEYS, DashHero, KpiTiles, PlanTasks, Ring, Spark, WeekBars } from './today/TodayDash'
+import { Bars, DASH_KEYS, DashHero, inFilter, KpiTiles, PlanTasks, Ring, Spark, WeekBars } from './today/TodayDash'
 
 const wrap = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(LangProvider, null, el)))
 
@@ -38,7 +38,8 @@ describe('the /today dashboard pieces', () => {
   it('tiles: missing numbers read "Not loaded" and draw no line or bars', () => {
     const h = wrap(createElement(KpiTiles, { plans: null, tradesToday: null, net: null, winRate: null, wave: null, results: null }))
     expect((h.match(/class="dash-kpi"/g) ?? []).length).toBe(4)
-    expect((h.match(/Not loaded/g) ?? []).length).toBe(3)
+    expect((h.match(/Not loaded/g) ?? []).length).toBe(4) // all four, the plans tile too (qa on #130: one wording)
+    expect(h).not.toContain(">—<")
     expect(h).not.toContain('dash-spark')
     expect(h).not.toContain('dash-bars')
   })
@@ -89,6 +90,17 @@ describe('the /today dashboard pieces', () => {
     expect(h).toContain('Triggered')
     expect(h).toContain('2 more rows in the full plan')
     expect(h).toContain('aria-pressed="true">All</button>')
+    // the check mark only on the triggered row, and the side's arrow on each (qa on #130)
+    expect((h.match(/✓/g) ?? []).length).toBe(1)
+    expect(h).toMatch(/<li class="done"><span class="dash-check" aria-hidden="true">✓<\/span><span class="dash-ico tile" aria-hidden="true">↗<\/span>/)
+    expect(h).toMatch(/↘<\/span><span class="dash-task-copy"><b><span class="ticker">S1</)
+  })
+
+  it('task filters: Triggered is a plan that filled, Waiting one still waiting or forming, All is every row', () => {
+    for (const st of ['triggered', 'target', 'stopped', 'eod']) { expect(inFilter(st, 'triggered')).toBe(true); expect(inFilter(st, 'waiting')).toBe(false) }
+    for (const st of ['waiting', 'forming']) { expect(inFilter(st, 'waiting')).toBe(true); expect(inFilter(st, 'triggered')).toBe(false) }
+    expect(inFilter('expired', 'waiting')).toBe(false)
+    expect(inFilter('expired', 'all')).toBe(true)
   })
 
   it('week bars: one per session day, a day still ahead is dim, a day with no close is a stub', () => {
@@ -101,5 +113,14 @@ describe('the /today dashboard pieces', () => {
     expect(h).toContain('style="height:44px"')
     expect(h).toContain('<i class="down" style="height:22px"></i>')
     expect(h).toContain('Mon')
+  })
+  it('hero in Hebrew: the allowance in the focus line sits in its own LTR isolate (qa on #130)', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => 'he', setItem: () => {} })
+    vi.resetModules()
+    const i18n = await import('../lib/i18n')
+    const { DashHero: Hero } = await import('./today/TodayDash')
+    const out = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(i18n.LangProvider, null, createElement(Hero, { greeting: 'Good evening', focus: { done: 1, max: 2 }, stage: null }))))
+    vi.unstubAllGlobals()
+    expect(out).toMatch(/class="dash-focus-text">[^<]*\u20662\u2069/)
   })
 })

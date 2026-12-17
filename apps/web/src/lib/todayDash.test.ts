@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Trade } from './types'
-import { barHeights, greetingKey, pnlWave, resultBars, ringShare, sparkPath, weekBars } from './todayDash'
+import { barHeights, greetingKey, pnlWave, resultBars, ringShare, sparkPath, weekBars, weekOpened } from './todayDash'
 
 const trade = (over: Partial<Trade>): Trade => ({
   id: Math.random().toString(36), symbol: 'X', company: null, direction: 'LONG', status: 'CLOSED', entry_price: 10, stop_loss: 9,
@@ -69,6 +69,23 @@ describe('weekBars: Monday to Friday of the current New York week', () => {
     const bars = weekBars([], Date.parse('2026-12-20T15:00:00Z'))
     expect(bars[0].day).toBe('2026-12-21')
     expect(bars.every(b => b.ahead)).toBe(true)
+  })
+})
+
+describe('weekOpened: trades opened on each session day, as the "Trades opened today" tile counts them (qa on #130)', () => {
+  const now = Date.parse('2026-12-16T20:00:00Z') // Wednesday in New York
+  it('counts by opened_at, open trades too; a trade opened Monday and closed Tuesday is Monday', () => {
+    const n = weekOpened([
+      trade({ opened_at: '2026-12-14T15:00:00Z', closed_at: '2026-12-15T18:00:00Z', exit_price: 11 }),
+      trade({ opened_at: '2026-12-16T15:00:00Z', status: 'OPEN', closed_at: null, exit_price: null }),
+    ], now)
+    expect(n).toEqual([1, 0, 1, 0, 0])
+  })
+  it('leaves out long-term trades and cancelled ones, as tradesOpenedOn does', () => {
+    expect(weekOpened([
+      trade({ opened_at: '2026-12-15T15:00:00Z', investment_horizon: 'LONG_TERM' }),
+      trade({ opened_at: '2026-12-15T15:00:00Z', status: 'CANCELLED' as never }),
+    ], now)).toEqual([0, 0, 0, 0, 0])
   })
 })
 
