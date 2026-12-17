@@ -224,4 +224,20 @@ describe('an exit R too large to trust (Bollinger option 2 with a stop a cent fr
     expect(g.n).toBe(1)
     expect(g.untrusted).toBe(1)
   })
+  it('a trade with no R and an outlier together: each counted apart, and the B and no-quality groups skip the outlier (qa on #132)', () => {
+    const g = group(forwardTest([
+      plan({ strategy: 'boll2', status: 'eod', r: Number.NaN, quality: 'A' }),
+      plan({ strategy: 'boll2', status: 'target', r: 128.33, quality: 'B' }),
+      plan({ strategy: 'boll2', status: 'stopped', r: -1, quality: 'B' }),
+      plan({ strategy: 'boll2', status: 'target', r: 2, quality: null }),
+      plan({ strategy: 'boll2', status: 'target', r: -35, quality: null }),
+    ], 0), 'boll2')
+    expect(g.noR).toBe(1)
+    expect(g.untrusted).toBe(2)
+    expect(g.n).toBe(2)
+    expect(g.netTotal).toBeCloseTo(1, 10)
+    expect(g.byQuality.A.n).toBe(0)
+    expect(g.byQuality.B).toMatchObject({ n: 1, grossAvg: -1 })
+    expect(g.byQuality.none).toMatchObject({ n: 1, grossAvg: 2 })
+  })
 })
