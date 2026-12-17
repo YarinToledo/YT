@@ -10,6 +10,8 @@ export const SAVED_SCANS_HE: Record<string, string> = {
   'By hand': 'ידנית',
   'Delete the scan and its runs?': 'למחוק את הסריקה ואת הריצות שלה?',
   'The scan could not be deleted: {msg}': 'לא ניתן למחוק את הסריקה: {msg}',
+  'The runs could not be loaded: {msg}': 'לא ניתן לטעון את הריצות: {msg}',
+  'The run could not be loaded: {msg}': 'לא ניתן לטעון את הריצה: {msg}',
   'No saved scans yet.': 'אין עדיין סריקות שמורות.',
   'The saved scans could not be loaded: {msg}': 'לא ניתן לטעון את הסריקות השמורות: {msg}',
   'Fictional example scans, in this browser only.': 'סריקות לדוגמה, בדפדפן הזה בלבד.',

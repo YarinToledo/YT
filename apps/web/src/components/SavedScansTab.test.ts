@@ -39,6 +39,10 @@ describe('saved scans tab: the list', () => {
     const out = en(list({ confirmId: scans[1].id }))
     expect(out).toContain('Delete the scan and its runs?')
     expect(out).toContain('>Cancel<')
+    // Only the scan being deleted asks; the other keeps its plain delete button (qa on #125).
+    expect(out.split('Delete the scan and its runs?').length - 1).toBe(1)
+    expect(out.match(/>Delete</g)?.length).toBe(2)
+    expect(en(list())).not.toContain('Delete the scan and its runs?')
   })
   it('a definition it cannot read is named so, not guessed', () => {
     const odd: SavedScan = { ...scans[0], id: 'x', def: { universe: { kind: 'after_filing' } } }
@@ -49,7 +53,16 @@ describe('saved scans tab: the list', () => {
     const miss = en(h(ScansNote, { missing: { key: SAVED_SCANS_MISSING_KEY, vars: { file: SAVED_SCANS_MIGRATION } }, error: null, empty: true }))
     expect(miss).toContain(`Saved scans are not in the database yet (migration ${SAVED_SCANS_MIGRATION}).`)
     expect(miss).not.toContain('No saved scans yet.')
-    expect(en(h(ScansNote, { missing: null, error: 'permission denied', empty: true }))).toContain('The saved scans could not be loaded: permission denied')
+    expect(en(h(ScansNote, { missing: null, error: { kind: 'load', msg: 'permission denied' }, empty: true }))).toContain('The saved scans could not be loaded: permission denied')
+  })
+  it('each error says once what failed, never wrapped in another (qa on #125)', () => {
+    const note = (kind: 'load' | 'runs' | 'results' | 'delete') => en(h(ScansNote, { missing: null, error: { kind, msg: 'boom' }, empty: false }))
+    expect(note('runs')).toContain('The runs could not be loaded: boom')
+    expect(note('results')).toContain('The run could not be loaded: boom')
+    const del = note('delete')
+    expect(del).toContain('The scan could not be deleted: boom')
+    for (const out of [note('runs'), note('results'), del]) expect(out).not.toContain('The saved scans could not be loaded')
+    for (const out of [note('load'), note('runs'), note('results'), del]) expect(out.match(/could not be/g)?.length).toBe(1)
   })
 })
 
@@ -75,6 +88,12 @@ describe('saved scans tab: the runs', () => {
     expect(out).toContain('Was: Passes')
     expect(out).toContain('Now fails: Course calculator margin')
     expect(out).toContain('Fails a gate')
+  })
+  it('the change since the run before carries its sign: + up, − (U+2212) down (qa on #125)', () => {
+    const moved: ScanRow = { ...noDataRow, ticker: 'MOVED', delta: { gates: 1, score: -2, marginMid: null, crossed: [] } }
+    const out = en(h(RunRows, { run: weekly[0], rows: [moved], dropped: 0 }))
+    expect(out).toContain('Since the run before: gates +1, preferred \u22122')
+    expect(out).not.toContain('preferred -2')
   })
   it('gates with no data are counted apart; an unknown margin and data date say so', () => {
     const out = en(h(RunRows, { run: weekly[2], rows: [noDataRow], dropped: 0 }))

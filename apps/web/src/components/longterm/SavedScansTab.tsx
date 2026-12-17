@@ -23,6 +23,8 @@ const ASK = 'Delete the scan and its runs?'
 const DELETE_FAILED = 'The scan could not be deleted: {msg}'
 const EMPTY = 'No saved scans yet.'
 const LOAD_FAILED = 'The saved scans could not be loaded: {msg}'
+const RUNS_FAILED = 'The runs could not be loaded: {msg}'
+const RESULTS_FAILED = 'The run could not be loaded: {msg}'
 const DEMO = 'Fictional example scans, in this browser only.'
 const RUNS = 'Runs'
 const NO_RUNS = 'No runs yet.'
@@ -44,7 +46,7 @@ const DROPPED = '{n} stored rows could not be read.'
 const NOT_ADVICE = 'Rule check from the lessons, not a recommendation'
 
 /** Every English key this tab shows (each has Hebrew in savedscans-he.ts). */
-export const SAVED_SCANS_KEYS: readonly string[] = [COUNT, STOCKS, SECTOR, ALL, ODD, WEEKLY, MANUAL, ASK, DELETE_FAILED, EMPTY, LOAD_FAILED,
+export const SAVED_SCANS_KEYS: readonly string[] = [COUNT, STOCKS, SECTOR, ALL, ODD, WEEKLY, MANUAL, ASK, DELETE_FAILED, EMPTY, LOAD_FAILED, RUNS_FAILED, RESULTS_FAILED,
   DEMO, RUNS, NO_RUNS, NO_ROWS, GATES, NO_DATA, PREF, PREF_NONE, AS_OF, AS_OF_NONE, SINCE, SINCE_MARGIN, WAS, NOW_PASS, NOW_FAIL,
   RULES_CHANGED, FIRST, DROPPED, NOT_ADVICE, SAVED_SCANS_MISSING_KEY, 'Saved scans']
 
@@ -90,10 +92,14 @@ export function ScansList(p: {
   )
 }
 
-export function ScansNote({ missing, error, empty }: { missing: LtMsg | null; error: string | null; empty: boolean }) {
+/** What failed, and the database's message; the note words it once (qa on #125: no message inside another). */
+export interface ScanError { kind: 'load' | 'runs' | 'results' | 'delete'; msg: string }
+const FAILED: Record<ScanError['kind'], string> = { load: LOAD_FAILED, runs: RUNS_FAILED, results: RESULTS_FAILED, delete: DELETE_FAILED }
+
+export function ScansNote({ missing, error, empty }: { missing: LtMsg | null; error: ScanError | null; empty: boolean }) {
   const t = useT()
   if (missing) return <p className="hint lt-scans-note">{t(missing.key, missing.vars)}</p>
-  if (error) return <p className="risk-note danger" role="alert">{t(LOAD_FAILED, { msg: error })}</p>
+  if (error) return <p className="risk-note danger" role="alert">{t(FAILED[error.kind], { msg: error.msg })}</p>
   return empty ? <p className="hint lt-scans-note">{t(EMPTY)}</p> : null
 }
 
@@ -162,7 +168,7 @@ export default function SavedScansTab({ ctx }: { ctx: LtCtx }) {
   const { today } = ctx
   const [scans, setScans] = useState<SavedScan[] | null>(null)
   const [missing, setMissing] = useState<LtMsg | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<ScanError | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [runs, setRuns] = useState<RunView[] | null>(null)
   const [runId, setRunId] = useState<string | null>(null)
@@ -172,7 +178,7 @@ export default function SavedScansTab({ ctx }: { ctx: LtCtx }) {
 
   const load = useCallback(async () => {
     const r = await loadSavedScans(db(), today)
-    setScans(r.scans); setMissing(r.missing); setError(r.error)
+    setScans(r.scans); setMissing(r.missing); setError(r.error ? { kind: 'load', msg: r.error } : null)
     setSelected(cur => (cur && r.scans.some(s => s.id === cur) ? cur : r.scans[0]?.id ?? null))
   }, [today])
   useEffect(() => { load() }, [load])
@@ -183,7 +189,7 @@ export default function SavedScansTab({ ctx }: { ctx: LtCtx }) {
     let live = true
     loadScanRuns(db(), selected, today).then(r => {
       if (!live) return
-      if (r.missing || r.error) { setMissing(r.missing); setError(r.error); setRuns([]); return }
+      if (r.missing || r.error) { setMissing(r.missing); setError(r.error ? { kind: 'runs', msg: r.error } : null); setRuns([]); return }
       const v = runsView(r.runs)
       setRuns(v); setRunId(v[0]?.id ?? null)
     })
@@ -196,7 +202,7 @@ export default function SavedScansTab({ ctx }: { ctx: LtCtx }) {
     let live = true
     loadRunResults(db(), selected, runId, today).then(r => {
       if (!live) return
-      if (r.error) setError(r.error)
+      if (r.error) setError({ kind: 'results', msg: r.error })
       setResult({ rows: r.rows, dropped: r.dropped })
     })
     return () => { live = false }
@@ -206,7 +212,7 @@ export default function SavedScansTab({ ctx }: { ctx: LtCtx }) {
     setBusy(true)
     try { await deleteSavedScan(db(), id, today); setConfirmId(null); await load() } catch (e) {
       const err = e as Error & { vars?: Record<string, string> }
-      setError(t(DELETE_FAILED, { msg: err.vars ? t(err.message, err.vars) : err.message }))
+      setError({ kind: 'delete', msg: err.vars ? t(err.message, err.vars) : err.message })
     } finally { setBusy(false) }
   }
 

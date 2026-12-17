@@ -51,6 +51,8 @@ describe('saved scans: rows from the database', () => {
     expect(universeOf({ universe: { kind: 'tickers', tickers: 'ORBITL' } })).toBeNull()
     expect(universeOf({ universe: { kind: 'after_filing' } })).toBeNull()
     expect(universeOf(null)).toBeNull()
+    // An empty list of tickers is not a universe (qa on #125).
+    expect(universeOf({ universe: { kind: 'tickers', tickers: [] } })).toBeNull()
   })
 })
 
@@ -103,6 +105,23 @@ describe('saved scans: the queries', () => {
     expect(r.rows.map(x => x.ticker)).toEqual(['ORBITL', 'CEDARH'])
     expect(r.dropped).toBe(2)
     expect(log[0].calls).toEqual(['select("results")', 'eq("scan_id","s1")', 'eq("id","r1")', 'maybeSingle()'])
+  })
+  it('a row is read only when every part the screen shows is readable, its change since the run before too (qa on #125)', async () => {
+    const delta = { gates: -1, score: null, marginMid: -26.7, statusFrom: 'pass' as const, crossed: [{ id: 'value', to: 'fail' as const }] }
+    const bad: unknown[] = [
+      { ...row({ ticker: 'S1' }), status: 'maybe' },
+      { ...row({ ticker: 'S2' }), gates: { ...row().gates, pass: '4' } },
+      { ...row({ ticker: 'D1' }), delta: { gates: 0, score: 0, marginMid: 0 } },
+      { ...row({ ticker: 'D2' }), delta: { ...delta, crossed: [{ id: 'value', to: 'maybe' }] } },
+      { ...row({ ticker: 'D3' }), delta: { ...delta, gates: 'one' } },
+      { ...row({ ticker: 'D4' }), delta: { ...delta, statusFrom: 'gone' } },
+      { ...row({ ticker: 'D5' }), delta: { ...delta, score: 'x' } },
+      { ...row({ ticker: 'D6' }), delta: { ...delta, marginMid: 'x' } },
+    ]
+    const { db } = fakeDb(() => ({ data: { results: [row({ delta }), row({ ticker: 'NOFROM', delta: { gates: 0, score: 1, marginMid: null, crossed: [] } }), ...bad] }, error: null }))
+    const r = await loadRunResults(db, 's1', 'r1', TODAY)
+    expect(r.rows.map(x => x.ticker)).toEqual(['ORBITL', 'NOFROM'])
+    expect(r.dropped).toBe(bad.length)
   })
   it('delete: by id (RLS keeps it to the owner’s rows); an error is thrown with its message', async () => {
     const ok = fakeDb(() => ({ data: null, error: null }))

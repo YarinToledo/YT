@@ -69,7 +69,14 @@ function resultRowOk(x: unknown): x is ScanRow {
   if (!isNum(g.pass) || !isNum(g.total) || !isStrs(g.passed) || !isStrs(g.failed) || !isStrs(g.noData)) return false
   if (x.score !== null && !(isObj(x.score) && isNum(x.score.pass) && isNum(x.score.total) && isStrs(x.score.noData))) return false
   if (!(x.marginMid === null || isNum(x.marginMid)) || !(x.dataAsOf === null || isStr(x.dataAsOf))) return false
-  return x.delta === undefined || isObj(x.delta)
+  return x.delta === undefined || deltaOk(x.delta)
+}
+
+/** The change since the run before, as withDelta stores it: a shape the screen cannot read drops the whole row. */
+function deltaOk(d: unknown): boolean {
+  if (!isObj(d) || !isNum(d.gates) || !(d.score === null || isNum(d.score)) || !(d.marginMid === null || isNum(d.marginMid))) return false
+  if (d.statusFrom !== undefined && !(typeof d.statusFrom === 'string' && STATUSES.has(d.statusFrom))) return false
+  return Array.isArray(d.crossed) && d.crossed.every(c => isObj(c) && isStr(c.id) && (c.to === 'pass' || c.to === 'fail'))
 }
 
 /** The universe of a stored definition, read only as far as the list needs; null for a shape it does not know. */
