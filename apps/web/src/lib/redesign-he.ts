@@ -1,4 +1,4 @@
-/** Hebrew for the redesigned home page (components/living/HomeHero.tsx). Numbers arrive already isolated. */
+/** Hebrew for the redesign's own strings. */
 export const REDESIGN_HE: Record<string, string> = {
   "Today's plan.": 'תוכנית היום.',
   '{n} opportunities.': '{n} הזדמנויות.',
