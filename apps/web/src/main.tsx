@@ -7,5 +7,6 @@ import './workspace.css'
 import './living-interface.css'
 import './workspace-accessibility.css'
 import './board-fidelity.css'
+import './redesign.css'
 
 createRoot(document.getElementById('root')!).render(<StrictMode><LangProvider><App /></LangProvider></StrictMode>)

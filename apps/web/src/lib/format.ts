@@ -2,7 +2,7 @@ import { getLang } from './i18n'
 
 const loc = () => (getLang() === 'he' ? 'he-IL' : 'en-US')
 /** In Hebrew, wrap numbers in a left-to-right isolate so signs, $ and 1:3 ratios don't get reordered. */
-const ltr = (s: string) => (getLang() === 'he' && s !== '—' ? `\u2066${s}\u2069` : s)
+export const ltr = (s: string) => (getLang() === 'he' && s !== '—' ? `\u2066${s}\u2069` : s)
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 4 })
 
