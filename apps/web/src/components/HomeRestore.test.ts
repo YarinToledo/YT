@@ -5,8 +5,19 @@ import { describe, expect, it } from 'vitest'
  * tokens and fonts stay for the other screens only. */
 const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8')
 const css = src('../redesign.css')
-/** Top-level selectors of every rule, nested @media rules included. */
-const selectors = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}@;]+)\{[^{}]*\}/g)].map(m => m[1].trim())
+/** Split on commas outside parentheses, so `:is(a, b)` stays whole. */
+const splitTop = (sel: string) => {
+  const out: string[] = []; let depth = 0, cur = ''
+  for (const ch of sel) {
+    if (ch === '(') depth++
+    if (ch === ')') depth--
+    if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = '' } else cur += ch
+  }
+  return [...out, cur.trim()].filter(Boolean)
+}
+/** Every single selector of every rule (nested @media rules included), the @font-face blocks left out. */
+const selectors = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}@;]+)\{[^{}]*\}/g)]
+  .map(m => m[1].trim()).filter(s => s !== 'font-face').flatMap(splitTop)
 
 describe('the home page is back to its look before the redesign', () => {
   it('the masthead has no hero and no extra plan button', () => {
@@ -26,7 +37,10 @@ describe('the home page is back to its look before the redesign', () => {
     expect(selectors.some(s => /^:root\b/.test(s))).toBe(false)
     const tokens = selectors.find(s => s.includes('.ttt-shell:not(.ttt-home-shell)') && /--accent/.test(css.slice(css.indexOf(s))))
     expect(tokens).toBeDefined()
-    expect(selectors.filter(s => /^(html|body)\b/.test(s)).every(s => s.includes(':not(:has(.ttt-home-shell))'))).toBe(true)
+    // every selector on its own reaches only pages with the app shell that are not home: not home, not the login
+    // screen, not /mini
+    expect(selectors.length).toBeGreaterThan(0)
+    expect(selectors.filter(s => !s.includes('.ttt-shell:not(.ttt-home-shell)'))).toEqual([])
   })
 
   it('the fonts stay local files under the OFL, and the theme and the shell still load after every other sheet', () => {

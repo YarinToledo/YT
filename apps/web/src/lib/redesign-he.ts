@@ -1,22 +1,6 @@
 /** Hebrew for the redesign's own strings. */
 export const REDESIGN_HE: Record<string, string> = {
-  "Today's plan.": 'תוכנית היום.',
-  '{n} opportunities.': '{n} הזדמנויות.',
-  'One opportunity.': 'הזדמנות אחת.',
-  'No opportunities yet.': 'עדיין אין הזדמנויות.',
-  'Loading the plan…': 'טוען את התוכנית…',
-  '01 / Today': '01 / היום',
-  'Prices': 'מחירים',
-  'Prices · {time}': 'מחירים · {time}',
-  'No live prices in demo mode': 'אין מחירים חיים בדמו',
-  'Today in numbers': 'היום במספרים',
   'Plans today': 'תוכניות היום',
-  'System': 'מערכת',
-  'Net P&L, closed trades': 'רווח נטו, עסקאות סגורות',
-  'Not loaded': 'לא נטען',
-  'Today · {day}': 'היום · {day}',
-  'Working': 'תקין',
-  'Needs a look': 'דורש בדיקה',
   // The /today dashboard (components/today/TodayDash.tsx).
   'Good morning': 'בוקר טוב',
   'Good afternoon': 'צהריים טובים',

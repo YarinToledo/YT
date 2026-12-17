@@ -302,7 +302,7 @@
   box-shadow: 0 0 10px #5b6cff33;
 }
 
-/* The hero: greeting and focus on the start side, the bull in the middle, quick links in a glass column. */
+/* The hero: greeting and focus on the start side, the TTT lockup in the middle, quick links in a glass column. */
 .ttt-shell:not(.ttt-home-shell) .dash-hero {
   position: relative;
   display: grid;
@@ -330,7 +330,6 @@
 .ttt-shell:not(.ttt-home-shell) .dash-progress-bar { flex: 1; height: 6px; border-radius: 999px; background: #ffffff1a; overflow: hidden; }
 .ttt-shell:not(.ttt-home-shell) .dash-progress-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--cyan), #a66bff); box-shadow: 0 0 10px var(--cyan); }
 .ttt-shell:not(.ttt-home-shell) .dash-stage { position: relative; height: 280px; }
-.ttt-shell:not(.ttt-home-shell) .dash-stage .ttt-stage { height: 100%; }
 .ttt-shell:not(.ttt-home-shell) .dash-quick {
   display: grid;
   gap: 4px;
@@ -461,30 +460,17 @@
 .ttt-shell:not(.ttt-home-shell) .dash-hello b { font-family: var(--font-serif); font-weight: 500; letter-spacing: 0; }
 .ttt-shell:not(.ttt-home-shell) .dash-focus-title .dash-ico { width: 24px; height: 24px; border: 1.5px solid #5ee0ff99; box-shadow: 0 0 10px #5ee0ff40; filter: none; }
 
-/* The stage: orbit rings around the bull and a lit plinth under it, as around the reference's sphere. */
-.ttt-shell:not(.ttt-home-shell) .dash-stage { isolation: isolate; }
-.ttt-shell:not(.ttt-home-shell) .dash-orbit {
+/* The stage: the TTT lockup from the home page, on a soft violet glow. No orbs, drops or bull (Yarin, 17.12). */
+.ttt-shell:not(.ttt-home-shell) .dash-stage { display: grid; place-items: center; isolation: isolate; }
+.ttt-shell:not(.ttt-home-shell) .dash-stage::before {
+  content: '';
   position: absolute;
-  inset: 14% 2% 18%;
-  border: 1.5px solid #8f7bff73;
+  inset: 12% 8%;
   border-radius: 50%;
-  transform: rotate(-14deg);
-  box-shadow: 0 0 14px #8f7bff40, inset 0 0 14px #5ee0ff26;
-  pointer-events: none;
+  background: radial-gradient(ellipse at center, #7d5bff40, transparent 70%);
   z-index: -1;
 }
-.ttt-shell:not(.ttt-home-shell) .dash-orbit.two { inset: 26% 10% 26%; border-color: #5ee0ff59; transform: rotate(10deg); }
-.ttt-shell:not(.ttt-home-shell) .dash-plinth {
-  position: absolute;
-  inset-inline: 22%;
-  bottom: 2%;
-  height: 16%;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, #9b7bffb3, #5b6cff40 45%, transparent 72%);
-  box-shadow: 0 0 40px #7d6bff66;
-  pointer-events: none;
-  z-index: -1;
-}
+.ttt-shell:not(.ttt-home-shell) .dash-stage .ttt-wordmark { width: min(100%, 420px); height: auto; filter: drop-shadow(0 0 25px #9135d664); }
 
 /* The quick links: a tall glass column, an icon over each label. */
 .ttt-shell:not(.ttt-home-shell) .dash-quick { gap: 10px; padding: 12px 8px; border-radius: 22px; }
@@ -605,7 +591,7 @@
   .ttt-shell:not(.ttt-home-shell) .workspace-context-nav { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
   .ttt-shell:not(.ttt-home-shell) .workspace-context-nav a { white-space: nowrap; padding: 7px 11px; }
   .ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.card, .ttt-glass):not(.danger, .warning, .risk-note, .pf-header) { border-radius: 16px; backdrop-filter: none; }
-  /* As in the reference: the greeting and focus on one side, the bull beside them, the quick links in a narrow column. */
+  /* As in the reference: the greeting and focus on one side, the lockup beside them, the quick links in a narrow column. */
   .ttt-shell:not(.ttt-home-shell) .dash-hero { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto; gap: 8px; min-height: 0; align-items: start; }
   .ttt-shell:not(.ttt-home-shell) .dash-hello { font-size: .95rem; }
   .ttt-shell:not(.ttt-home-shell) .dash-hello b { font-size: 1.5rem; }

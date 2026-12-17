@@ -76,7 +76,7 @@ const QUICK = [
 ] as const
 
 /** The opening: a greeting, the rule-check line, today's focus (trades opened against the lesson's daily allowance),
- * the bull, and a column of quick links. */
+ * the TTT lockup, and a column of quick links. */
 export function DashHero({ greeting, focus, stage }: { greeting: GreetingKey; focus: { done: number; max: number } | null; stage: ReactNode }) {
   const t = useT()
   const share = focus ? Math.min(1, focus.done / focus.max) : 0
@@ -94,7 +94,7 @@ export function DashHero({ greeting, focus, stage }: { greeting: GreetingKey; fo
           </> : <p className="dash-focus-text subtle">{t('Not loaded')}</p>}
         </div>
       </div>
-      <div className="dash-stage"><span className="dash-orbit" aria-hidden="true" /><span className="dash-orbit two" aria-hidden="true" />{stage}<span className="dash-plinth" aria-hidden="true" /></div>
+      <div className="dash-stage">{stage}</div>
       <nav className="dash-quick" aria-label={t('Quick links')}>
         {QUICK.map(q => <Link key={q.to} to={q.to}><span className="dash-ico"><Icon name={q.icon} size={16} /></span>{t(q.label)}</Link>)}
       </nav>

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import SystemStatus, { StatusHeadline, useSystemBeat } from '../components/SystemStatus'
 import { useTodayPlan } from '../components/TodayPlanTable'
 import Icon from '../components/Icon'
-import BullStage from '../components/living/BullStage'
+import TradingWordmark from '../components/living/TradingWordmark'
 import { DashHero, KpiTiles, PlanTasks, Ring, WeekBars } from '../components/today/TodayDash'
 import { openBlockReason } from '../components/PositionsTable'
 import { isDemo, unconfiguredDeploy } from '../lib/data'
@@ -150,7 +150,7 @@ function FocusCard() {
 }
 
 /** "Today" (/today): the day at a glance, laid out as Yarin's reference dashboard: a greeting with today's focus and
- * the bull, four number tiles, today's plan beside open risk, the system status in the wide card, then today's alerts
+ * the TTT lockup, four number tiles, today's plan beside open risk, the system status in the wide card, then today's alerts
  * beside a button to the full plan. Each card links to its full screen. Read-only. */
 export default function Today() {
   const store = useStore()
@@ -168,7 +168,7 @@ export default function Today() {
 
   return (
     <div className="stack today-page">
-      <DashHero greeting={greetingKey(wall)} focus={account ? { done: tradesToday, max: DAILY_TRADE_LIMIT } : null} stage={<BullStage />} />
+      <DashHero greeting={greetingKey(wall)} focus={account ? { done: tradesToday, max: DAILY_TRADE_LIMIT } : null} stage={<TradingWordmark alt="" eager />} />
       <KpiTiles
         plans={view ? miniCount(view) : null}
         tradesToday={account ? tradesToday : null}

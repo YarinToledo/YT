@@ -38,8 +38,9 @@
   --gold: #8a96ff;
 }
 
-/* The frame: the other screens sit on black inside a blue-violet glow. */
-html:not(:has(.ttt-home-shell)), body:not(:has(.ttt-home-shell)) {
+/* The frame: the other screens sit on black inside a blue-violet glow. Only pages with the app shell: home keeps its
+ * own look, and the login screen and /mini (outside the shell, on the old tokens) stay as they were before #127. */
+html:has(.ttt-shell:not(.ttt-home-shell)), body:has(.ttt-shell:not(.ttt-home-shell)) {
   background: radial-gradient(ellipse at 15% 0%, #2a1f6e 0%, transparent 55%), radial-gradient(ellipse at 85% 100%, #3b1a6b 0%, transparent 55%), #0b0820;
   background-attachment: fixed;
 }

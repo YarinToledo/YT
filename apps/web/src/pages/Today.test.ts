@@ -44,6 +44,16 @@ describe('/today: page', () => {
     for (const to of ['/plan', '/risk', '/alerts']) expect(h).toContain(`href="${to}"`)
   })
 
+  it('no bull and no drops: the stage holds the TTT lockup, as on the home page (Yarin, 17.12)', async () => {
+    const { default: Today } = await import('./Today')
+    const h = wrap(createElement(Today))
+    const stage = h.slice(h.indexOf('class="dash-stage"'), h.indexOf('class="dash-quick"'))
+    expect(stage).toContain('src="/ttt-v032-metallic.webp"')
+    expect(stage).toContain('alt=""')
+    expect(h).not.toMatch(/ttt-bull|ttt-blob|ttt-orb|dash-orbit|dash-plinth/)
+    expect(src('./Today.tsx')).not.toContain('BullStage')
+  })
+
   it('the focus of the day waits for the account: "Not loaded", never a 0 / 2 bar', async () => {
     const { default: Today } = await import('./Today')
     const h = wrap(createElement(Today))
