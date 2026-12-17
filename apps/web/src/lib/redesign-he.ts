@@ -17,5 +17,4 @@ export const REDESIGN_HE: Record<string, string> = {
   'Today · {day}': 'היום · {day}',
   'Working': 'תקין',
   'Needs a look': 'דורש בדיקה',
-  'Not checked': 'לא נבדק',
 }

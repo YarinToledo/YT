@@ -81,6 +81,9 @@ describe('the home hero, rendered', () => {
     expect(out).toContain('⁦+$312.50⁩')
     expect(out).toContain('<b dir="ltr">SPY</b>')
     expect(out).toContain('תקין')
+    // The date in the section label and on the ticket sits in its own isolate (qa on #127).
+    expect(out).toContain('01 / היום · ⁦2026-12-17⁩')
+    expect(out).toContain('היום · ⁦2026-12-17⁩</small>')
   })
 })
 
