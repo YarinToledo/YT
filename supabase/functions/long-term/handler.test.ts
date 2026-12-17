@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeHandler } from './handler.ts'
+import { MAX_BODY } from './jobs.ts'
 
 /** The long-term function over HTTP: makeHandler with a fake env and a fake fetch that plays Supabase Auth and
  * PostgREST. Covers who may run scan_run (401) and whose scan it runs (404), end to end through the handler. */
@@ -32,12 +33,17 @@ function setup(env: Record<string, string> = ENV) {
       const mine = url.includes(`id=eq.${SCAN}`) && url.includes(`user_id=eq.${OWNER}`)
       return Response.json(mine ? [{ id: SCAN, user_id: OWNER, name: 'n', def: null, schedule: 'manual' }] : [])
     }
+    if (url.startsWith(`${URL_}/rest/v1/account_settings?`)) {
+      // two accounts: only LT_OWNER_USER_ID (a user_id filter) picks the owner
+      return Response.json(url.includes(`user_id=eq.${OWNER}`) ? [{ user_id: OWNER, prefs: {} }] : [{ user_id: OWNER, prefs: {} }, { user_id: OTHER, prefs: {} }])
+    }
     if (url.startsWith(`${URL_}/rest/v1/`)) return Response.json([])
     throw new Error(`unexpected fetch ${url}`)
   }) as typeof fetch
   const handler = makeHandler({ env: k => env[k], fetch: fakeFetch })
   const call = async (body: unknown, headers: Record<string, string> = {}, method = 'POST') => {
-    const r = await handler(new Request(`${URL_}/functions/v1/long-term`, { method, headers, body: method === 'POST' ? JSON.stringify(body) : undefined }))
+    const raw = typeof body === 'string' ? body : JSON.stringify(body)
+    const r = await handler(new Request(`${URL_}/functions/v1/long-term`, { method, headers, body: method === 'POST' ? raw : undefined }))
     return { status: r.status, body: await r.json().catch(() => null) }
   }
   return { call, calls }
@@ -122,6 +128,79 @@ describe('the handler before auth', () => {
     const h = makeHandler({ env: k => ENV[k], fetch: (async () => { throw new Error('no') }) as typeof fetch })
     const o = await h(new Request(`${URL_}/x`, { method: 'OPTIONS' }))
     expect([o.status, o.headers.get('Access-Control-Allow-Origin')]).toEqual([200, '*'])
+    expect(t.calls).toEqual([])
+  })
+})
+
+describe('modes a signed-in user may not run (MODE_CALLERS)', () => {
+  const notForUsers = [{ mode: 'facts' }, { mode: 'price_plan' }, { mode: 'prices', rows: [{ s: 'AAPL', bars: [] }] }, { mode: 'digest', dryRun: true }, { mode: 'filings', dryRun: true }]
+
+  for (const body of notForUsers) {
+    it(`a signed-in user calling ${body.mode}: 401, and no database call`, async () => {
+      const t = setup()
+      expect(await t.call(body, { Authorization: 'Bearer owner' })).toEqual({ status: 401, body: { error: 'Unauthorized', key: 'unauthorized' } })
+      expect(rest(t.calls)).toEqual([])
+    })
+  }
+
+  it('the cron secret on a user mode (build, setup_check): 401, and no call', async () => {
+    const t = setup()
+    for (const body of [{ mode: 'build', symbol: 'AAPL' }, { mode: 'setup_check' }]) {
+      expect((await t.call(body, { 'x-cron-secret': CRON })).status, body.mode).toBe(401)
+    }
+    expect(t.calls).toEqual([])
+  })
+
+  it('the ingest secret (the worker) on a cron mode (digest): 401, and no call', async () => {
+    const t = setup()
+    expect((await t.call({ mode: 'digest', dryRun: true }, { 'x-ingest-secret': 'i'.repeat(32) })).status).toBe(401)
+    expect(t.calls).toEqual([])
+  })
+})
+
+describe('the owner (LT_OWNER_USER_ID)', () => {
+  it('with two accounts and no LT_OWNER_USER_ID, a cron filings run is 500 owner_ambiguous', async () => {
+    const t = setup()
+    const r = await t.call({ mode: 'filings', dryRun: true }, { 'x-cron-secret': CRON })
+    expect([r.status, r.body.key]).toEqual([500, 'owner_ambiguous'])
+  })
+
+  it('LT_OWNER_USER_ID picks the owner: the run reads that account, and its holdings by that id', async () => {
+    const t = setup({ ...ENV, LT_OWNER_USER_ID: ` ${OWNER} ` })
+    const r = await t.call({ mode: 'filings', dryRun: true }, { 'x-cron-secret': CRON })
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ ok: true, held: 0, found: 0 })
+    const settings = rest(t.calls).filter(u => u.includes('/account_settings?'))
+    expect(settings).toEqual([`${URL_}/rest/v1/account_settings?select=user_id,prefs&user_id=eq.${OWNER}`])
+    expect(rest(t.calls).some(u => u.includes('/trades?') && u.includes(`user_id=eq.${OWNER}`))).toBe(true)
+  })
+})
+
+describe('the body size limit (MAX_BODY)', () => {
+  /** A scan_run body padded to exactly n characters. */
+  const padded = (n: number) => {
+    const head = `{"mode":"scan_run","scanId":"${SCAN}","pad":"`
+    return head + 'x'.repeat(n - head.length - 2) + '"}'
+  }
+
+  it('a body one character over the limit, sent without content-length: 400 body_too_large, and no call', async () => {
+    const t = setup()
+    const body = padded(MAX_BODY + 1)
+    expect(body.length).toBe(MAX_BODY + 1)
+    expect(await t.call(body, { Authorization: 'Bearer owner' })).toEqual({ status: 400, body: { error: 'Body too large', key: 'body_too_large' } })
+    expect(t.calls).toEqual([])
+  })
+
+  it('a body of exactly the limit is read: it goes on to the auth check', async () => {
+    const t = setup()
+    const body = padded(MAX_BODY)
+    expect(body.length).toBe(MAX_BODY)
+    expect((await t.call(body)).status).toBe(401)
+  })
+
+  it('a content-length over the limit is refused before the body is read', async () => {
+    const t = setup()
+    expect((await t.call(scanRun, { Authorization: 'Bearer owner', 'content-length': String(MAX_BODY + 1) })).body).toEqual({ error: 'Body too large', key: 'body_too_large' })
     expect(t.calls).toEqual([])
   })
 })
