@@ -82,43 +82,10 @@
 .ttt-shell:not(.ttt-home-shell) .sidebar .nav a.active .ico { color: #fff; }
 .ttt-shell:not(.ttt-home-shell) .sidebar .nav a.active::before { display: none; }
 
-/* The top bar of the board screens. */
-.ttt-shell:not(.ttt-home-shell) .board-top {
-  background: #070918e6;
-  border-block-end: 1px solid #7d89ff24;
-  backdrop-filter: blur(10px);
-}
 .ttt-shell:not(.ttt-home-shell) .board-lockup b { color: #fff; text-shadow: 0 0 12px #5b6cff99; font-family: var(--font-display); font-style: normal; letter-spacing: .02em; }
 .ttt-shell:not(.ttt-home-shell) .board-lockup span { font-family: var(--font-mono); font-weight: 400; letter-spacing: .12em; color: #c3c8eecc; }
-.ttt-shell:not(.ttt-home-shell) .board-top-nav a,
-.ttt-shell:not(.ttt-home-shell) .board-top-nav a:hover {
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: none;
-  box-shadow: none;
-  color: #c3c8ee;
-}
-.ttt-shell:not(.ttt-home-shell) .board-top-nav a:hover { background: #ffffff0d; color: #fff; }
-.ttt-shell:not(.ttt-home-shell) .board-top-nav a[aria-current=page] {
-  border: 1px solid #a9b2ff66;
-  border-radius: 999px;
-  background: linear-gradient(135deg, var(--accent), var(--glow-violet));
-  box-shadow: 0 0 16px #5b6cff73, inset 0 1px 0 #ffffff40;
-  color: #fff;
-}
-
 /* ---------------------------------------------------------------- the page header */
-/* The picture banner goes; the title sits on the night glow. */
-.ttt-shell:not(.ttt-home-shell) .board-art { display: none; }
-.ttt-shell:not(.ttt-home-shell) .board-hero {
-  min-height: 0;
-  padding-block: clamp(22px, 3vw, 40px) clamp(10px, 1.6vw, 18px);
-  background: none;
-}
-.ttt-shell:not(.ttt-home-shell) .board-hero::after,
-.ttt-shell:not(.ttt-home-shell) .board-hero:dir(rtl)::after { background: none; }
-.ttt-shell:not(.ttt-home-shell) .page-title,
-.ttt-shell:not(.ttt-home-shell) .board-title h1 {
+.ttt-shell:not(.ttt-home-shell) .page-title {
   font-family: var(--font-ui);
   font-weight: 700;
   font-size: clamp(1.9rem, 3.4vw, 3rem);
@@ -127,12 +94,7 @@
   color: #f4f5ff;
   text-shadow: 0 0 28px #5b6cff59;
 }
-.ttt-shell:not(.ttt-home-shell) .board-title p {
-  margin-block-start: 10px;
-  font-size: .95rem;
-  color: #b9bfe6;
-}
-/* Screens without a board scene keep their compact header, now on glass. */
+/* Every screen but home: the compact header on glass (redesign C2: the board screens' picture title is gone). */
 .ttt-shell:not(.ttt-home-shell) .ttt-workspace .topbar {
   border: 1px solid var(--glass-rim);
   border-radius: 18px;
@@ -577,9 +539,7 @@
 /* ---------------------------------------------------------------- less transparency, when asked */
 /* ---------------------------------------------------------------- phone */
 @media (max-width: 760px) {
-  .ttt-shell:not(.ttt-home-shell) .page-title,
-  .ttt-shell:not(.ttt-home-shell) .board-title h1 { font-size: clamp(2rem, 10vw, 2.8rem); }
-  .ttt-shell:not(.ttt-home-shell) .board-hero { padding-block: 18px 10px; }
+  .ttt-shell:not(.ttt-home-shell) .page-title { font-size: clamp(2rem, 10vw, 2.8rem); }
   .ttt-shell:not(.ttt-home-shell) .workspace-context-nav { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
   .ttt-shell:not(.ttt-home-shell) .workspace-context-nav a { white-space: nowrap; padding: 7px 11px; }
   .ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.card, .ttt-glass):not(.danger, .warning, .risk-note, .pf-header) { border-radius: 16px; backdrop-filter: none; }
@@ -635,6 +595,5 @@
     background: #10133a;
     backdrop-filter: none;
   }
-  .ttt-shell:not(.ttt-home-shell) .board-top { background: #070918; backdrop-filter: none; }
   .ttt-shell:not(.ttt-home-shell) .bottom-nav { background: #0b0d24; backdrop-filter: none; }
 }

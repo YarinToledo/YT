@@ -5,7 +5,6 @@ import { LangToggle, useT } from '../lib/i18n'
 import Icon from './Icon'
 import SystemStatus from './SystemStatus'
 import WorkspaceHeading from './living/WorkspaceHeading'
-import { BOARD_LINKS, BoardHeader, BoardHero, boardNavRoute, boardScene } from './living/BoardMasthead'
 import HomeMasthead from './living/HomeMasthead'
 import { loadErrorReason } from '../lib/loadState'
 import { dateTime } from '../lib/format'
@@ -42,7 +41,6 @@ export default function Layout({ email }: { email: string | null }) {
   const t = useT()
   const section = navSection(pathname, hash, search)
   const current = workspacePage(pathname, hash, search)
-  const scene = boardScene(current)
   const isHome = section === '/'
   const page = PAGES.find(p => p.path === pathname) ?? PAGES[0]
   const contextLinks = section === '/' || section === '/more' ? [] : WORKSPACE_LINKS[section]
@@ -64,28 +62,24 @@ export default function Layout({ email }: { email: string | null }) {
   }, [screen, hash])
 
   return (
-    <div className={`app ttt-shell${isHome ? ' ttt-home-shell' : scene ? ' ttt-board-shell' : ''}`}>
+    <div className={`app ttt-shell${isHome ? ' ttt-home-shell' : ''}`}>
       <a className="skip-link" href="#workspace">{t('Skip to content')}</a>
-      {scene && <BoardHeader current={current}>
-        <SystemStatus compact /><LangToggle />
-        <div className="avatar" title={email ?? t('Demo user')}>{email ? email.slice(0, 2) : 'DM'}</div>
-      </BoardHeader>}
       {!isHome && <aside className="sidebar">
-        {!scene && <Link className="workspace-brand-link board-lockup" to="/" aria-label={t('Home')} dir="ltr">
+        <Link className="workspace-brand-link board-lockup" to="/" aria-label={t('Home')} dir="ltr">
           <b>TTT</b><span>THE TRADING TEAM</span>
-        </Link>}
+        </Link>
         <nav className="nav primary-nav" aria-label={t('Main navigation')}>
-          {(scene ? BOARD_LINKS : PRIMARY).map(({ to, label, icon }) => (
-            <Link key={to} to={to} {...(scene ? { className: boardNavRoute(to) === current ? 'active' : undefined, 'aria-current': boardNavRoute(to) === current ? 'page' as const : undefined } : navProps(to))}>
+          {PRIMARY.map(({ to, label, icon }) => (
+            <Link key={to} to={to} {...navProps(to)}>
               <span className="ico"><Icon name={icon} /></span>{t(label)}
             </Link>
           ))}
-          {scene && <Link to="/more"><span className="ico"><Icon name="more" /></span>{t('Tools')}</Link>}
         </nav>
       </aside>}
       <main id="workspace" className="ttt-workspace" tabIndex={-1}>
-        {isHome ? <HomeMasthead headingRef={heading} /> : scene ? <BoardHero scene={scene} title={current === '/opportunities' && new URLSearchParams(search).get('src') === 'scan' ? t('Strategy Scanner') : t(page.title)} headingRef={heading}/> : <header className="topbar">
-          <WorkspaceHeading title={t(page.title)} icon={page.ico} headingRef={heading} />
+        {/* One header for every screen but home (redesign C2, Yarin 18.12: every page in the same line). */}
+        {isHome ? <HomeMasthead headingRef={heading} /> : <header className="topbar">
+          <WorkspaceHeading title={current === '/opportunities' && new URLSearchParams(search).get('src') === 'scan' ? t('Strategy Scanner') : t(page.title)} icon={page.ico} headingRef={heading} />
           <div className="top-actions">
             {/* System status slot: the shared status component (service / TWS / market data) renders here. */}
             <SystemStatus compact />
