@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { usePlanSettings } from '../components/PlanSettings'
 import WinRange from '../components/WinRange'
-import { forwardTest, type FtGroup, type FtStrategy } from '../lib/forwardTest'
+import { forwardTest, MAX_TRUSTED_R, type FtGroup, type FtStrategy } from '../lib/forwardTest'
 import { loadForwardPlans, type FtRead } from '../lib/forwardTestData'
 import { useLang } from '../lib/i18n'
 import { STRATEGY_HE } from '../lib/planAlerts'
@@ -43,7 +43,7 @@ function StrategyCard({ s }: { s: FtStrategy }) {
       <p>{t('Net total: {r}', { r: s.netTotal == null ? nc : signedR(s.netTotal) })}</p>
       <p>{t('Break-even win rate by the target: {p}', { p: s.breakeven == null ? nc : pct(s.breakeven) })}</p>
       <p>{t('Break-even win rate by the actual results: {p}', { p: s.breakevenActual == null ? nc : pct(s.breakevenActual) })}</p>
-      <p className="subtle">{t('Not triggered: {a} · Open: {b}', { a: s.notTriggered, b: s.open })}{s.noR > 0 && <> · {t('Closed without an R: {n}', { n: s.noR })}</>}</p>
+      <p className="subtle">{t('Not triggered: {a} · Open: {b}', { a: s.notTriggered, b: s.open })}{s.noR > 0 && <> · {t('Closed without an R: {n}', { n: s.noR })}</>}{s.untrusted > 0 && <> · {t('R above {max}R, not checked: {n}', { max: MAX_TRUSTED_R, n: s.untrusted })}</>}</p>
       {(['A', 'B', 'none'] as const).some(q => s.byQuality[q].n > 0) && (
         <p className="subtle ft-quality">
           {(['A', 'B', 'none'] as const).filter(q => s.byQuality[q].n > 0)

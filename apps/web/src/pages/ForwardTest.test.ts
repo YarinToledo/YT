@@ -148,6 +148,14 @@ describe('/forward-test: page', () => {
     store.prefs = { riskUnit: 'usd', riskUsd: '100' }
   })
 
+  it('an exit R above 20R is left out and shown as not checked, with its count', async () => {
+    const { FtView } = await import('./ForwardTest')
+    const h = wrap(createElement(FtView, { read: { state: 'ok', plans: [plan(1, 'target', 385), plan(2, 'stopped', -1)] } }))
+    expect(h).toContain('R above 20R, not checked: 1')
+    expect(h).not.toContain('385')
+    expect(wrap(createElement(FtView, { read: { state: 'ok', plans: [plan(3, 'stopped', -1)] } }))).not.toContain('not checked: ')
+  })
+
   it('demo data is marked as sample data; an error says so', async () => {
     const { FtView } = await import('./ForwardTest')
     expect(wrap(createElement(FtView, { read: { state: 'demo', plans: [] } }))).toContain('Demo · sample plans of one day, not saved data')

@@ -83,6 +83,8 @@ export interface FtStrategy extends FtGroup {
   open: number
   /** Closed without a usable exit R (shown as not checked). */
   noR: number
+  /** Closed with an exit R beyond ±MAX_TRUSTED_R: left out of the numbers, shown as not checked. */
+  untrusted: number
   /** A, B, and `none` for plans without a quality (in neither A nor B). */
   byQuality: Record<PlanQuality | 'none', FtGroup>
 }
@@ -95,7 +97,14 @@ export interface ForwardTest {
 
 const NOT_TRIGGERED: readonly PlanStatus[] = ['expired', 'blocked', 'near']
 
-const hasR = (p: Plan) => p.fill != null && p.exit != null && Number.isFinite(p.exit.r)
+/** An exit R beyond ±MAX_TRUSTED_R is not trusted: Bollinger option 2 sets its stop a cent beyond the fill day's low, so
+ * a limit filled at that low has a risk of a cent or two, and its R runs to the hundreds (385R on a $3.85 move, while
+ * on the risk the position was sized on it is 1.96R). Such a trade stays out of the numbers and is counted as not
+ * checked, until the tracker measures R on the sized risk (a finding for the backend, 18.12). */
+export const MAX_TRUSTED_R = 20
+
+const closedWithR = (p: Plan) => p.fill != null && p.exit != null && Number.isFinite(p.exit.r)
+const hasR = (p: Plan) => closedWithR(p) && Math.abs(p.exit!.r) <= MAX_TRUSTED_R
 
 function summarize(trades: readonly Plan[], costR: number | null): FtGroup {
   const n = trades.length
@@ -131,6 +140,7 @@ export function forwardTest(plans: readonly Plan[], costR: number | null): Forwa
       notTriggered: mine.filter(p => p.fill == null && NOT_TRIGGERED.includes(p.status)).length,
       open: mine.filter(p => p.fill != null && p.exit == null).length,
       noR: mine.filter(p => p.fill != null && p.exit != null && !Number.isFinite(p.exit.r)).length,
+      untrusted: mine.filter(p => closedWithR(p) && !hasR(p)).length,
       byQuality: {
         A: summarize(trades.filter(p => p.quality === 'A'), costR),
         B: summarize(trades.filter(p => p.quality === 'B'), costR),

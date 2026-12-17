@@ -204,3 +204,24 @@ describe('qa notes on #104', () => {
     expect(actualBreakeven([0.5, 0])).toBe(0)
   })
 })
+
+describe('an exit R too large to trust (Bollinger option 2 with a stop a cent from the fill, 18.12)', () => {
+  it('above MAX_TRUSTED_R it stays out of n, the win rate, the averages and the total, and is counted as not checked', async () => {
+    const { MAX_TRUSTED_R } = await import('./forwardTest')
+    expect(MAX_TRUSTED_R).toBe(20)
+    const plans = [plan({ strategy: 'boll2', status: 'target', r: 385 }), plan({ strategy: 'boll2', status: 'target', r: 1.5 }), plan({ strategy: 'boll2', status: 'stopped', r: -1 })]
+    const g = group(forwardTest(plans, 0), 'boll2')
+    expect(g.n).toBe(2)
+    expect(g.grossAvg).toBeCloseTo(0.25, 10)
+    expect(g.netTotal).toBeCloseTo(0.5, 10)
+    expect(g.winRate).toBeCloseTo(0.5, 10)
+    expect(g.untrusted).toBe(1)
+    expect(g.noR).toBe(0)
+    expect(g.byQuality.A.n).toBe(2)
+  })
+  it('exactly MAX_TRUSTED_R still counts, and a large loss is held to the same bound', () => {
+    const g = group(forwardTest([plan({ strategy: 'boll2', status: 'target', r: 20 }), plan({ strategy: 'boll2', status: 'stopped', r: -20.5 })], 0), 'boll2')
+    expect(g.n).toBe(1)
+    expect(g.untrusted).toBe(1)
+  })
+})

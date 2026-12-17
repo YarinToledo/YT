@@ -16,6 +16,7 @@ export const FT_HE: Record<string, string> = {
   'No quality: n={n}, {p}': 'ללא איכות: n={n}, {p}',
   'Not triggered: {a} · Open: {b}': 'לא הופעלו: {a} · פתוחות: {b}',
   'Closed without an R: {n}': 'נסגרו בלי R: {n}',
+  'R above {max}R, not checked: {n}': 'R מעל {max}R, לא נבדק: {n}',
   '{q}: n={n}, {p}': '{q}: n={n}, {p}',
   'No trades yet: {list}': 'עדיין אין עסקאות: {list}',
   'Could not load the saved plans.': 'לא הצלחנו לטעון את התוכניות השמורות.',
