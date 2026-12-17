@@ -38,6 +38,7 @@ function StatusCard() {
   const model = systemStatus({ beat, loaded, now, demo: isDemo, unconfigured: unconfiguredDeploy, checkFailed, lastCheck })
   return (
     <Card id="today-status" title={t('System status')} icon="settings" wide>
+      <span className="dash-bot" aria-hidden="true"><Icon name="settings" size={30} /></span>
       <div className="dash-bubble">
       <StatusHeadline model={model} />
       {model.kind === 'status' && (
@@ -141,6 +142,7 @@ function FocusCard() {
   return (
     <section className="card today-card dash-go" aria-labelledby="today-go-title">
       <div className="card-head"><h2 className="card-title" id="today-go-title"><span className="dash-ico" aria-hidden="true"><Icon name="analyze" size={17} /></span>{t('Full plan')}</h2></div>
+      <span className="dash-nebula" aria-hidden="true" />
       <p className="subtle">{t('Every row, entry, stop and target for today.')}</p>
       <Link className="dash-go-btn" to="/plan"><span aria-hidden="true">▶</span>{t('Open the full plan')}</Link>
     </section>
@@ -148,8 +150,8 @@ function FocusCard() {
 }
 
 /** "Today" (/today): the day at a glance, laid out as Yarin's reference dashboard: a greeting with today's focus and
- * the bull, four number tiles, then the system status, today's plan, open risk and today's alerts (each linking to
- * its full screen), and a button to the full plan. Read-only. */
+ * the bull, four number tiles, today's plan beside open risk, the system status in the wide card, then today's alerts
+ * beside a button to the full plan. Each card links to its full screen. Read-only. */
 export default function Today() {
   const store = useStore()
   const { view, wall, tradesToday } = useTodayPlan()
@@ -173,12 +175,13 @@ export default function Today() {
         net={stats ? stats.net : null}
         winRate={stats && stats.closed > 0 ? stats.winRate : null}
         wave={account ? pnlWave(store.trades, 14, wall) : null}
-        results={account ? resultBars(store.trades, 8) : null} />
-      <StatusCard />
+        results={account ? resultBars(store.trades, 8) : null}
+        weekTrades={account ? weekBars(store.trades, wall).map(b => b.n) : null} />
       <div className="dash-pair">
         <PlanCard view={view} tradesToday={tradesToday} showTrades={account} />
         <RiskCard />
       </div>
+      <StatusCard />
       <div className="dash-pair">
         <AlertsCard read={alerts} now={wall} />
         <FocusCard />

@@ -13,12 +13,13 @@ import { STATUS_LABEL } from '../PlanRow'
  * with no series draws no line. */
 
 export const NOT_ADVICE = 'Rule check from the lessons, not a recommendation'
+export const TAGLINE = 'Plan · Check · Trade · Learn'
 export const DASH_KEYS: readonly string[] = [
   'Good morning', 'Good afternoon', 'Good evening', 'Good night', 'The Trading Team', "Today's focus", 'Trades opened of {max} allowed',
   'Quick links', 'Today', 'Plan', 'Journal', 'Risk', 'Plans today', 'Trades opened today', 'Net P&L', 'Win rate', 'Not loaded',
   'All', 'Triggered', 'Waiting', 'No plan rows here.', 'Open risk used',
   'This week', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Full plan', 'Every row, entry, stop and target for today.',
-  'Open the full plan', 'Last {n} closed trades', 'P&L, last 14 days', NOT_ADVICE,
+  'Open the full plan', 'Last {n} closed trades', 'P&L, last 14 days', 'Trades per day this week', NOT_ADVICE, TAGLINE,
 ]
 
 /** A line with a soft fill under it, cyan to violet. */
@@ -82,6 +83,7 @@ export function DashHero({ greeting, focus, stage }: { greeting: GreetingKey; fo
   return (
     <section className="dash-hero" aria-labelledby="dash-hello">
       <div className="dash-hero-copy">
+        <p className="dash-tagline">{t(TAGLINE)}</p>
         <h2 id="dash-hello" className="dash-hello"><span>{t(greeting)},</span><b>{t('The Trading Team')} <i aria-hidden="true">✦</i></b></h2>
         <p className="dash-quote">{t(NOT_ADVICE)}</p>
         <div className="dash-focus">
@@ -92,7 +94,7 @@ export function DashHero({ greeting, focus, stage }: { greeting: GreetingKey; fo
           </> : <p className="dash-focus-text subtle">{t('Not loaded')}</p>}
         </div>
       </div>
-      <div className="dash-stage">{stage}</div>
+      <div className="dash-stage"><span className="dash-orbit" aria-hidden="true" /><span className="dash-orbit two" aria-hidden="true" />{stage}<span className="dash-plinth" aria-hidden="true" /></div>
       <nav className="dash-quick" aria-label={t('Quick links')}>
         {QUICK.map(q => <Link key={q.to} to={q.to}><span className="dash-ico"><Icon name={q.icon} size={16} /></span>{t(q.label)}</Link>)}
       </nav>
@@ -107,15 +109,17 @@ export interface KpiProps {
   winRate: number | null
   wave: number[] | null
   results: number[] | null
+  /** Trades opened on each session day of this week, Monday first; null when the account did not load. */
+  weekTrades?: number[] | null
 }
 
 /** Four number tiles: icon, value, label, and a line or bars where the journal has a series. */
-export function KpiTiles({ plans, tradesToday, net, winRate, wave, results }: KpiProps) {
+export function KpiTiles({ plans, tradesToday, net, winRate, wave, results, weekTrades = null }: KpiProps) {
   const t = useT()
   const dash = '—'
   const tiles: { key: string; icon: string; value: string; tone?: string; art: ReactNode; note?: string }[] = [
     { key: 'Plans today', icon: 'plan', value: plans == null ? dash : ltr(String(plans)), art: null },
-    { key: 'Trades opened today', icon: 'positions', value: tradesToday == null ? t('Not loaded') : ltr(String(tradesToday)), art: null },
+    { key: 'Trades opened today', icon: 'positions', value: tradesToday == null ? t('Not loaded') : ltr(String(tradesToday)), art: weekTrades && weekTrades.some(n => n > 0) ? <Bars values={weekTrades} /> : null, note: weekTrades ? t('Trades per day this week') : undefined },
     { key: 'Net P&L', icon: 'analytics', value: net == null ? t('Not loaded') : signedMoney(net), tone: net == null ? undefined : net >= 0 ? 'up' : 'down', art: <Spark values={wave} />, note: wave ? t('P&L, last 14 days') : undefined },
     { key: 'Win rate', icon: 'hot', value: winRate == null ? t('Not loaded') : pct(winRate, 0), art: <Bars values={results} />, note: results ? t('Last {n} closed trades', { n: ltr(String(results.length)) }) : undefined },
   ]
@@ -125,8 +129,10 @@ export function KpiTiles({ plans, tradesToday, net, winRate, wave, results }: Kp
         <li key={k.key} className="dash-kpi">
           <span className="dash-ico ring"><Icon name={k.icon} size={17} /></span>
           <b className={`dash-kpi-val${k.tone ? ` ${k.tone}` : ''}`}>{k.value}</b>
-          <span className="dash-kpi-label">{t(k.key)}</span>
-          {k.art && <span className="dash-kpi-art" title={k.note}>{k.art}</span>}
+          <span className="dash-kpi-foot">
+            <span className="dash-kpi-label">{t(k.key)}</span>
+            {k.art && <span className="dash-kpi-art" title={k.note}>{k.art}</span>}
+          </span>
         </li>
       ))}
     </ul>

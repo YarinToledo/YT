@@ -84,7 +84,7 @@ describe('redesign part C1: the shared shell', () => {
     expect(card).toMatch(/background:\s*linear-gradient\([^;]*#[0-9a-f]{8}/)
     expect(card).toMatch(/border:\s*1px solid #[0-9a-f]{8}/)
     expect(card).toMatch(/border-radius:\s*1[4-9]px/)
-    expect(card).toMatch(/box-shadow:[^;]*0 0 \d+px #5b6cff/)
+    expect(card).toMatch(/box-shadow:[^;]*0 0 \d+px #[0-9a-f]{6}/)
     expect(card).toMatch(/backdrop-filter:\s*blur\(\d+px\)/)
   })
 

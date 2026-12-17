@@ -43,6 +43,20 @@ describe('the /today dashboard pieces', () => {
     expect(h).not.toContain('dash-bars')
   })
 
+  it('tiles: trades per day this week draw bars only when some day had a trade', () => {
+    const none = wrap(createElement(KpiTiles, { plans: 1, tradesToday: 0, net: 0, winRate: null, wave: null, results: null, weekTrades: [0, 0, 0, 0, 0] }))
+    expect(none).not.toContain('dash-bars')
+    const some = wrap(createElement(KpiTiles, { plans: 1, tradesToday: 2, net: 0, winRate: null, wave: null, results: null, weekTrades: [1, 0, 2, 0, 0] }))
+    expect(some).toContain('title="Trades per day this week"')
+    expect(some).toContain('<i style="height:26px"></i>')
+  })
+
+  it('hero: a line of what the team does, above the greeting', () => {
+    const h = wrap(createElement(DashHero, { greeting: 'Good morning', focus: null, stage: null }))
+    expect(h).toContain('<p class="dash-tagline">Plan · Check · Trade · Learn</p>')
+    expect(h.indexOf('Plan · Check · Trade · Learn')).toBeLessThan(h.indexOf('Good morning'))
+  })
+
   it('tiles: a series draws its line and bars, and the P&L is signed and coloured', () => {
     const h = wrap(createElement(KpiTiles, { plans: 11, tradesToday: 0, net: -12.5, winRate: 0.6, wave: [0, 5, -12.5], results: [5, -10] }))
     expect(h).toContain('class="dash-kpi-val down"')

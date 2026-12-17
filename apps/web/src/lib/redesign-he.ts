@@ -40,4 +40,6 @@ export const REDESIGN_HE: Record<string, string> = {
   'Every row, entry, stop and target for today.': 'כל השורות של היום, עם כניסה, סטופ ויעד.',
   'Last {n} closed trades': '{n} העסקאות הסגורות האחרונות',
   'P&L, last 14 days': 'רווח והפסד, 14 הימים האחרונים',
+  'Trades per day this week': 'עסקאות בכל יום השבוע',
+  'Plan · Check · Trade · Learn': 'תכנון · בדיקה · מסחר · למידה',
 }
