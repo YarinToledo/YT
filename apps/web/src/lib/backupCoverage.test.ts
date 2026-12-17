@@ -40,6 +40,10 @@ describe('backups cover every user table (qa runbook §5.2)', () => {
   it('the Mac dump also keeps the day-plan tables', () => {
     expect(scriptTables()).toEqual(expect.arrayContaining(['market_signals', 'plan_alerts']))
   })
+  it('the Mac dump keeps worker_data_gaps (no user_id, not readable by the user: not in the JSON backup)', () => {
+    expect(scriptTables()).toContain('worker_data_gaps')
+    expect('worker_data_gaps' in BACKUP_TABLES).toBe(false)
+  })
   it('the JSON backup (BACKUP_TABLES) has every user table', () => {
     const missing = userTables().filter(t => !(t in BACKUP_TABLES))
     expect(missing).toEqual([])

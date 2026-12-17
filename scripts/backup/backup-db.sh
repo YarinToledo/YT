@@ -93,13 +93,13 @@ if ! [[ "$BACKUP_KEEP" =~ ^[1-9][0-9]*$ ]]; then
 fi
 
 # User-owned tables (RLS by user_id; apps/web/src/lib/backupCoverage.test.ts checks every user_id table of the
-# migrations is here) plus the day-plan tables. Shared market data that the jobs can rebuild
+# migrations is here) plus the day-plan tables and worker_data_gaps (the worker's daily minutes without data). Shared market data that the jobs can rebuild
 # (lt_companies, lt_facts, lt_metrics, lt_prices, lt_reference, lt_jobs) is left out.
 TABLES=(
   account_settings trades watchlist cash_flows
   research_drafts research_policies research_decisions research_reviews research_theses
   lt_criteria lt_inputs lt_sector_medians lt_saved_scans lt_scan_runs
-  market_signals plan_alerts plan_results
+  market_signals plan_alerts plan_results worker_data_gaps
 )
 TABLE_ARGS=()
 for t in "${TABLES[@]}"; do TABLE_ARGS+=(--table "public.$t"); done
