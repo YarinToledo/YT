@@ -62,9 +62,10 @@ describe('redesign part C1: the shared shell', () => {
     expect(unscoped).toEqual([])
   })
 
-  it('drops the picture banner for a title on the night glow, in the display face', () => {
+  it('drops the picture banner for a title on the night glow, in a plain sans face like the reference', () => {
     expect(bodyFor('.board-art')).toMatch(/display:\s*none/)
-    expect(bodyFor('.page-title')).toMatch(/font-family:\s*var\(--font-display\)/)
+    expect(bodyFor('.page-title')).toMatch(/font-family:\s*var\(--font-ui\)/)
+    expect(css).toMatch(/--font-ui:\s*'Heebo'/)
     const page = all.find(r => r.media === null && r.selectors.includes(`${SCOPE} > .ttt-workspace`))
     expect(page?.body).toMatch(/radial-gradient\([^;]*#[0-9a-f]{6}/)
   })
@@ -121,7 +122,16 @@ describe('redesign part C1: the shared shell', () => {
     expect(field?.body).toMatch(/(^|[;{\s])color:\s*#f/)
   })
 
-  it('keeps a phone layout', () => {
+  it('keeps a phone layout, with the current tab of the bottom bar in a glowing circle', () => {
     expect(all.some(r => r.media?.includes('max-width: 760px'))).toBe(true)
+    const active = all.find(r => r.media?.includes('max-width: 760px') && r.selectors.some(s => s.includes('.bottom-nav a.active svg')))
+    expect(active?.body).toMatch(/border-radius:\s*50%/)
+    expect(active?.body).toMatch(/box-shadow:[^;]*0 0 \d+px/)
+  })
+
+  it('styles the /today dashboard only inside the scope, with tiles in a row of four', () => {
+    expect(bodyFor('.dash-kpis')).toMatch(/grid-template-columns:\s*repeat\(4,/)
+    expect(bodyFor('.dash-ring-arc')).toMatch(/stroke-linecap:\s*round/)
+    expect(bodyFor('.dash-check')).toMatch(/border-radius:\s*50%/)
   })
 })

@@ -5,7 +5,9 @@
 
 /* ---------------------------------------------------------------- tokens the older sheets read */
 .ttt-shell:not(.ttt-home-shell) {
+  --font-ui: 'Heebo', 'Assistant', system-ui, sans-serif;
   --glow: #5b6cff;
+  --cyan: #5ee0ff;
   --glow-violet: #9b6bff;
   --glass: linear-gradient(160deg, #1a1f4dcc, #0b0d24d9 62%);
   --glass-rim: #7d89ff3d;
@@ -106,11 +108,11 @@
 .ttt-shell:not(.ttt-home-shell) .board-hero:dir(rtl)::after { background: none; }
 .ttt-shell:not(.ttt-home-shell) .page-title,
 .ttt-shell:not(.ttt-home-shell) .board-title h1 {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-weight: 700;
-  font-size: clamp(2.3rem, 4.6vw, 4.2rem);
-  line-height: .92;
-  letter-spacing: .01em;
+  font-size: clamp(1.9rem, 3.4vw, 3rem);
+  line-height: 1.1;
+  letter-spacing: -.01em;
   color: #f4f5ff;
   text-shadow: 0 0 28px #5b6cff59;
 }
@@ -171,10 +173,10 @@
 
 /* ---------------------------------------------------------------- cards: glowing glass */
 .ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.card, .ttt-glass, .more-link):not(.danger, .warning, .risk-note, .pf-header) {
-  background: linear-gradient(160deg, #1a1f4dcc, #0b0d24d9 62%);
-  border: 1px solid #7d89ff3d;
+  background: linear-gradient(160deg, #1a2150d9, #0a0c22e6 60%);
+  border: 1px solid #6fa8ff4d;
   border-radius: 18px;
-  box-shadow: inset 0 1px 0 #ffffff1a, 0 0 22px #5b6cff26, 0 10px 30px #0008;
+  box-shadow: inset 0 1px 0 #a8d4ff40, inset 0 0 26px #5b8cff14, 0 0 22px #5b6cff2e, 0 10px 30px #0008;
   backdrop-filter: blur(14px);
 }
 .ttt-shell:not(.ttt-home-shell) .ttt-workspace .card .card:not(.danger, .warning, .risk-note, .pf-header) {
@@ -254,6 +256,193 @@
 .ttt-shell:not(.ttt-home-shell) .chart-grid { stroke: #7d89ff26; opacity: 1; }
 .ttt-shell:not(.ttt-home-shell) .chart-line { stroke: var(--accent-soft); filter: drop-shadow(0 0 4px #5b6cffaa); }
 
+/* ---------------------------------------------------------------- /today: the dashboard of the reference */
+.ttt-shell:not(.ttt-home-shell) .today-page { max-width: 1120px; gap: 14px; }
+.ttt-shell:not(.ttt-home-shell) .today-page .dash-ico {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--cyan);
+  filter: drop-shadow(0 0 6px #5ee0ff88);
+}
+.ttt-shell:not(.ttt-home-shell) .today-page .dash-ico.ring { border: 1.5px solid #5ee0ff99; box-shadow: 0 0 12px #5ee0ff40, inset 0 0 8px #5ee0ff26; filter: none; }
+.ttt-shell:not(.ttt-home-shell) .today-page .dash-ico.tile {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid #7d89ff3d;
+  background: #ffffff0a;
+  color: #c9d2ff;
+  font-size: 1rem;
+  filter: none;
+}
+.ttt-shell:not(.ttt-home-shell) .today-page .card-title { display: flex; align-items: center; gap: 8px; font-size: 1rem; }
+.ttt-shell:not(.ttt-home-shell) .today-page .today-link {
+  border: 1px solid #a9b2ff59;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: .8rem;
+  color: #e6e8ff;
+  text-decoration: none;
+  background: #5b6cff1f;
+  box-shadow: 0 0 10px #5b6cff33;
+}
+
+/* The hero: greeting and focus on the start side, the bull in the middle, quick links in a glass column. */
+.ttt-shell:not(.ttt-home-shell) .dash-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(220px, 1.25fr) auto;
+  gap: 16px;
+  align-items: center;
+  min-height: 300px;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-hello { margin: 0; font-family: var(--font-ui); font-weight: 400; font-size: 1.15rem; color: #dfe3ff; }
+.ttt-shell:not(.ttt-home-shell) .dash-hello span { display: block; }
+.ttt-shell:not(.ttt-home-shell) .dash-hello b { display: block; margin-top: 2px; font-size: clamp(1.9rem, 3.6vw, 2.8rem); font-weight: 700; color: #fff; line-height: 1.1; }
+.ttt-shell:not(.ttt-home-shell) .dash-hello i { font-style: normal; color: var(--cyan); text-shadow: 0 0 12px #5ee0ff; font-size: .7em; vertical-align: middle; }
+.ttt-shell:not(.ttt-home-shell) .dash-quote { margin: 8px 0 16px; color: #b9bfe6; font-size: .95rem; }
+.ttt-shell:not(.ttt-home-shell) .dash-focus {
+  padding: 14px 16px;
+  border: 1px solid #6fa8ff4d;
+  border-radius: 18px;
+  background: linear-gradient(160deg, #1a2150d9, #0a0c22e6 60%);
+  box-shadow: inset 0 1px 0 #a8d4ff40, 0 0 22px #5b6cff2e;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-focus-title { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 650; color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .dash-focus-text { margin: 6px 0 8px; color: #dfe3ff; font-size: .9rem; }
+.ttt-shell:not(.ttt-home-shell) .dash-progress { display: flex; align-items: center; gap: 10px; }
+.ttt-shell:not(.ttt-home-shell) .dash-progress b { font-size: .85rem; color: #dfe3ff; }
+.ttt-shell:not(.ttt-home-shell) .dash-progress-bar { flex: 1; height: 6px; border-radius: 999px; background: #ffffff1a; overflow: hidden; }
+.ttt-shell:not(.ttt-home-shell) .dash-progress-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--cyan), #a66bff); box-shadow: 0 0 10px var(--cyan); }
+.ttt-shell:not(.ttt-home-shell) .dash-stage { position: relative; height: 280px; }
+.ttt-shell:not(.ttt-home-shell) .dash-stage .ttt-stage { height: 100%; }
+.ttt-shell:not(.ttt-home-shell) .dash-quick {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid #6fa8ff4d;
+  border-radius: 20px;
+  background: #0d1030b3;
+  box-shadow: inset 0 1px 0 #a8d4ff33, 0 0 18px #5b6cff26;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-quick a { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 6px; border-radius: 14px; color: #c3c8ee; text-decoration: none; font-size: .78rem; letter-spacing: .04em; }
+.ttt-shell:not(.ttt-home-shell) .dash-quick a:hover { background: #ffffff0d; color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .dash-quick .dash-ico { width: 26px; height: 26px; border: 1px solid #a9b2ff4d; color: #c9d2ff; filter: none; }
+
+/* Four tiles in a row: icon in a lit ring, value, label, a line or bars at the corner. */
+.ttt-shell:not(.ttt-home-shell) .dash-kpis { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ttt-shell:not(.ttt-home-shell) .dash-kpi {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-height: 132px;
+  padding: 14px 14px 12px;
+  border: 1px solid #6fa8ff4d;
+  border-radius: 18px;
+  background: linear-gradient(160deg, #1a2150d9, #0a0c22e6 60%);
+  box-shadow: inset 0 1px 0 #a8d4ff40, inset 0 0 26px #5b8cff14, 0 0 22px #5b6cff2e;
+  overflow: hidden;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-kpi .dash-ico { margin-bottom: 6px; }
+.ttt-shell:not(.ttt-home-shell) .dash-kpi-val { font-size: 1.55rem; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.ttt-shell:not(.ttt-home-shell) .dash-kpi-val.up { color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .dash-kpi-val.down { color: #ff8a9a; }
+.ttt-shell:not(.ttt-home-shell) .dash-kpi-label { color: #c3c8ee; font-size: .82rem; }
+.ttt-shell:not(.ttt-home-shell) .dash-kpi-art { position: absolute; inset-inline-end: 12px; inset-block-start: 16px; width: 48%; height: 30px; display: flex; align-items: flex-end; justify-content: flex-end; }
+.ttt-shell:not(.ttt-home-shell) .dash-spark { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 4px #7d89ffaa); }
+.ttt-shell:not(.ttt-home-shell) .dash-bars { display: flex; align-items: flex-end; gap: 3px; height: 28px; }
+.ttt-shell:not(.ttt-home-shell) .dash-bars i { width: 4px; border-radius: 2px; background: linear-gradient(180deg, var(--cyan), #a66bff); box-shadow: 0 0 6px #5ee0ff66; }
+.ttt-shell:not(.ttt-home-shell) .dash-bars i.down { background: #ff6b7d; box-shadow: 0 0 6px #ff6b7d66; }
+
+/* The cards: the system status wide like the reference's assistant, then two pairs. */
+.ttt-shell:not(.ttt-home-shell) .dash-pair { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.ttt-shell:not(.ttt-home-shell) .dash-bubble {
+  padding: 12px 16px;
+  border: 1px solid #7d89ff3d;
+  border-radius: 16px;
+  background: #ffffff08;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-seg { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+.ttt-shell:not(.ttt-home-shell) .dash-seg button {
+  border: 1px solid #7d89ff3d;
+  border-radius: 999px;
+  padding: 5px 14px;
+  background: transparent;
+  color: #c3c8ee;
+  font: inherit;
+  font-size: .8rem;
+  cursor: pointer;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-seg button[aria-pressed=true] {
+  border-color: #b9a6ff80;
+  background: linear-gradient(135deg, #8f9bff, #a66bff);
+  color: #fff;
+  box-shadow: 0 0 14px #8f7bff80;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ttt-shell:not(.ttt-home-shell) .dash-tasks li {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-tasks li.done { background: #ffffff0a; }
+.ttt-shell:not(.ttt-home-shell) .dash-check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid #c3c8ee99;
+  border-radius: 50%;
+  color: #fff;
+  font-size: .72rem;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-tasks li.done .dash-check { border-color: transparent; background: linear-gradient(135deg, #8f9bff, #a66bff); box-shadow: 0 0 10px #8f7bff99; }
+.ttt-shell:not(.ttt-home-shell) .dash-task-copy { display: grid; min-width: 0; }
+.ttt-shell:not(.ttt-home-shell) .dash-task-copy b { font-weight: 600; color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .dash-task-copy small { justify-self: start; color: #b9bfe6; font-size: .78rem; }
+.ttt-shell:not(.ttt-home-shell) .dash-task-status { color: #c3c8ee; font-size: .78rem; white-space: nowrap; }
+
+.ttt-shell:not(.ttt-home-shell) .dash-ring { position: relative; width: min(190px, 70%); margin: 6px auto 14px; }
+.ttt-shell:not(.ttt-home-shell) .dash-ring svg { display: block; width: 100%; height: auto; overflow: visible; }
+.ttt-shell:not(.ttt-home-shell) .dash-ring-track { fill: none; stroke: #ffffff14; stroke-width: 9; }
+.ttt-shell:not(.ttt-home-shell) .dash-ring-arc { fill: none; stroke-width: 9; stroke-linecap: round; filter: drop-shadow(0 0 6px #5ee0ffaa); }
+.ttt-shell:not(.ttt-home-shell) .dash-ring-copy { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.ttt-shell:not(.ttt-home-shell) .dash-ring-copy b { font-size: 1.8rem; font-weight: 700; color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .dash-ring-copy small { color: #c3c8ee; font-size: .78rem; max-width: 9em; }
+.ttt-shell:not(.ttt-home-shell) .dash-week { margin-top: 14px; }
+.ttt-shell:not(.ttt-home-shell) .dash-week-title { margin: 0 0 8px; color: #b9bfe6; font-size: .8rem; }
+.ttt-shell:not(.ttt-home-shell) .dash-week ol { list-style: none; margin: 0; padding: 0; display: flex; justify-content: space-between; gap: 6px; }
+.ttt-shell:not(.ttt-home-shell) .dash-week li { flex: 1; display: grid; justify-items: center; gap: 6px; color: #b9bfe6; }
+.ttt-shell:not(.ttt-home-shell) .dash-week li.ahead { opacity: .45; }
+.ttt-shell:not(.ttt-home-shell) .dash-week-col { display: flex; align-items: flex-end; justify-content: center; width: 12px; height: 48px; border-radius: 999px; background: #ffffff0f; overflow: hidden; }
+.ttt-shell:not(.ttt-home-shell) .dash-week-col i { display: block; width: 100%; border-radius: 999px; background: linear-gradient(180deg, var(--cyan), #a66bff); box-shadow: 0 0 8px #5ee0ff88; }
+.ttt-shell:not(.ttt-home-shell) .dash-week-col i.down { background: #ff6b7d; box-shadow: 0 0 8px #ff6b7d88; }
+
+.ttt-shell:not(.ttt-home-shell) .dash-go-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 18px;
+  border: 1px solid #a9b2ff66;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #2a3280, #1b1f55);
+  box-shadow: inset 0 1px 0 #ffffff33, 0 0 18px #5b6cff4d;
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+.ttt-shell:not(.ttt-home-shell) .dash-go-btn:hover { box-shadow: inset 0 1px 0 #ffffff4d, 0 0 26px #5b6cff80; }
+
 /* ---------------------------------------------------------------- less transparency, when asked */
 @media (prefers-reduced-transparency: reduce) {
   .ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.card, .ttt-glass, .more-link):not(.danger, .warning, .risk-note, .pf-header) {
@@ -271,6 +460,23 @@
   .ttt-shell:not(.ttt-home-shell) .workspace-context-nav { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
   .ttt-shell:not(.ttt-home-shell) .workspace-context-nav a { white-space: nowrap; padding: 7px 11px; }
   .ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.card, .ttt-glass):not(.danger, .warning, .risk-note, .pf-header) { border-radius: 16px; backdrop-filter: none; }
+  /* As in the reference: the greeting and focus on one side, the bull beside them, the quick links in a narrow column. */
+  .ttt-shell:not(.ttt-home-shell) .dash-hero { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto; gap: 8px; min-height: 0; align-items: start; }
+  .ttt-shell:not(.ttt-home-shell) .dash-hello { font-size: .95rem; }
+  .ttt-shell:not(.ttt-home-shell) .dash-hello b { font-size: 1.5rem; }
+  .ttt-shell:not(.ttt-home-shell) .dash-quote { margin: 6px 0 10px; font-size: .78rem; }
+  .ttt-shell:not(.ttt-home-shell) .dash-focus { padding: 10px; border-radius: 14px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-focus-text { font-size: .74rem; }
+  .ttt-shell:not(.ttt-home-shell) .dash-stage { height: 170px; align-self: center; }
+  .ttt-shell:not(.ttt-home-shell) .dash-quick { padding: 5px; border-radius: 16px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-quick a { flex-direction: column; gap: 2px; font-size: .62rem; padding: 5px 4px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-kpis { gap: 8px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-kpi { min-height: 116px; padding: 10px 9px; border-radius: 14px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-kpi .dash-ico.ring { width: 26px; height: 26px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-kpi-val { font-size: 1.05rem; }
+  .ttt-shell:not(.ttt-home-shell) .dash-kpi-label { font-size: .68rem; }
+  .ttt-shell:not(.ttt-home-shell) .dash-kpi-art { inset-inline-end: 7px; inset-block-start: 14px; width: 36%; height: 18px; }
+  .ttt-shell:not(.ttt-home-shell) .dash-pair { grid-template-columns: minmax(0, 1fr); }
   .ttt-shell:not(.ttt-home-shell) .bottom-nav {
     margin: 0 10px 10px;
     border: 1px solid #7d89ff3d;
@@ -280,5 +486,13 @@
     backdrop-filter: blur(12px);
   }
   .ttt-shell:not(.ttt-home-shell) .bottom-nav a.active { background: none; border-color: transparent; color: #fff; box-shadow: none; }
-  .ttt-shell:not(.ttt-home-shell) .bottom-nav a.active svg { filter: drop-shadow(0 0 6px #5b6cff); color: var(--accent-soft); }
+  .ttt-shell:not(.ttt-home-shell) .bottom-nav a.active svg {
+    box-sizing: content-box;
+    padding: 9px;
+    margin-block: -14px 2px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #8fb4ff, var(--accent) 55%, #3b3fd6);
+    box-shadow: 0 0 18px #5b8cffb3, inset 0 1px 0 #ffffff66;
+    color: #fff;
+  }
 }

@@ -44,6 +44,14 @@ describe('/today: page', () => {
     for (const to of ['/plan', '/risk', '/alerts']) expect(h).toContain(`href="${to}"`)
   })
 
+  it('the focus of the day waits for the account: "Not loaded", never a 0 / 2 bar', async () => {
+    const { default: Today } = await import('./Today')
+    const h = wrap(createElement(Today))
+    const hero = h.slice(h.indexOf('class="dash-hero"'), h.indexOf('class="dash-kpis"'))
+    expect(hero).toContain('Not loaded')
+    expect(hero).not.toContain('dash-progress')
+  })
+
   it('risk numbers that did not load read "Not checked", never $0', async () => {
     const { default: Today } = await import('./Today')
     const h = wrap(createElement(Today))
@@ -102,7 +110,7 @@ describe('/today: Hebrew', () => {
 
 describe('/today: plan rows', () => {
   it('the Today card caps the plan at 5 rows and says how many more; /mini keeps all', () => {
-    expect(src('./Today.tsx')).toContain('<PlanTable view={view} max={5} />')
+    expect(src('./Today.tsx')).toContain('<PlanTasks view={view} max={5} />')
     expect(src('./Mini.tsx')).toContain('<PlanTable view={view} />')
     expect(translate('he', '{n} more rows in the full plan', { n: 7 })).toBe('עוד 7 שורות בתוכנית המלאה')
   })
