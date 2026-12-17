@@ -141,7 +141,7 @@ describe('redesign part C1: the shared shell', () => {
     const lastBlur = css.lastIndexOf('backdrop-filter: blur(')
     expect(at).toBeGreaterThan(lastBlur)
     const block = css.slice(at)
-    for (const sel of ['.card', '.bottom-nav']) expect(block).toContain(sel)
+    for (const sel of ['.card', '.bottom-nav', '.plan-sessionbar']) expect(block).toContain(sel)
     expect(block).toMatch(/\.bottom-nav[^{]*\{[^}]*backdrop-filter: none/)
   })
   it('no new outside font: index.html loads only what main loaded (Heebo), the serif comes from the system (qa on #130)', () => {
