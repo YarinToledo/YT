@@ -10,6 +10,7 @@ import { clockLabel } from '../../lib/watchView'
 import { useWatchQuotes } from '../../pages/MarketWatch'
 import { useSystemBeat } from '../SystemStatus'
 import { useTodayPlan } from '../TodayPlanTable'
+import BullStage from './BullStage'
 
 const LEAD = "Today's plan."
 const MANY = '{n} opportunities.'
@@ -88,10 +89,7 @@ export function HomeHeroView({ day, count, quotes, quoteTime, stats }: HeroProps
             </ul>
           )}
         </aside>
-        <div className="ttt-stage" aria-hidden="true">
-          <span className="ttt-orb" />
-          <span className="ttt-blob b1" /><span className="ttt-blob b2" /><span className="ttt-blob b3" /><span className="ttt-blob b4" />
-        </div>
+        <BullStage />
         <aside className="ttt-side ttt-side-stats" dir={dir} aria-label={t(NUMBERS)}>
           <p className="ttt-label">{t(NUMBERS)}</p>
           <dl className="ttt-stats">

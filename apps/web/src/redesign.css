@@ -156,22 +156,29 @@ html, body { background: var(--frame); background-attachment: fixed; }
 .ttt-sys.ok { color: #45d49a; }
 .ttt-sys.warn { color: #ffb44d; }
 
-/* The stage: a placeholder for the chrome bull (part B), an iridescent orb with floating drops of the same material. */
+/* The stage: the bull as an iridescent SVG with drops of the same material; on wide screens the chrome bull in 3D
+   (BullStage, bullScene) fades in over it once drawn. */
 .ttt-stage { position: relative; height: clamp(260px, 44vh, 470px); }
-.ttt-orb, .ttt-blob {
+.ttt-bull {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: min(92%, 560px);
+  translate: -50% -50%;
+  overflow: visible;
+  filter: drop-shadow(0 0 34px #5b6cff55);
+  animation: ttt-bob 8s ease-in-out infinite;
+}
+.ttt-bull-3d { position: absolute; inset: 0; opacity: 0; transition: opacity .9s ease; }
+.ttt-bull-3d canvas { display: block; width: 100%; height: 100%; }
+.ttt-bull, .ttt-blob { transition: opacity .9s ease; }
+.ttt-stage.is-3d .ttt-bull-3d { opacity: 1; }
+.ttt-stage.is-3d .ttt-bull, .ttt-stage.is-3d .ttt-blob { opacity: 0; }
+.ttt-blob {
   position: absolute;
   background:
     radial-gradient(circle at 32% 28%, #ffffffd9 0 4%, transparent 18%),
     conic-gradient(from 210deg at 50% 50%, #2b2fd9, #5b6cff, #b07bff, #6ee7ff, #3a2fb8, #8f5cff, #2b2fd9);
   box-shadow: inset -18px -22px 40px #0a0640cc, inset 10px 12px 30px #c7d0ff55, 0 0 60px #5b6cff33;
-}
-.ttt-orb {
-  inset: 50% auto auto 50%;
-  width: min(62%, 340px);
-  aspect-ratio: 1;
-  translate: -50% -50%;
-  border-radius: 46% 54% 50% 50% / 52% 46% 54% 48%;
-  animation: ttt-breathe 9s ease-in-out infinite;
 }
 .ttt-blob { width: 46px; aspect-ratio: 1; border-radius: 58% 42% 55% 45% / 45% 55% 45% 55%; animation: ttt-float 7s ease-in-out infinite; }
 .ttt-blob.b1 { inset: 10% auto auto 16%; }
@@ -179,7 +186,7 @@ html, body { background: var(--frame); background-attachment: fixed; }
 .ttt-blob.b3 { inset: auto auto 16% 8%; width: 36px; animation-delay: -4s; }
 .ttt-blob.b4 { inset: auto 18% 10% auto; width: 30px; animation-delay: -5.5s; }
 @keyframes ttt-float { 50% { transform: translateY(-14px) rotate(14deg); } }
-@keyframes ttt-breathe { 50% { transform: rotate(10deg) scale(1.03); } }
+@keyframes ttt-bob { 50% { transform: translateY(-8px); } }
 
 .ttt-hero-copy { position: relative; text-align: center; margin-top: clamp(-120px, -9vw, -40px); }
 .ttt-hero-copy .ttt-mono-note { margin-top: 12px; }
@@ -221,5 +228,5 @@ html, body { background: var(--frame); background-attachment: fixed; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ttt-orb, .ttt-blob { animation: none; }
+  .ttt-bull, .ttt-blob { animation: none; }
 }
