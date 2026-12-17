@@ -25,6 +25,8 @@ function frame(html: string) {
     sideLinks: (html.match(/<nav class="nav primary-nav"[\s\S]*?<\/nav>/)?.[0].match(/<a /g) ?? []).length,
     board: /board-top|board-hero|board-art|ttt-board-shell/.test(html),
     bottom: html.includes('<nav class="bottom-nav"'),
+    // the avatar sat in the board top bar on six screens; now it is in the header of every one (qa on #133)
+    avatar: /<header class="topbar">[\s\S]*?<div class="avatar" title="Demo user">DM<\/div>[\s\S]*?<\/header>/.test(html),
   }
 }
 
@@ -34,7 +36,7 @@ const ROUTES = ['/today', '/plan', '/opportunities', '/opportunities?src=scan', 
 describe('one shell for every screen but home (redesign C2)', () => {
   it('every screen has the same frame: the glass header, the brand, the five-group side panel, the bottom nav, no board parts', () => {
     const want = frame(at('/risk'))
-    expect(want).toEqual({ shell: 'app ttt-shell', header: true, brand: true, sideLinks: 5, board: false, bottom: true })
+    expect(want).toEqual({ shell: 'app ttt-shell', header: true, brand: true, sideLinks: 5, board: false, bottom: true, avatar: true })
     for (const r of ROUTES) expect(frame(at(r)), r).toEqual(want)
   })
   it('the board screens keep their own titles in the header', () => {
@@ -51,5 +53,10 @@ describe('one shell for every screen but home (redesign C2)', () => {
     expect(existsSync(new URL('./living/BoardMasthead.tsx', import.meta.url))).toBe(false)
     const css = readFileSync(new URL('../board-fidelity.css', import.meta.url), 'utf8') + readFileSync(new URL('../redesign-shell.css', import.meta.url), 'utf8')
     expect(css).not.toMatch(/ttt-board-shell|\.board-(top|hero|art|title)/)
+  })
+  it('the analysis candles keep their colors after the board scope went (qa on #133)', () => {
+    const css = readFileSync(new URL('../board-fidelity.css', import.meta.url), 'utf8')
+    expect(css).toMatch(/\.candle-up\{fill:#6eebac;stroke:#6eebac\}/)
+    expect(css).toMatch(/\.candle-down\{fill:#ff849b;stroke:#ff849b\}/)
   })
 })
