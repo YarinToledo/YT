@@ -540,8 +540,9 @@
 /* ---------------------------------------------------------------- phone */
 @media (max-width: 760px) {
   .ttt-shell:not(.ttt-home-shell) .page-title { font-size: clamp(2rem, 10vw, 2.8rem); }
-  .ttt-shell:not(.ttt-home-shell) .workspace-context-nav { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
-  .ttt-shell:not(.ttt-home-shell) .workspace-context-nav a { white-space: nowrap; padding: 7px 11px; }
+  /* Wrap onto a second line rather than scroll, so the current tab is never cut at the edge (ג2). */
+  .ttt-shell:not(.ttt-home-shell) .workspace-context-nav { flex-wrap: wrap; justify-content: center; gap: 2px 4px; padding: 5px; border-radius: 20px; }
+  .ttt-shell:not(.ttt-home-shell) .workspace-context-nav a { white-space: nowrap; padding: 5px 10px; font-size: .82rem; }
   .ttt-shell:not(.ttt-home-shell) .ttt-workspace :is(.card, .ttt-glass):not(.danger, .warning, .risk-note, .pf-header) { border-radius: 16px; backdrop-filter: none; }
   /* As in the reference: the greeting and focus on one side, the lockup beside them, the quick links in a narrow column. */
   .ttt-shell:not(.ttt-home-shell) .dash-hero { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto; gap: 8px; min-height: 0; align-items: start; }
@@ -588,6 +589,41 @@
   }
 }
 
+/* ---------------------------------------------------------------- today's plan (/plan): redesign ג2 */
+/* The session bar, the risk tiles, the sections and the rows take the glass and neon of /today; levels in mono. */
+.ttt-shell:not(.ttt-home-shell) .plan-sessionbar {
+  border: 1px solid #5fc8ff59;
+  border-radius: 18px;
+  background: linear-gradient(160deg, #1a2150e6, #0a0c22f2 60%);
+  box-shadow: inset 0 1px 0 #bfe6ff40, 0 0 18px #3f9dff33, 0 10px 26px #0008;
+}
+.ttt-shell:not(.ttt-home-shell) .plan-strip-item {
+  border: 1px solid #5fc8ff66;
+  border-radius: 16px;
+  background: linear-gradient(160deg, #1a2150d9, #0a0c22e6 60%);
+  box-shadow: inset 0 1px 0 #bfe6ff59, inset 0 0 24px #5fc8ff1a, 0 0 16px #3f9dff40;
+}
+.ttt-shell:not(.ttt-home-shell) .plan-strip-btn:hover { border-color: #a9b2ffaa; }
+.ttt-shell:not(.ttt-home-shell) .plan-strip-btn b { color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .plan-strip-item.warn { border-color: #e0b25a99; }
+.ttt-shell:not(.ttt-home-shell) .plan-strip-item b { font-family: var(--font-mono); font-size: 1.25rem; color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .plan-strip-item .dash-progress-bar { display: block; flex: none; margin-block: 4px 2px; }
+.ttt-shell:not(.ttt-home-shell) .plan-strip-item.warn .dash-progress-bar i { background: linear-gradient(90deg, #e0b25a, #ff8a9a); box-shadow: 0 0 10px #e0b25a; }
+.ttt-shell:not(.ttt-home-shell) .plan-section.now { border-inline-start: 1px solid #5fc8ff66; }
+.ttt-shell:not(.ttt-home-shell) .plan-row,
+.ttt-shell:not(.ttt-home-shell) .plan-row:nth-child(even) {
+  border: 1px solid #7d89ff40;
+  border-radius: 16px;
+  background: linear-gradient(160deg, #161b44cc, #0a0c22e6 70%);
+  box-shadow: inset 0 1px 0 #ffffff14, 0 0 14px #5b6cff1f;
+}
+.ttt-shell:not(.ttt-home-shell) .plan-row.triggered {
+  border-color: #6eebac80;
+  box-shadow: inset 0 1px 0 #ffffff14, 0 0 16px #6eebac33;
+}
+.ttt-shell:not(.ttt-home-shell) .plan-tiles > div { border: 1px solid #7d89ff2e; border-radius: 12px; background: #070918b3; }
+.ttt-shell:not(.ttt-home-shell) .plan-tiles b { font-family: var(--font-mono); letter-spacing: .01em; }
+
 /* ------------------------------------------------- reduced transparency */
 /* Last in the file, so it wins over every blur above it, the phone's bottom nav included. */
 @media (prefers-reduced-transparency: reduce) {
@@ -596,4 +632,5 @@
     backdrop-filter: none;
   }
   .ttt-shell:not(.ttt-home-shell) .bottom-nav { background: #0b0d24; backdrop-filter: none; }
+  .ttt-shell:not(.ttt-home-shell) .plan-sessionbar { background: #0d1030; backdrop-filter: none; }
 }

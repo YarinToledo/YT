@@ -39,6 +39,8 @@ export default function PlanRiskStrip({ budget, tradesToday, day = null, planSet
       <div className={`plan-strip-item${atLimit ? ' warn' : ''}`}>
         <span>{day ? <Tx k="Trades opened on {day}" v={lv({ day })} /> : t('Trades opened today')}</span>
         <b dir="ltr">{tradesToday} / {DAILY_TRADE_LIMIT}</b>
+        {/* The allowance as a bar, as on the /today hero (redesign ג2). */}
+        <span className="dash-progress-bar"><i style={{ width: `${(Math.min(1, tradesToday / DAILY_TRADE_LIMIT) * 100).toFixed(0)}%` }} /></span>
         <small>{atLimit ? t('Daily limit reached: new setups are blocked') : t('The lesson allows {n} a day', { n: DAILY_TRADE_LIMIT })}</small>
       </div>
       <div className="plan-strip-item">
