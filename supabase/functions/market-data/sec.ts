@@ -80,33 +80,34 @@ const cache = new Map<string, { expires: number; value: unknown; bytes: number }
 const MAX_CACHE_BYTES = 16 * 1024 * 1024
 const pending = new Map<string, Promise<unknown>>()
 let queue: Promise<void> = Promise.resolve()
-export async function fetchSecData(symbol: string, fetcher: typeof fetch = fetch, userAgent = 'TradePilot/1.0 (+https://github.com/YarinToledo/YT)'): Promise<SecData> {
-  const get = async (url: string, ttl: number): Promise<unknown> => {
-    const hit = cache.get(url)
-    if (hit && hit.expires > Date.now()) return hit.value
-    if (pending.has(url)) return pending.get(url)!
-    const request = (async () => {
-      const slot = queue.then(() => new Promise<void>(resolve => setTimeout(resolve, 200)))
-      queue = slot.catch(() => {})
-      await slot
-      const response = await fetcher(url, { headers: { 'User-Agent': userAgent, Accept: 'application/json' }, signal: AbortSignal.timeout(8000), redirect: 'error' })
-      if (!response.ok) throw new Error(`SEC request failed (${response.status})`)
-      const value: unknown = await response.json()
-      const bytes = JSON.stringify(value).length * 2
-      if (bytes <= MAX_CACHE_BYTES) {
-        let used = [...cache.values()].reduce((sum, item) => sum + item.bytes, 0)
-        while (cache.size && (used + bytes > MAX_CACHE_BYTES || cache.size >= 32)) {
-          const oldest = cache.keys().next().value!
-          used -= cache.get(oldest)!.bytes
-          cache.delete(oldest)
-        }
-        cache.set(url, { expires: Date.now() + ttl, value, bytes })
+export async function getSecJson(url: string, ttl: number, fetcher: typeof fetch, userAgent: string): Promise<unknown> {
+  const hit = cache.get(url)
+  if (hit && hit.expires > Date.now()) return hit.value
+  if (pending.has(url)) return pending.get(url)!
+  const request = (async () => {
+    const slot = queue.then(() => new Promise<void>(resolve => setTimeout(resolve, 200)))
+    queue = slot.catch(() => {})
+    await slot
+    const response = await fetcher(url, { headers: { 'User-Agent': userAgent, Accept: 'application/json' }, signal: AbortSignal.timeout(8000), redirect: 'error' })
+    if (!response.ok) throw new Error(`SEC request failed (${response.status})`)
+    const value: unknown = await response.json()
+    const bytes = JSON.stringify(value).length * 2
+    if (bytes <= MAX_CACHE_BYTES) {
+      let used = [...cache.values()].reduce((sum, item) => sum + item.bytes, 0)
+      while (cache.size && (used + bytes > MAX_CACHE_BYTES || cache.size >= 32)) {
+        const oldest = cache.keys().next().value!
+        used -= cache.get(oldest)!.bytes
+        cache.delete(oldest)
       }
-      return value
-    })()
-    pending.set(url, request)
-    try { return await request } finally { pending.delete(url) }
-  }
+      cache.set(url, { expires: Date.now() + ttl, value, bytes })
+    }
+    return value
+  })()
+  pending.set(url, request)
+  try { return await request } finally { pending.delete(url) }
+}
+export async function fetchSecData(symbol: string, fetcher: typeof fetch = fetch, userAgent = 'TradePilot/1.0 (+https://github.com/YarinToledo/YT)'): Promise<SecData> {
+  const get = (url: string, ttl: number) => getSecJson(url, ttl, fetcher, userAgent)
   const index = await get('https://www.sec.gov/files/company_tickers.json', 6 * 3600000)
   const match = resolveSecTicker(index, symbol)
   if (!match) throw new Error('No exact SEC ticker match; company research is still available')

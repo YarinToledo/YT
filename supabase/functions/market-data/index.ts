@@ -1,3 +1,5 @@
+import { planHistory } from './planHistory.ts'
+import { loadFacts } from './facts.ts'
 // Supabase Edge Function: market-data
 // Proxies Financial Modeling Prep so the API key never reaches the browser, and runs the
 // AI analyst (Claude) on the data the app already computed.
@@ -6,6 +8,7 @@
 // Only signed-in users of this project can call it (the anon key alone is rejected).
 
 import Anthropic from 'npm:@anthropic-ai/sdk@1.11.0'
+import { loadStockOutlook } from './outlook.ts'
 import { loadSnapshot } from './snapshot.ts'
 import { errorText, fmpSymbol, quotesWithFallback } from './quotes.ts'
 import { COMPANY_RESEARCH_SYSTEM, COMPANY_RESEARCH_TOOL, safeSourceUrl, verifyCompanyReport } from './research.ts'
@@ -349,6 +352,13 @@ Deno.serve(async (req: Request) => {
 
   const body = await req.json().catch(() => ({}))
 
+  // Outlook mode: signed-in read-only route; never invokes AI or sends portfolio data to providers.
+  if (body?.outlook !== undefined) {
+    const symbol = typeof body.outlook === 'string' ? body.outlook.trim().toUpperCase() : ''
+    if (!/^[A-Z0-9.\-]{1,12}$/.test(symbol)) return json({ error: 'Invalid symbol' }, 400)
+    return json(await loadStockOutlook(symbol, Deno.env.get('FMP_API_KEY') ?? undefined, Deno.env.get('SEC_USER_AGENT') ?? undefined))
+  }
+
   // Company research is independent of FMP, price history and trade sizing.
   if (body?.research) {
     const symbol = String(body.research.symbol ?? '').trim().toUpperCase()
@@ -440,6 +450,17 @@ Deno.serve(async (req: Request) => {
 
   const key = Deno.env.get('FMP_API_KEY')
   const finnhubKey = Deno.env.get('FINNHUB_API_KEY') || undefined
+  if (Array.isArray(body?.planHistory)) {
+    if (!key) return json({ error: 'Market history is not configured' }, 503)
+    if (body.planHistory.length > 8) return json({ error: 'At most eight symbols per request' }, 400)
+    return json({ closes: await planHistory(body.planHistory, key), source: 'FMP' })
+  }
+  // Facts mode: price, EPS, sector and size for up to eight symbols in one call (portfolio review). Read-only.
+  if (Array.isArray(body?.facts)) {
+    if (body.facts.length > 8) return json({ error: 'At most eight symbols per request' }, 400)
+    return json({ facts: await loadFacts(body.facts, key ?? '', { userAgent: Deno.env.get('SEC_USER_AGENT') ?? undefined }) })
+  }
+
   if (!key && (body?.scan || (Array.isArray(body?.symbols) && !finnhubKey))) return json({ error: 'FMP_API_KEY secret is not set in Supabase' }, 500)
 
   // Scan mode: { scan: { extra: [...] } } → hot-stock candidates with daily bars.

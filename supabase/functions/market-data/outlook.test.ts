@@ -1,0 +1,58 @@
+import { describe, expect, it, vi } from 'vitest'
+import { earningsExhibit, guidanceExcerpt, guidanceTable, latestEarnings, loadStockOutlook, parseGrade } from './outlook.ts'
+
+const accession = '0000001234-26-000002'
+const dir = '/Archives/edgar/data/1234/000000123426000002/'
+const base = 'https://www.sec.gov'
+const exchange = { 0: { ticker: 'ACME', cik_str: 1234, title: 'Acme' } }
+const submissions = { filings: { recent: {
+  accessionNumber: ['0000001234-26-000003', accession], filingDate: ['2026-12-11','2026-11-20'],
+  form: ['8-K','8-K'], items: ['5.02','2.02,9.01'], primaryDocument: ['personnel.htm','results.htm'],
+} } }
+const outlook = 'We expect revenue of $5 billion for the first quarter of 2027.'
+const indexHtml = (href: string, type = 'EX-99.1') => `<tr><td><a href="${href}">Release</a></td><td>${type}</td></tr>`
+const grade = { symbol: 'ACME', strongBuy: 2, buy: 5, hold: 3, sell: 0, strongSell: 0, consensus: 'Buy' }
+const now = new Date('2026-12-18T13:00:00Z')
+
+describe('stock outlook edge sources', () => {
+  it('uses neither empty coverage nor ratings for a different symbol', () => {
+    expect(parseGrade([grade], 'ANY', now.toISOString())).toBeNull()
+    expect(parseGrade([{ ...grade, strongBuy: 0, buy: 0, hold: 0 }], 'ACME', now.toISOString())).toBeNull()
+    expect(parseGrade([grade], 'ACME', now.toISOString())?.counts.hold).toBe(3)
+  })
+  it('selects results filings, validates document paths, and only quotes explicit guidance', () => {
+    expect(latestEarnings(submissions, '2026-12-18')?.date).toBe('2026-11-20')
+    expect(earningsExhibit(indexHtml('https://elsewhere.test' + dir + 'release.htm'), dir)).toBeNull()
+    expect(earningsExhibit(indexHtml(dir + 'release.htm'), dir)).toBe(base + dir + 'release.htm')
+    expect(guidanceExcerpt('<p>Analysts expect sales of $6 billion next quarter.</p><p>' + outlook + '</p>')).toBe(outlook)
+    expect(guidanceExcerpt('<p>Prior guidance was $2 billion of revenue this quarter.</p>')).toBeNull()
+  })
+  it('keeps the forecast period, basis, ranges and units separate in a labelled table', () => {
+    const table = '<table><tr><td>FQ2-27</td><td colspan="3">GAAP<sup>(1)</sup> Outlook</td><td></td><td colspan="3">Non-GAAP<sup>(2)</sup> Outlook</td></tr><tr><td>Revenue</td><td>$68.0 billion ± $1.5 billion</td><td></td><td>$68.0 billion ± $1.5 billion</td></tr><tr><td>Diluted earnings per share</td><td>$43.15 ± $1.00</td><td></td><td>$43.50 ± $1.00</td></tr></table>'
+    expect(guidanceTable('<p>The following table presents the results:</p>' + table)).toBeNull()
+    expect(guidanceTable('<p>The following table presents Micron’s guidance for the second quarter of 2027:</p>' + table)).toMatchObject({
+      period: 'FQ2-27',
+      rows: [
+        { label: 'Revenue', gaap: '$68.0 billion ± $1.5 billion', adjusted: '$68.0 billion ± $1.5 billion' },
+        { label: 'Diluted earnings per share', gaap: '$43.15 ± $1.00', adjusted: '$43.50 ± $1.00' },
+      ],
+    })
+  })
+  it('returns separate FMP and SEC sources, and preserves a missing-source result independently', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const uri = new URL(String(input))
+      if (uri.hostname === 'financialmodelingprep.com') return Response.json([grade])
+      if (uri.pathname.endsWith('company_tickers.json')) return Response.json(exchange)
+      if (uri.pathname.includes('submissions')) return Response.json(submissions)
+      if (uri.pathname.endsWith('-index.htm')) return new Response(indexHtml(dir + 'release.htm'))
+      if (uri.pathname.endsWith('release.htm')) return new Response('<p>' + outlook + '</p>')
+      return new Response('', { status: 500 })
+    }) as typeof fetch
+    const out = await loadStockOutlook('ACME', 'test', 'test@example.test', fetcher, now)
+    expect(out.analysts.data?.consensus).toBe('Buy')
+    expect(out.company.data).toMatchObject({ filed: '2026-11-20', excerpt: outlook, url: base + dir + 'release.htm' })
+    const noKey = await loadStockOutlook('ACME', undefined, 'test@example.test', fetcher, now)
+    expect(noKey.analysts).toEqual({ state: 'unavailable', data: null })
+    expect(noKey.company.data?.excerpt).toBe(outlook)
+  })
+})
