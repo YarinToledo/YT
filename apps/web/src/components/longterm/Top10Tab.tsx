@@ -1,8 +1,7 @@
 import { useMemo } from 'react'
 import Top10Card from '../Top10Card'
 import { useLang, useT } from '../../lib/i18n'
-import { usePref } from '../../lib/prefs'
-import { isTop10List, type Top10List } from '../../lib/top10'
+import { useMonthlyTop10 } from '../../lib/useMonthlyTop10'
 import { top10Pe, top10Review } from '../../lib/ltPlan'
 import { longTermHoldings } from '../../lib/allocation'
 import { CRITERIA_SOURCES_V2 } from '../../lib/ltCriteria'
@@ -12,14 +11,12 @@ import { money, num2, signedPct } from '../../lib/format'
 import { SCREEN_CLS, SCREEN_TEXT } from './StockTab'
 import type { LtCtx } from '../../pages/LongTerm'
 
-const isTop10OrNull = (v: unknown): v is Top10List | null => v === null || isTop10List(v)
-
 /** Top 10 tab (spec §3.9, §5): the review date on the first session of the year (top10@04:06–04:37) in New York and
  * Israel time, the screen status of each name (top10@13:00–13:13), and the existing Top 10 card for entering the list. */
 export default function Top10Tab({ ctx }: { ctx: LtCtx }) {
   const t = useT()
   const { lang } = useLang()
-  const [list] = usePref<Top10List | null>('top10', null, isTop10OrNull)
+  const { list } = useMonthlyTop10()
   const review = useMemo(() => top10Review(list?.asOf ?? null, ctx.today), [list, ctx.today])
   const held = useMemo(() => new Set(heldSymbols(ctx.trades).map(companyKey)), [ctx.trades])
   const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
@@ -88,11 +85,6 @@ export default function Top10Tab({ ctx }: { ctx: LtCtx }) {
           <p className="hint">{t('Values at the latest stored close, else entry cost. Only held Top 10 names count.')}</p>
         </article>
       )}
-
-      <article className="card">
-        <h3 className="card-title">{t('Suggestion from the QQQ filing')}</h3>
-        <p className="subtle">{t('A suggested list from the SEC N-PORT filing of QQQ, with what stays, leaves and enters, comes with the data build. Until then, copy the ten largest holdings into the card below.')}</p>
-      </article>
 
       <Top10Card />
     </div>

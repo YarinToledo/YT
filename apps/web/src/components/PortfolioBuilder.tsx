@@ -114,7 +114,7 @@ function Builder() {
           )}
           {plan.sectors.some(s => s.over) && <p className="hint warning">{t('A sector is above the {x}% cap you set.', { x: model.maxSectorPct })}</p>}
           {plan.unknownProfiles > 0 && plan.sectors.length > 0 && <p className="hint">{t('{n} held stocks have no company data yet.', { n: plan.unknownProfiles })}</p>}
-          <p className="hint">{t('QQQ and SMH are both heavy in technology, and the Top 10 names overlap with QQQ, so the real technology exposure is higher than the stock sectors show. The lesson also sets 15–20% for options, which is not modeled here.')}</p>
+          <p className="hint">{t('QQQ and SMH are both heavy in technology, and the Top 10 names overlap with QQQ, so the real technology exposure is higher than the stock sectors show.')}</p>
           <p className="hint">{t('Holdings are valued at the latest quote when available, otherwise at entry cost. The base uses account equity from recorded capital and closed trades.')}</p>
           <p className="subtle top10-note">{t('This measures the gap between your holdings and the rules you set. It is not a recommendation to buy or sell; check each company on its merits.')}</p>
         </div>

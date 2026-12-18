@@ -36,7 +36,7 @@ export const ALLOCATION_HE: Record<string, string> = {
   'Load sectors and company size to see this.': 'טען סקטורים וגודל חברה כדי לראות את זה.',
   'A sector is above the {x}% cap you set.': 'יש סקטור מעל התקרה של {x}% שקבעת.',
   '{n} held stocks have no company data yet.': 'ל-{n} מניות מוחזקות עוד אין נתוני חברה.',
-  'QQQ and SMH are both heavy in technology, and the Top 10 names overlap with QQQ, so the real technology exposure is higher than the stock sectors show. The lesson also sets 15–20% for options, which is not modeled here.': 'גם QQQ וגם SMH כבדות בטכנולוגיה, ומניות ה-Top 10 חופפות ל-QQQ, כך שהחשיפה האמיתית לטכנולוגיה גבוהה ממה שמראים הסקטורים של המניות. בשיעור יש גם 15–20% לאופציות, וזה לא כלול כאן.',
+  'QQQ and SMH are both heavy in technology, and the Top 10 names overlap with QQQ, so the real technology exposure is higher than the stock sectors show.': 'גם QQQ וגם SMH כבדות בטכנולוגיה, ומניות ה-Top 10 חופפות ל-QQQ, כך שהחשיפה האמיתית לטכנולוגיה גבוהה ממה שמראים הסקטורים של המניות.',
   'Holdings are valued at the latest quote when available, otherwise at entry cost. The base uses account equity from recorded capital and closed trades.': 'האחזקות מוערכות לפי המחיר האחרון כשיש כזה, ואחרת לפי מחיר הכניסה. הבסיס מחושב מההון בחשבון: ההון שהופקד ועסקאות סגורות.',
   'This measures the gap between your holdings and the rules you set. It is not a recommendation to buy or sell; check each company on its merits.': 'הכלי מודד את הפער בין האחזקות שלך לכללים שקבעת. זו לא המלצה לקנות או למכור. בדוק כל חברה לגופה.',
   'Model settings': 'הגדרות המודל',

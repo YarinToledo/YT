@@ -1,19 +1,35 @@
 import ScrollableTable from '../living/ScrollableTable'
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useT } from '../../lib/i18n'
 import { usePref } from '../../lib/prefs'
-import { isTop10List, type Top10List } from '../../lib/top10'
+import { useMonthlyTop10 } from '../../lib/useMonthlyTop10'
 import { emptyPins, isLtPins, LT_PINS_MAX, type LtPins, type ScreenRow } from '../../lib/ltTypes'
 import { compareRows } from '../../lib/ltRules'
 import {
-  heldSymbols, jobAt, LT_CRON_MIGRATION, LT_MIGRATION, metricsFor, missedGates, runBuild, runRefresh, runSetupCheck,
-  type BuildResult, type LtError, type LtScreen, type SetupCheck,
+  heldSymbols, jobAt, loadSnapFactsMany, LT_CRON_MIGRATION, LT_MIGRATION, metricsFor, missedGates, runBuild, runRefresh, runSetupCheck,
+  type BuildResult, type LtError, type LtScreen, type SetupCheck, type SnapFacts,
 } from '../../lib/ltApi'
 import { companyKey, isSymbol, toAppSymbol } from '../../lib/shareClass'
-import { compact, num2, signedPct } from '../../lib/format'
+import { compact, num2, pct, px, signedPct } from '../../lib/format'
+import type { LtMetrics } from '../../lib/ltTypes'
 import { RULE_TEXT, SCREEN_CLS, SCREEN_TEXT, useScreen } from './StockTab'
 import { StageChip } from './LifeCycle'
 import type { LtCtx } from '../../pages/LongTerm'
+
+/** Shown for a value lt_metrics does not have: never 0 (18.12). */
+export const MISSING = 'Missing'
+type CellIn = Pick<LtMetrics, 'sector' | 'price' | 'day' | 'revY' | 'epsY' | 'nm' | 'roe' | 'debtCap'>
+const frac = (n: number | null | undefined) => (n == null || !isFinite(n) ? MISSING : pct(n, 1))
+/** The lt_metrics columns as text. Ratios are fractions (0.25 = 25%); a null is Missing, a real 0 stays 0.0%. */
+export function shortlistCells(m: CellIn | null | undefined) {
+  return {
+    sector: m?.sector || MISSING,
+    price: m?.price == null || !isFinite(m.price) ? MISSING : px(m.price),
+    day: m?.day ?? null,
+    revY: frac(m?.revY), epsY: frac(m?.epsY), nm: frac(m?.nm), roe: frac(m?.roe), debtCap: frac(m?.debtCap),
+  }
+}
+const EXTRA_COLS = [['revY', 'Revenue growth (yr)'], ['epsY', 'EPS growth (yr)'], ['nm', 'Net margin'], ['roe', 'ROE'], ['debtCap', 'Debt ÷ market cap']] as const
 
 type Chip = 'all' | 'pass' | 'near' | 'data' | 'held' | 'top10'
 type Sort = 'valuation' | 'score' | 'cap'
@@ -52,11 +68,6 @@ const SECRET_TEXT: Record<string, string> = {
 const PAGE_ROWS = 50
 /** The facts schedule runs every 2 minutes (design-longSpec §2.2); a run within a day shows it is set up (A). */
 const CRON_RECENT_MS = 24 * 3600_000
-const isTop10OrNull = (v: unknown): v is Top10List | null => v === null || isTop10List(v)
-
-/** Shortlist tab (spec §5): every loaded lt_metrics row screened with the lesson rules in this browser, in the order of
- * spec §3.7, plus the setup steps, "Why not?" and the Build and Check calls. Statuses describe the lesson rules, not
- * advice. */
 /** The long-term function's facts outcome for one symbol (FactsOutcome), in words. */
 const REFRESH_STATUS_TEXT: Record<string, string> = {
   ok: 'Fetched',
@@ -154,7 +165,6 @@ function WhyNot({ ctx, screen }: { ctx: LtCtx; screen: LtScreen }) {
   const t = useT()
   const [text, setText] = useState('')
   const [s, setS] = useState('')
-  const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const row = s ? screen.rows.find(r => companyKey(r.s) === companyKey(s)) ?? null : null
 
@@ -164,14 +174,25 @@ function WhyNot({ ctx, screen }: { ctx: LtCtx; screen: LtScreen }) {
     setMsg(null)
     if (isSymbol(x)) setS(x)
   }
-  async function fetchOne() {
-    setBusy(true); setMsg(null)
-    try {
-      const r = await runRefresh(s)
-      await ctx.reload()
-      setMsg(t('{s}: {status}', { s: r.symbol, status: r.status ? t(REFRESH_STATUS_TEXT[r.status] ?? r.status) : '—' }))
-    } catch (e) { const x = e as LtError; setMsg(t(x.message, x.vars)) } finally { setBusy(false) }
-  }
+  // The latest reload, read when a refresh ends: a new reload after that refresh must not start another one.
+  const reloadRef = useRef(ctx.reload)
+  reloadRef.current = ctx.reload
+  const shouldFetch = !!s && !row && !ctx.demo && !ctx.data.missing
+  useEffect(() => {
+    if (!shouldFetch) return
+    let active = true
+    runRefresh(s).then(async r => {
+      if (!active) return
+      setMsg(t('{s}: {status}', { s: r.symbol, status: t(REFRESH_STATUS_TEXT[r.status ?? ''] ?? 'Not available') }))
+      await reloadRef.current()
+    }).catch(e => {
+      if (active) { const x = e as LtError; setMsg(t(x.message, x.vars)) }
+    })
+    return () => { active = false }
+    // The explicit symbol lookup already authorizes the refresh. Re-rendering, a new reload or switching language must not repeat it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s, shouldFetch])
+
 
   return (
     <article className="card">
@@ -193,7 +214,7 @@ function WhyNot({ ctx, screen }: { ctx: LtCtx; screen: LtScreen }) {
       {s && !row && (
         <div>
           <p className="hint">{t('{s} is not in the collected data yet.', { s })}</p>
-          <button type="button" className="btn secondary" onClick={fetchOne} disabled={busy || ctx.demo}>{busy ? t('Fetching…') : t('Fetch its SEC data now')}</button>
+          {shouldFetch && !msg && <p role="status">{t('Fetching…')}</p>}
         </div>
       )}
       {msg && <p className="hint">{msg}</p>}
@@ -207,11 +228,12 @@ const NO_PINS: LtPins = emptyPins()
 function Rows({ ctx, rows }: { ctx: LtCtx; rows: ScreenRow[] }) {
   const t = useT()
   const [pins, setPins] = usePref<LtPins>('ltPins', NO_PINS, isLtPins)
-  const [top10] = usePref<Top10List | null>('top10', null, isTop10OrNull)
+  const { list: top10 } = useMonthlyTop10()
   const [chip, setChip] = useState<Chip>('all')
   const [sector, setSector] = useState('')
   const [sort, setSort] = useState<Sort>('valuation')
   const [shown, setShown] = useState(PAGE_ROWS)
+  const [openRow, setOpenRow] = useState<string | null>(null)
   const held = useMemo(() => new Set(heldSymbols(ctx.trades).map(companyKey)), [ctx.trades])
   const top = useMemo(() => new Set((top10?.symbols ?? []).map(companyKey)), [top10])
   const sectors = useMemo(() => [...new Set(rows.map(r => metricsFor(ctx.data.metrics, r.s)?.sector).filter((x): x is string => !!x))].sort(), [rows, ctx.data.metrics])
@@ -230,6 +252,24 @@ function Rows({ ctx, rows }: { ctx: LtCtx; rows: ScreenRow[] }) {
     return keep.sort((a, b) => sort === 'cap' ? cap(b) - cap(a) : sort === 'score' ? b.score - a.score : compareRows(a, b))
   }, [rows, chip, sector, sort, held, top, ctx.data.metrics])
 
+  // Enrich the visible leading candidates only; a missing or unavailable estimate is never invented.
+  const [supplement, setSupplement] = useState<Record<string, SnapFacts>>({})
+  const needs = list.slice(0, 8).filter(r => {
+    const m = metricsFor(ctx.data.metrics, r.s)
+    return m?.cap == null || !m.sector
+  }).map(r => r.s).join(',')
+  useEffect(() => {
+    if (ctx.demo || !needs) return
+    let active = true
+    void (async () => {
+      const symbols = needs.split(',')
+      const got = await loadSnapFactsMany(symbols).catch(() => ({} as Record<string, SnapFacts>))
+      if (!active) return
+      const found = Object.fromEntries(symbols.flatMap(s => { const f = got[s.trim().toUpperCase()]; return f ? [[s, f]] : [] }))
+      if (Object.keys(found).length) setSupplement(cur => ({ ...cur, ...found }))
+    })()
+    return () => { active = false }
+  }, [needs, ctx.demo])
   const has = (kind: keyof LtPins, s: string) => pins[kind].some(x => companyKey(x) === companyKey(s))
   function toggle(kind: 'include' | 'exclude', s: string) {
     const k = companyKey(s), drop = (l: string[]) => l.filter(x => companyKey(x) !== k), on = has(kind, s)
@@ -266,31 +306,40 @@ function Rows({ ctx, rows }: { ctx: LtCtx; rows: ScreenRow[] }) {
       <ScrollableTable label={t('Shortlist')}>
         <table className="lt-table">
           <thead><tr>
-            <th>{t('Symbol')}</th><th>{t('Status')}</th><th>{t('Grades P/G/V')}</th><th className="num">{t('P/E vs sector')}</th><th className="num">{t('Market cap')}</th><th className="num">{t('Margin')}</th><th>{t('Plan pins')}</th>
+            <th>{t('Symbol')}</th><th>{t('Status')}</th><th className="num">{t('Price')}</th><th className="num">{t('Market cap')}</th><th>{t('Sector')}</th><th>{t('Grades P/G/V')}</th><th className="num">{t('P/E vs sector')}</th><th className="num">{t('Margin')}</th>{EXTRA_COLS.map(([k, h]) => <th key={k} className="num">{t(h)}</th>)}<th>{t('Plan pins')}</th>
           </tr></thead>
           <tbody>{list.slice(0, shown).map(r => {
             const m = metricsFor(ctx.data.metrics, r.s)
+            const cap = m?.cap ?? supplement[r.s]?.cap
+            const sectorName = m?.sector ?? supplement[r.s]?.sector
             const pe = r.rules.find(x => x.id === 'val')?.items?.find(i => i.k === 'pe')
             const value = r.rules.find(x => x.id === 'value')
             const margin = typeof value?.v.marginPct === 'number' ? value.v.marginPct : null
             const missed = r.status === 'pass' ? [] : missedGates(r)
+            const c = shortlistCells(m)
+            const open = openRow === r.s
+            const miss = (v: string) => (v === MISSING ? <span className="subtle">{t(MISSING)}</span> : <span dir="ltr">{v}</span>)
             return (
-              <tr key={r.s} className="lt-row">
+              <tr key={r.s} className={`lt-row${open ? ' open' : ''}`}>
                 <td className="lt-cell-head">
                   <button type="button" className="ticker lt-linkbtn" dir="ltr" onClick={() => ctx.openStock(r.s)}>{r.s}</button>
-                  <span className="company">{[m?.name, m?.sector].filter(Boolean).join(' · ')}</span>
+                  <span className="company">{[m?.name, sectorName].filter(Boolean).join(' · ')}</span>
                   {r.flags.includes('stale_price') && <span className="top10-chip warn">{t('Stale price')}</span>}
                   {r.flags.includes('small_cap') && <span className="top10-chip muted">{t('Small company')}</span>}
                   <StageChip lc={m?.lc} cur={m?.cur} />
+                  <button type="button" className="btn secondary sm lt-more-btn" aria-expanded={open} onClick={() => setOpenRow(open ? null : r.s)}>{t(open ? 'Fewer details' : 'More details')}</button>
                 </td>
                 <td data-label={t('Status')}>
                   <span className={`top10-chip ${SCREEN_CLS[r.status]}`}>{t(SCREEN_TEXT[r.status])}</span>
                   {missed.length > 0 && <span className="subtle lt-why"> {missed.slice(0, 2).map(x => t(RULE_TEXT[x.id] ?? x.id)).join(' · ')}</span>}
                 </td>
-                <td data-label={t('Grades P/G/V')}><span dir="ltr">{r.grades.prof ?? '—'} / {r.grades.growth ?? '—'} / {r.grades.val ?? '—'}</span></td>
-                <td className="num" data-label={t('P/E vs sector')}>{pe && pe.val != null ? <span dir="ltr" className={pe.better ? 'positive' : ''}>{num2(pe.val, 1)} · {num2(pe.med, 1)}</span> : '—'}</td>
-                <td className="num" data-label={t('Market cap')}><span dir="ltr">{m?.cap == null ? '—' : `$${compact(m.cap)}`}</span></td>
-                <td className="num" data-label={t('Margin')}>{margin != null ? <span className={value?.st === 'pass' ? 'positive' : 'warn'}>{signedPct(margin / 100, 1)}</span> : '—'}</td>
+                <td className="num" data-label={t('Price')}>{miss(c.price)}{c.price !== MISSING && c.day && <small className="subtle" dir="ltr"> {c.day}</small>}</td>
+                <td className="num" data-label={t('Market cap')}><span dir="ltr">{cap == null ? '—' : `$${compact(cap)}`}</span>{m?.cap == null && cap != null && <small className="subtle"> FMP</small>}</td>
+                <td className="lt-more" data-label={t('Sector')}>{c.sector === MISSING ? <span className="subtle">{t(MISSING)}</span> : c.sector}</td>
+                <td className="lt-more" data-label={t('Grades P/G/V')}><span dir="ltr">{r.grades.prof ?? '—'} / {r.grades.growth ?? '—'} / {r.grades.val ?? '—'}</span></td>
+                <td className="num lt-more" data-label={t('P/E vs sector')}>{pe && pe.val != null ? <span dir="ltr" className={pe.better ? 'positive' : ''}>{num2(pe.val, 1)} · {num2(pe.med, 1)}</span> : '—'}</td>
+                <td className="num lt-more" data-label={t('Margin')}>{margin != null ? <span className={value?.st === 'pass' ? 'positive' : 'warn'}>{signedPct(margin / 100, 1)}</span> : '—'}</td>
+                {EXTRA_COLS.map(([k, h]) => <td key={k} className="num lt-more" data-label={t(h)}>{miss(c[k])}</td>)}
                 <td data-label={t('Plan pins')}>
                   <span className="lt-pins sm">
                     <button type="button" className={`btn secondary sm${has('include', r.s) ? ' on' : ''}`} aria-pressed={has('include', r.s)} onClick={() => toggle('include', r.s)}>{t('Include')}</button>

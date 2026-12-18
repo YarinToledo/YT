@@ -23,7 +23,6 @@ const PAGES = [
   { path: '/forward-test', title: 'Forward test', ico: 'analytics' },
   { path: '/watch', title: 'Market Watch', ico: 'watch' },
   { path: '/agents', title: 'Seven-specialist Research Desk', ico: 'research' },
-  { path: '/hot', title: 'Hot Stocks', ico: 'hot' },
   { path: '/research', title: 'Company Research', ico: 'research' },
   { path: '/risk', title: 'Risk Management', ico: 'risk' },
   { path: '/analytics', title: 'Analytics', ico: 'analytics' },

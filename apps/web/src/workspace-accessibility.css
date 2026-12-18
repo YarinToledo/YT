@@ -132,5 +132,5 @@
   .ttt-home-shell .ttt-home .ttt-home-tiles { grid-template-columns: 1fr; }
   .ttt-home-shell .ttt-home-tiles a { justify-content: flex-start; }
 }
-.portfolio-dashboard.portfolio-focused:not(:has(.portfolio-research-tools[open])) { grid-template-columns: minmax(0, 1fr); }
-.portfolio-research-tools > .portfolio-rail, .portfolio-performance > .portfolio-insights { margin-block-start: 12px; }
+.portfolio-dashboard.portfolio-focused { grid-template-columns: minmax(0, 1fr); }
+.portfolio-performance > .portfolio-insights { margin-block-start: 12px; }

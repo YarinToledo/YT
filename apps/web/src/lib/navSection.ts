@@ -3,6 +3,7 @@ export const PORTFOLIO = '/#portfolio-detail'
 export const PRIMARY = [
   { to: '/', label: 'Home', icon: 'overview' },
   { to: '/plan', label: 'Trading', icon: 'plan' },
+  { to: '/journal', label: 'Journal', icon: 'journal' },
   { to: '/analyze', label: 'Research', icon: 'research' },
   { to: PORTFOLIO, label: 'My portfolio', icon: 'positions' },
   { to: '/more', label: 'Tools', icon: 'more' },
@@ -15,10 +16,10 @@ export const WORKSPACE_LINKS = {
     { to: '/today', label: 'Today' },
     { to: '/plan', label: "Today's plan" },
     { to: '/opportunities', label: 'Opportunities & watch' },
-    { to: '/journal', label: 'Trade Journal' },
     { to: '/forward-test', label: 'Forward test' },
     { to: '/risk', label: 'Risk Management' },
   ],
+  '/journal': [],
   '/analyze': [
     { to: '/analyze', label: 'Stock Analysis' },
     { to: '/research', label: 'Company Research' },
@@ -53,6 +54,7 @@ export function workspacePage(pathname: string, hash = '', search = '') {
 export function navSection(pathname: string, hash = '', search = ''): Section {
   const page = workspacePage(pathname, hash, search)
   if (page === '/') return '/'
+  if (page === '/journal') return '/journal'
   if (WORKSPACE_LINKS['/plan'].some(link => link.to === page)) return '/plan'
   if (WORKSPACE_LINKS['/analyze'].some(link => link.to === page)) return '/analyze'
   if (WORKSPACE_LINKS[PORTFOLIO].some(link => link.to === page)) return PORTFOLIO

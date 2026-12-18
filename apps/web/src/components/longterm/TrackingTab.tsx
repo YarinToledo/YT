@@ -30,7 +30,7 @@ const PERIOD_ROWS_MAX = 36
 
 /** Tracking tab (spec §3.12): the long-term sleeve against shadow QQQ and SPY purchases of the same amounts on the same
  * days, price only. Closes come from lt_prices, with the daily_scan bars as the fallback. */
-export default function TrackingTab({ ctx }: { ctx: LtCtx }) {
+export default function TrackingTab({ ctx, calendarOnly = false }: { ctx: LtCtx; calendarOnly?: boolean }) {
   const t = useT()
   const { lots } = useMemo(() => lotsFromTrades(ctx.trades), [ctx.trades])
   const symbols = useMemo(() => [...new Set([...BENCHMARKS, ...lots.map(l => l.s)])].sort(), [lots])
@@ -54,7 +54,7 @@ export default function TrackingTab({ ctx }: { ctx: LtCtx }) {
 
   const res = useMemo(() => (closes ? trackVsBenchmarks(ctx.trades, closes, { today: ctx.today, benchmarks: BENCHMARKS }) : null), [closes, ctx.trades, ctx.today])
   const last = res?.points[res.points.length - 1] ?? null
-  const period = ctx.criteria.review.evaluationPeriod
+  const period: EvaluationPeriod = calendarOnly ? 'year' : ctx.criteria.review.evaluationPeriod
   const periods = useMemo(() => (res ? periodReturns(res.points, period).reverse() : []), [res, period])
   const sources = [...new Set(Object.values(src))]
 
@@ -69,7 +69,7 @@ export default function TrackingTab({ ctx }: { ctx: LtCtx }) {
 
   return (
     <div className="stack lt-tab">
-      {periods.length > 0 && (
+      {periods.length > 0 && (!calendarOnly || (res?.coveragePct === 100 && res.missing.length === 0 && !cutFrom && last != null && last.day >= addDays(ctx.today, -7))) && (
         <section className="card table-card">
           <div className="card-head"><h2 className="card-title">{t(PERIOD_TITLE[period])}</h2></div>
           <div className="table-scroll">
@@ -93,7 +93,14 @@ export default function TrackingTab({ ctx }: { ctx: LtCtx }) {
         </section>
       )}
 
-      <article className="card">
+      {calendarOnly && (!res || !periods.length || res.coveragePct < 100 || res.missing.length > 0 || cutFrom || !last || last.day < addDays(ctx.today, -7)) && (
+        <article className="card">
+          <h2 className="card-title">{t('Returns by calendar year')}</h2>
+          <p className="subtle">{t(!res ? 'Loading…' : 'Not available')}</p>
+        </article>
+      )}
+
+      {!calendarOnly && <article className="card">
         <h2 className="card-title">{t('Long-term sleeve vs QQQ and SPY')}</h2>
         <p className="subtle">{t('Every lot also “buys” QQQ and SPY for the same amount on the same day and “sells” them when the lot is sold. Price only: no dividends, fees or taxes.')}</p>
         {!res ? <p className="subtle">{t('Loading…')}</p> : (
@@ -120,9 +127,9 @@ export default function TrackingTab({ ctx }: { ctx: LtCtx }) {
           </>
         )}
         {error && <p className="risk-note">{error}</p>}
-      </article>
+      </article>}
 
-      {res && (
+      {!calendarOnly && res && (
         <section className="card table-card">
           <div className="card-head"><div className="card-title">{t('Lots')}</div></div>
           <div className="table-scroll">

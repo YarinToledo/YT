@@ -5,7 +5,6 @@ import Icon from '../components/Icon'
 import GlassSurface from '../components/living/GlassSurface'
 import { WatchSection } from './MarketWatch'
 import { ScannerResults } from './Scanner'
-import { HotStocksResults } from './HotStocks'
 
 /**
  * "הזדמנויות ומעקב" (/opportunities): one screen, two sections.
@@ -97,7 +96,6 @@ export default function Opportunities() {
   function refresh() { if (anyBusy) return; setGen(g => g + 1); setReloaded(true) }
 
   const horizons: [Horizon, string][] = [['short', 'Daily and swing'], ['long', 'Long term']]
-  const sources: [Source, string][] = [['scan', 'Strategy Scanner'], ['hot', 'Hot Stocks']]
 
   return (
     <div className="opportunities">
@@ -135,14 +133,8 @@ export default function Opportunities() {
           <GlassSurface className="opp-results">
             <LinkCard to="/plan" ico="plan" label={t("Today's plan")}
               desc={t("Today's day-trading and swing results are in Today's plan, with the session freshness line.")} />
-            <div className="opp-filter opp-filter-sub" role="group" aria-label={t('Results source')}>
-              {sources.map(([s, label]) => (
-                <button key={s} type="button" aria-pressed={view.source === s} className={view.source === s ? 'active' : ''}
-                  onClick={() => select({ horizon: 'short', source: s })}>{t(label)}</button>
-              ))}
-            </div>
             <div className="opp-source">
-              {view.source === 'scan' ? <ScannerResults key={`scan-${gen}`} embedded onBusy={onResultsBusy} /> : <HotStocksResults key={`hot-${gen}`} embedded onBusy={onResultsBusy} />}
+              <ScannerResults key={`scan-${gen}`} embedded onBusy={onResultsBusy} />
             </div>
           </GlassSurface>
         ) : (

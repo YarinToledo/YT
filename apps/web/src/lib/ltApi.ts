@@ -10,6 +10,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isDemo, supabase } from './data'
 import { fetchMarketData, fetchQuotes, type MarketData } from './market'
+import { factsChunks, parseFactsReply } from './factsBatch'
 import { loadDailyScan } from './tws'
 import {
   inputEstimates, isLtInputs, LT_CHECKLIST_TEXT_MAX, LT_ESTIMATES_MAX,
@@ -456,7 +457,27 @@ export function snapFacts(d: Pick<MarketData, 'profile' | 'years' | 'fetchedAt'>
   return { name: d.profile?.name ?? null, price: d.profile?.price ?? null, eps, epsYear, sector: d.profile?.sector ?? null, cap: d.profile?.marketCap ?? null, at: d.fetchedAt }
 }
 export async function loadSnapFacts(symbol: string): Promise<SnapFacts> {
-  return snapFacts(await fetchMarketData(symbol))
+  const s = symbol.trim().toUpperCase()
+  const got = (await loadSnapFactsMany([s]))[s]
+  if (!got) throw new Error(`No facts for ${s}`)
+  return got
+}
+/** Facts for many symbols through market-data's facts route (up to eight per request, PR #138).
+ *  A chunk the route cannot answer falls back to one full snapshot per symbol, so the page works
+ *  before that server change is deployed too. A symbol that fails both ways is left out. */
+export async function loadSnapFactsMany(symbols: string[]): Promise<Record<string, SnapFacts>> {
+  if (isDemo || !supabase) throw new Error('Demo mode')
+  const db = supabase
+  const out: Record<string, SnapFacts> = {}
+  for (const chunk of factsChunks(symbols)) {
+    const { data, error } = await db.functions.invoke('market-data', { body: { facts: chunk } }).catch(e => ({ data: null, error: e }))
+    const parsed = error ? null : parseFactsReply(data)
+    if (parsed) { Object.assign(out, parsed); continue }
+    for (const s of chunk) {
+      try { out[s] = snapFacts(await fetchMarketData(s)) } catch { /* left out: the caller shows it as missing */ }
+    }
+  }
+  return out
 }
 
 /** EPS for the calculator: the SEC TTM diluted EPS from lt_metrics, else the latest fiscal-year diluted EPS from the
