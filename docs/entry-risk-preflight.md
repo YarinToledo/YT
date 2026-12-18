@@ -1,0 +1,8 @@
+# Entry risk preflight — WIP, not deployed
+Separate risk overlay for new entries. No change to lesson rules, historical results, broker orders or existing journals.
+The test uses public historical closes from 8–16 Dec 2026 and synthetic warmup and quote values; it does not use actual account data.
+Public market sources: https://finance.yahoo.com/quote/XHG/history/ ; https://www.investor.gov/microcap-fraud ; https://www.investor.gov/introduction-investing/general-resources/news-alerts/alerts-bulletins/extended-hours-trading-investor-bulletin?language=en
+Do not infer manipulation or a specific cause from the price path.
+
+Candidate thresholds: prior 10 sessions, +70% close-to-close then >=35% decline from that close; $3 bid floor; spread <=2%; fresh undelayed bid/ask <=30 seconds; regular session only; order reviewed for current session; verified catalyst review. These are proposed guardrails, not an optimized or validated strategy. Data adapter must assemble completed bars on expected exchange sessions (including corporate action handling), actual session and live quote time from authoritative sources. A GTC already at the broker is not cancelled by this code.
+Integration: use a separate preflight status on actionable new-entry routes and alert generation, not historic simulated fills or already-open positions. Fail closed when missing data. Display reason and freshness; never claim to control IBKR. Validate through walk-forward replay across symbols and report both avoided losses and rejected legitimate signals; check slippage, halts, gaps, and execution friction separately. Risk cap including loss beyond a stop remains necessary.
