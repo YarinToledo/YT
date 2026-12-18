@@ -624,6 +624,99 @@
 .ttt-shell:not(.ttt-home-shell) .plan-tiles > div { border: 1px solid #7d89ff2e; border-radius: 12px; background: #070918b3; }
 .ttt-shell:not(.ttt-home-shell) .plan-tiles b { font-family: var(--font-mono); letter-spacing: .01em; }
 
+/* ---------------------------------------------------------------- redesign ג7: the shared header, tools, settings, alerts */
+/* The page header: one short line on every screen but home (was ~170px tall on a phone: title, demo note and language each on its own row). */
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .topbar { padding: 10px 16px; gap: 12px; margin-bottom: 18px; }
+.ttt-shell:not(.ttt-home-shell) .topbar .page-title { font-size: clamp(1.6rem, 2.4vw, 2.2rem); }
+.ttt-shell:not(.ttt-home-shell) .topbar .sys-note:not(.danger) {
+  padding: 6px 12px;
+  border: 1px solid #a9b2ff40;
+  border-radius: 999px;
+  background: #ffffff0a;
+  color: #c3c8ee;
+}
+.ttt-shell:not(.ttt-home-shell) .topbar .sys-note:not(.danger) b { color: var(--cyan); font-weight: 650; }
+
+/* Tools (/more): eyebrow group titles, tiles with a lit icon and a round arrow, two columns on a wide screen. */
+.ttt-shell:not(.ttt-home-shell) .more-group-title {
+  font-family: var(--font-mono);
+  font-size: .72rem;
+  font-weight: 500;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: #8fd8ff;
+}
+.ttt-shell:not(.ttt-home-shell) .more-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .more-link { gap: 12px; border-radius: 18px; }
+.ttt-shell:not(.ttt-home-shell) .more-ico {
+  width: 38px;
+  height: 38px;
+  border: 1px solid #a9b2ff4d;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #5b6cff33, #9b6bff26);
+  box-shadow: 0 0 12px #5b6cff33;
+  color: #dfe3ff;
+}
+.ttt-shell:not(.ttt-home-shell) .more-copy b { color: #fff; }
+.ttt-shell:not(.ttt-home-shell) .more-chev {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid #a9b2ff4d;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+  color: #dfe3ff;
+  transition: background .15s, box-shadow .15s;
+}
+.ttt-shell:not(.ttt-home-shell) .more-link:hover .more-chev,
+.ttt-shell:not(.ttt-home-shell) .more-link:focus-visible .more-chev {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent), #9b6bff);
+  box-shadow: 0 0 14px #5b6cff99;
+  color: #fff;
+}
+
+/* A destructive action (settings: reset demo data) is a red outline pill, never the lit primary. */
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .btn.danger {
+  border: 1px solid #ff6b7d80;
+  background: #ff6b7d0d;
+  color: #ff8a9a;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .btn.danger:hover { border-color: #ff8a9a; color: #fff; box-shadow: 0 0 14px #ff6b7d4d; }
+
+/* Alerts: the explanation sits on glass like the rest, and an empty state is a calm centred tile. */
+.ttt-shell:not(.ttt-home-shell) .alerts-page > p.subtle {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--glass-rim);
+  border-radius: 16px;
+  background: var(--glass);
+  color: #c3c8ee;
+  line-height: 1.6;
+}
+.ttt-shell:not(.ttt-home-shell) .ttt-workspace .card.empty {
+  padding: 26px 20px;
+  font-size: .9rem;
+  line-height: 1.6;
+  color: #c3c8ee;
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .ttt-shell:not(.ttt-home-shell) .ttt-workspace .topbar { flex-wrap: nowrap; padding: 8px 10px; gap: 8px; margin-bottom: 14px; }
+  .ttt-shell:not(.ttt-home-shell) .topbar-left { flex: 1 1 auto; min-width: 0; }
+  .ttt-shell:not(.ttt-home-shell) .topbar .page-title { font-size: 1.4rem; line-height: 1.15; text-wrap: balance; }
+  .ttt-shell:not(.ttt-home-shell) .topbar .ttt-heading-icon { flex-basis: 28px; width: 28px; height: 28px; }
+  .ttt-shell:not(.ttt-home-shell) .ttt-workspace .topbar .top-actions { flex: none; flex-wrap: nowrap; gap: 6px; margin-inline-start: 0; }
+  /* The demo note shrinks to its "Demo" badge; the full sentence stays in the status for screen readers. */
+  .ttt-shell:not(.ttt-home-shell) .topbar .sys-note:not(.danger) { font-size: 0; padding: 5px 10px; white-space: nowrap; }
+  .ttt-shell:not(.ttt-home-shell) .topbar .sys-note:not(.danger) b { font-size: 12px; }
+  .ttt-shell:not(.ttt-home-shell) .topbar .sys-toggle { max-width: 34vw; }
+  .ttt-shell:not(.ttt-home-shell) .more-ico { width: 34px; height: 34px; }
+}
+
 /* ------------------------------------------------- reduced transparency */
 /* Last in the file, so it wins over every blur above it, the phone's bottom nav included. */
 @media (prefers-reduced-transparency: reduce) {
