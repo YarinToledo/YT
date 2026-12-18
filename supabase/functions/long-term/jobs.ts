@@ -37,7 +37,9 @@ export const REFRESH_COOLDOWN_MS = 15_000
 export const PRICE_BUDGET_DEFAULT = 300
 export const PRICE_BUDGET_MAX = 2_000
 /** Core ETFs of the allocation template (risk-diversification@01:03–02:29), priced every session. */
-export const CORE_ETFS: readonly string[] = ['QQQ', 'SPY', 'IWM', 'SMH']
+// Index ETFs, then the 11 SPDR sector ETFs: priced daily at tier 0 so the six- and twelve-month sector comparison
+// reads lt_prices instead of calling FMP each time a tab opens.
+export const CORE_ETFS: readonly string[] = ['QQQ', 'SPY', 'IWM', 'SMH', 'XLK', 'XLF', 'XLV', 'XLE', 'XLI', 'XLY', 'XLP', 'XLU', 'XLB', 'XLRE', 'XLC']
 export const QQQ_TOP = 15
 /** Bars per price row (5 years of sessions plus margin). */
 export const MAX_BARS = 1_400

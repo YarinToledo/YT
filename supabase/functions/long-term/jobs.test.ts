@@ -97,15 +97,22 @@ describe('price plan (spec §3.13)', () => {
     ...patch,
   })
 
+  it('prices the 11 SPDR sector ETFs every day with the index ETFs, so sector comparisons come from the table', () => {
+    const sectors = ['XLK', 'XLF', 'XLV', 'XLE', 'XLI', 'XLY', 'XLP', 'XLU', 'XLB', 'XLRE', 'XLC']
+    expect(CORE_ETFS).toEqual(['QQQ', 'SPY', 'IWM', 'SMH', ...sectors])
+    const p = planPrices(input())
+    for (const s of sectors) expect(p.symbols.find(x => x.s === s)).toMatchObject({ tier: 0, hist: true })
+  })
+
   it('tier 0 first within budget', () => {
     const p = planPrices(input())
     expect(p.symbols.map(x => `${x.s}:${x.tier}`)).toEqual([
       ...CORE_ETFS.map(s => `${s}:0`), 'MSFT:0', 'AAPL:0', 'NEAR:1', 'NEVER:2', 'OLD:2', 'FRESH:2',
     ])
-    expect(p.due).toBe(10)
-    const cut = planPrices(input({ budget: 5 }))
+    expect(p.due).toBe(CORE_ETFS.length + 6)
+    const cut = planPrices(input({ budget: CORE_ETFS.length + 1 }))
     expect(cut.symbols.map(x => x.s)).toEqual([...CORE_ETFS, 'MSFT'])
-    expect(cut.due).toBe(10)
+    expect(cut.due).toBe(CORE_ETFS.length + 6)
     expect(p.symbols.find(x => x.s === 'QQQ')!.hist).toBe(false)
     expect(p.symbols.find(x => x.s === 'SPY')!.hist).toBe(true)
     expect(p.symbols.find(x => x.s === 'OLD')!.hist).toBe(false)
@@ -129,7 +136,7 @@ describe('price plan (spec §3.13)', () => {
 
   it('skips no_contract symbols and what is priced today; IB symbols for share classes', () => {
     const p = planPrices(input({ pricedToday: new Set(['QQQ', 'AAPL']), companies: [co('BRK.B', 0, null), co('SKIP', 0, null, { price_err_until: new Date(NOW + 1000).toISOString() })] }))
-    expect(p.symbols.map(x => x.s)).toEqual(['SPY', 'IWM', 'SMH', 'MSFT', 'BRK.B'])
+    expect(p.symbols.map(x => x.s)).toEqual([...CORE_ETFS.filter(s => s !== 'QQQ'), 'MSFT', 'BRK.B'])
     expect(p.symbols.find(x => x.s === 'BRK.B')!.ib).toBe('BRK B')
   })
 

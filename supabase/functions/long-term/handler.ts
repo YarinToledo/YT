@@ -16,6 +16,7 @@ import {
   type Caller, type CompanyCore, type Extra, type FactsOutcome, type HeldName, type IndexMembers, type LtRequest, type TradeLot,
 } from './jobs.ts'
 import { cik10, conceptUrl, factsUrl, makeFetcher, nportUrl, qqqSubmissionsUrl, SEC_GAP_MS, SEC_TICKERS_URL, SourceError, submissionsUrl, WIKI_URLS, type Got } from './sources.ts'
+import { fromSec, refreshMonthlyTop10, type MonthlyList } from './monthlyTop10.ts'
 import { inList, makeStore, q, StoreError, type Store } from './store.ts'
 import { isUuid, ownScan, pruneRuns, runSavedScan, runWeeklyScans, SCAN_COOLDOWN_MS, ScanError, type ScanData } from './scans.ts'
 import { filingsMessage, FILINGS_SEC_GAP_MS, MAX_COMPANIES, secLimited, newFilings, parseRecent, seenCutoff, seenRows, SUBMISSIONS_MAX_CHARS, type FoundFiling } from './filings.ts'
@@ -144,6 +145,7 @@ async function runUniverse(c: Ctx) {
   // QQQ: the newest N-PORT, matched to SEC companies (spec §3.2); a failure keeps the stored reference.
   let qqq: { asOf: string | null; accession: string | null; matched: number; unmatched: number; top: string[]; error?: string } =
     { asOf: null, accession: null, matched: 0, unmatched: 0, top: [] }
+  let monthlySec: MonthlyList | null = null
   try {
     const sub = await c.get(qqqSubmissionsUrl())
     if (sub.status !== 200) throw new Error(`QQQ submissions: HTTP ${sub.status}`)
@@ -154,6 +156,10 @@ async function runUniverse(c: Ctx) {
     const parsed = parseNport(doc.text)
     const match = matchHoldings(parsed.holdings, secList)
     qqq = { asOf: parsed.asOf ?? newest.reportDate ?? null, accession: newest.accn, matched: match.matched.length, unmatched: match.unmatched.length, top: match.matched.slice(0, QQQ_TOP).map(m => m.s) }
+    const unmatched = new Set(match.unmatched)
+    const unknownWeight = parsed.holdings.filter(h => h.assetCat === 'EC' && unmatched.has(h.name))
+      .reduce((total, h) => total + (h.pctVal ?? Infinity), 0)
+    monthlySec = fromSec(qqq.asOf, c.today, match.matched, unknownWeight)
     await store.upsert('lt_reference', [{
       key: 'qqq_nport', as_of: qqq.asOf,
       data: { accession: newest.accn, filed: newest.filed, asOf: qqq.asOf, holdings: match.matched.slice(0, 60).map(m => ({ s: m.s, cik: m.cik, balance: m.balance, valUSD: m.valUSD, pctVal: m.pctVal })), unmatched: match.unmatched.slice(0, 60) },
@@ -164,6 +170,9 @@ async function runUniverse(c: Ctx) {
     const prev = (await store.select<{ as_of: string | null; data: { accession?: string; holdings?: { s: string }[] } }>('lt_reference?select=as_of,data&key=eq.qqq_nport'))[0]
     if (prev) qqq = { ...qqq, asOf: prev.as_of, accession: prev.data.accession ?? null, top: (prev.data.holdings ?? []).slice(0, QQQ_TOP).map(h => h.s) }
   }
+
+  const monthlyTop10 = await refreshMonthlyTop10(store, c.today, c.fetch, c.env('FMP_API_KEY'), monthlySec)
+    .catch(() => ({ state: 'refresh_failed' }))
 
   const ciks = new Map<string, SecTicker>()
   for (const t of secList) if (!ciks.has(t.s)) ciks.set(t.s, t)
@@ -199,7 +208,7 @@ async function runUniverse(c: Ctx) {
 
   const ok = members.every(m => m.ok)
   const res = {
-    ok, asOf: c.today, counts: merged.counts, added: merged.added.length, removed: merged.removed.length, unmapped,
+    ok, asOf: c.today, monthlyTop10, counts: merged.counts, added: merged.added.length, removed: merged.removed.length, unmapped,
     qqq: { asOf: qqq.asOf, accession: qqq.accession, matched: qqq.matched, unmatched: qqq.unmatched },
   }
   await writeJob(store, 'universe', ok, { ...res, unmapped: unmapped.slice(0, 50), kept: merged.kept, reasons, sicLookups: lookups, qqqError: qqq.error ?? null, addedList: merged.added.slice(0, 50), removedList: merged.removed.slice(0, 50) })
