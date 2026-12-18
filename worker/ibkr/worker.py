@@ -427,10 +427,22 @@ async def scan(ib: IB, spec: ScanSpec) -> list[Stock]:
     return out
 
 
-async def scan_many(ib: IB, scans: list[ScanSpec], limit: int,
-                    failed: list[str] | None = None) -> list[tuple[Stock, list[str]]]:
+@dataclass
+class ScanRound:
+    """Scans of one round that share it (the up and down gaps; the after-close scanners and movers): after a timeout
+    in one call, the next calls skip their scanners too."""
+    timed_out: bool = False
+
+
+async def scan_many(ib: IB, scans: list[ScanSpec], limit: int, failed: list[str] | None = None,
+                    rnd: ScanRound | None = None) -> list[tuple[Stock, list[str]]]:
     """Symbols from several scanners (sources merged). The labels of scanners that failed go into `failed`."""
     seen: dict[str, tuple[Stock, list[str]]] = {}
+    if rnd is not None and rnd.timed_out:
+        log.warning("scanner: skipping %s this round (an earlier scan timed out)", ", ".join(s.label for s in scans))
+        if failed is not None:
+            failed += [s.label for s in scans]
+        return []
     for i, spec in enumerate(scans):
         try:
             for s in await scan(ib, spec):
@@ -445,6 +457,8 @@ async def scan_many(ib: IB, scans: list[ScanSpec], limit: int,
                         f"; skipping {', '.join(rest)} this round" if rest else "")
             if failed is not None:
                 failed += [spec.label] + rest
+            if rnd is not None:
+                rnd.timed_out = True
             break
         except Exception as e:
             log.warning("scanner %s failed: %s", spec.label, e)
@@ -1132,8 +1146,9 @@ async def new_daily_scan(ib: IB, today: date, keep: list[str] | None = None) -> 
     """After the close: the symbols to fetch. TWS scanners (stocks from $1), the lesson-3 gainers and losers, the index
     ETFs, your extra symbols, the day plan's `keep` symbols and recent big movers (at most MOVERS_CAP that no other
     source brought in, newest first)."""
-    found = await scan_many(ib, specs(DAILY_SCANS, 50, 1), DAILY_CANDIDATES)
-    movers = await scan_many(ib, GL_SCANS, 2 * GL_ROWS)
+    rnd = ScanRound()
+    found = await scan_many(ib, specs(DAILY_SCANS, 50, 1), DAILY_CANDIDATES, rnd=rnd)
+    movers = await scan_many(ib, GL_SCANS, 2 * GL_ROWS, rnd=rnd)
     pool: dict[str, tuple[Stock, list[str]]] = {}
     tagged = [(c, s) for c, src in found + movers for s in src]
     tagged += [(stock(s), "INDEX") for s in DAILY_ALWAYS] + [(stock(s), "WATCH") for s in DAILY_EXTRA]
@@ -1320,8 +1335,9 @@ def priority(d: Day, sym: str) -> int:
 
 
 async def gap_candidates(ib: IB, failed: list[str] | None = None) -> list[tuple[Stock, list[str]]]:
-    up = await scan_many(ib, GAP_UP_SCANS, GAP_PER_SIDE, failed)
-    down = await scan_many(ib, GAP_DOWN_SCANS, GAP_PER_SIDE, failed)
+    rnd = ScanRound()
+    up = await scan_many(ib, GAP_UP_SCANS, GAP_PER_SIDE, failed, rnd)
+    down = await scan_many(ib, GAP_DOWN_SCANS, GAP_PER_SIDE, failed, rnd)
     seen: dict[str, tuple[Stock, list[str]]] = {}
     for c, src in up + down:
         seen.setdefault(c.symbol, (c, src))
