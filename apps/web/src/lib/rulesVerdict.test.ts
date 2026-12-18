@@ -20,6 +20,16 @@ describe('rulesVerdict', () => {
   it('a row short of a non-gate rule names that rule', () => {
     expect(rulesVerdict(row('near', [rule('cap', 'pass'), rule('peg', 'fail', 'score' as RuleResult['mode'])]))).toEqual({ kind: 'fail', ids: ['peg'] })
   })
+  it('a failed gate hides failed score rules listed before it', () => {
+    const score = 'score' as RuleResult['mode']
+    const v = rulesVerdict(row('fail', [rule('peg', 'fail', score), rule('growth', 'fail', score), rule('debt', 'fail')]))
+    expect(v).toEqual({ kind: 'fail', ids: ['debt'] })
+  })
+  it('info and off rules are never a reason, even when they fail', () => {
+    const v = rulesVerdict(row('near', [rule('note', 'fail', 'info'), rule('old', 'fail', 'off'), rule('peg', 'fail', 'score' as RuleResult['mode'])]))
+    expect(v).toEqual({ kind: 'fail', ids: ['peg'] })
+    expect(rulesVerdict(row('near', [rule('cap', 'pass'), rule('note', 'fail', 'info')]))).toEqual({ kind: 'missing', ids: [] })
+  })
   it('missing gate data, with no failure, is "missing"', () => {
     expect(rulesVerdict(row('data', [rule('cap', 'pass'), rule('debt', 'unknown'), rule('current', 'na')]))).toEqual({ kind: 'missing', ids: ['debt', 'current'] })
   })
