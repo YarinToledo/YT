@@ -63,7 +63,7 @@ describe('redesign part C1: the shared shell', () => {
   })
 
   it('drops the picture banner for a title on the night glow, in a plain sans face like the reference', () => {
-    expect(bodyFor('.board-art')).toMatch(/display:\s*none/)
+    expect(css).not.toContain('.board-art') // C2: no picture title left to hide
     expect(bodyFor('.page-title')).toMatch(/font-family:\s*var\(--font-ui\)/)
     expect(css).toMatch(/--font-ui:\s*'Heebo'/)
     const page = all.find(r => r.media === null && r.selectors.includes(`${SCOPE} > .ttt-workspace`))
@@ -71,7 +71,7 @@ describe('redesign part C1: the shared shell', () => {
   })
 
   it('lights the current page and tab as a glowing accent pill', () => {
-    for (const needle of ['.workspace-context-nav a[aria-current', 'button.active', '.board-top-nav a[aria-current', '.nav a.active']) {
+    for (const needle of ['.workspace-context-nav a[aria-current', 'button.active', '.nav a.active']) {
       const body = bodyFor(needle)
       expect(body, needle).toMatch(/linear-gradient\([^;]*var\(--accent\)/)
       expect(body, needle).toMatch(/box-shadow:[^;]*0 0 \d+px/)
@@ -141,7 +141,7 @@ describe('redesign part C1: the shared shell', () => {
     const lastBlur = css.lastIndexOf('backdrop-filter: blur(')
     expect(at).toBeGreaterThan(lastBlur)
     const block = css.slice(at)
-    for (const sel of ['.card', '.board-top', '.bottom-nav']) expect(block).toContain(sel)
+    for (const sel of ['.card', '.bottom-nav']) expect(block).toContain(sel)
     expect(block).toMatch(/\.bottom-nav[^{]*\{[^}]*backdrop-filter: none/)
   })
   it('no new outside font: index.html loads only what main loaded (Heebo), the serif comes from the system (qa on #130)', () => {
