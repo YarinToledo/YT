@@ -75,36 +75,69 @@ export function parseSecYears(raw: unknown, cik: string, now = new Date()): SecY
   return result.sort((a, b) => a.periodEnd.localeCompare(b.periodEnd)).slice(-5)
 }
 
-/** Bounded isolate-local cache and single flight; not a persistent/global cache. */
+/** Bounded isolate-local cache and single flight; not a persistent/global cache. Every SEC request, JSON or filing
+ *  page, waits its turn in one queue (one request per 200ms per instance). */
 const cache = new Map<string, { expires: number; value: unknown; bytes: number }>()
 const MAX_CACHE_BYTES = 16 * 1024 * 1024
+const MAX_PAGE_BYTES = 3 * 1024 * 1024
 const pending = new Map<string, Promise<unknown>>()
 let queue: Promise<void> = Promise.resolve()
-export async function getSecJson(url: string, ttl: number, fetcher: typeof fetch, userAgent: string): Promise<unknown> {
-  const hit = cache.get(url)
-  if (hit && hit.expires > Date.now()) return hit.value
-  if (pending.has(url)) return pending.get(url)!
+export function resetSecCache() { cache.clear(); pending.clear() }
+
+async function secCached<T>(key: string, ttl: number, load: () => Promise<{ value: T; bytes: number }>): Promise<T> {
+  const hit = cache.get(key)
+  if (hit && hit.expires > Date.now()) return hit.value as T
+  if (pending.has(key)) return pending.get(key)! as Promise<T>
   const request = (async () => {
     const slot = queue.then(() => new Promise<void>(resolve => setTimeout(resolve, 200)))
     queue = slot.catch(() => {})
     await slot
-    const response = await fetcher(url, { headers: { 'User-Agent': userAgent, Accept: 'application/json' }, signal: AbortSignal.timeout(8000), redirect: 'error' })
-    if (!response.ok) throw new Error(`SEC request failed (${response.status})`)
-    const value: unknown = await response.json()
-    const bytes = JSON.stringify(value).length * 2
+    const { value, bytes } = await load()
     if (bytes <= MAX_CACHE_BYTES) {
+      cache.delete(key)
       let used = [...cache.values()].reduce((sum, item) => sum + item.bytes, 0)
       while (cache.size && (used + bytes > MAX_CACHE_BYTES || cache.size >= 32)) {
         const oldest = cache.keys().next().value!
         used -= cache.get(oldest)!.bytes
         cache.delete(oldest)
       }
-      cache.set(url, { expires: Date.now() + ttl, value, bytes })
+      cache.set(key, { expires: Date.now() + ttl, value, bytes })
     }
     return value
   })()
-  pending.set(url, request)
-  try { return await request } finally { pending.delete(url) }
+  pending.set(key, request)
+  try { return await request } finally { pending.delete(key) }
+}
+
+export function getSecJson(url: string, ttl: number, fetcher: typeof fetch, userAgent: string): Promise<unknown> {
+  return secCached(url, ttl, async () => {
+    const response = await fetcher(url, { headers: { 'User-Agent': userAgent, Accept: 'application/json' }, signal: AbortSignal.timeout(8000), redirect: 'error' })
+    if (!response.ok) throw new Error(`SEC request failed (${response.status})`)
+    const value: unknown = await response.json()
+    return { value, bytes: JSON.stringify(value).length * 2 }
+  })
+}
+
+/** A filing page as text, through the same queue and cache. A page over 3MB is not kept: the answer is null,
+ *  and that null is remembered for the ttl so the page is not downloaded again. */
+export function getSecText(url: string, ttl: number, fetcher: typeof fetch, userAgent: string): Promise<string | null> {
+  return secCached<string | null>(`text:${url}`, ttl, async () => {
+    const response = await fetcher(url, { headers: { 'User-Agent': userAgent, Accept: 'text/html' }, signal: AbortSignal.timeout(8000), redirect: 'error' })
+    if (!response.ok || !response.body) throw new Error(`SEC request failed (${response.status})`)
+    const reader = response.body.getReader(), decoder = new TextDecoder()
+    let bytes = 0, html = ''
+    try {
+      while (true) {
+        const chunk = await reader.read()
+        if (chunk.done) break
+        bytes += chunk.value.length
+        if (bytes > MAX_PAGE_BYTES) return { value: null, bytes: 0 }
+        html += decoder.decode(chunk.value, { stream: true })
+      }
+      html += decoder.decode()
+      return { value: html, bytes: html.length * 2 }
+    } finally { void reader.cancel().catch(() => {}) }
+  })
 }
 export async function fetchSecData(symbol: string, fetcher: typeof fetch = fetch, userAgent = 'TradePilot/1.0 (+https://github.com/YarinToledo/YT)'): Promise<SecData> {
   const get = (url: string, ttl: number) => getSecJson(url, ttl, fetcher, userAgent)

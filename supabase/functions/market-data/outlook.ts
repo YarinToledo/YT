@@ -1,6 +1,6 @@
 import type { Grade, GuidanceTable, Guidance, OutlookPart, StockOutlook } from './outlookTypes.ts'
 import { fmpSymbol } from './quotes.ts'
-import { getSecJson, resolveSecTicker } from './sec.ts'
+import { getSecJson, getSecText, resolveSecTicker } from './sec.ts'
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const ACC = /^\d{10}-\d{2}-\d{6}$/
@@ -98,23 +98,6 @@ export function guidanceTable(html: string): GuidanceTable | null {
   return null
 }
 
-async function getHtml(url: string, fetcher: typeof fetch, ua: string) {
-  const r = await fetcher(url, { headers: { 'User-Agent': ua, Accept: 'text/html' }, redirect: 'error', signal: AbortSignal.timeout(8000) })
-  if (!r.ok || !r.body) return null
-  const reader = r.body.getReader(), decoder = new TextDecoder()
-  let bytes = 0, html = ''
-  try {
-    while (true) {
-      const chunk = await reader.read()
-      if (chunk.done) break
-      bytes += chunk.value.length
-      if (bytes > 3 * 1024 * 1024) return null
-      html += decoder.decode(chunk.value, { stream: true })
-    }
-    return html + decoder.decode()
-  } finally { void reader.cancel().catch(() => {}) }
-}
-
 export async function loadStockOutlook(symbol: string, key?: string, userAgent?: string, fetcher: typeof fetch = fetch, now = new Date()): Promise<StockOutlook> {
   const analysts = async () => {
     if (!key) return unavailable()
@@ -134,9 +117,9 @@ export async function loadStockOutlook(symbol: string, key?: string, userAgent?:
     if (!found) return part<Guidance>(null)
     const directory = `/Archives/edgar/data/${Number(issuer.cik)}/${found.accession.replaceAll('-', '')}/`
     const reportUrl = `https://www.sec.gov${directory}${found.accession}-index.htm`
-    const index = await getHtml(reportUrl, fetcher, userAgent).catch(() => null)
+    const index = await getSecText(reportUrl, HOUR, fetcher, userAgent).catch(() => null)
     const url = (index && earningsExhibit(index, directory)) || `https://www.sec.gov${directory}${found.primary}`
-    const text = await getHtml(url, fetcher, userAgent).catch(() => null)
+    const text = await getSecText(url, HOUR, fetcher, userAgent).catch(() => null)
     return part<Guidance>({ filed: found.date, url, excerpt: text ? guidanceExcerpt(text) : null, table: text ? guidanceTable(text) : null, reportUrl })
   }
   const [a, c] = await Promise.all([analysts().catch(unavailable), company().catch(unavailable)])

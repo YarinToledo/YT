@@ -6,7 +6,7 @@ const cache = new Map<string, { at: number; closes: Series }>()
 const pending = new Map<string, Promise<Series>>()
 const DAY = 86400000
 export async function planHistory(raw: unknown[], key: string, fetcher = fetch, now = Date.now()) {
-  const symbols = [...new Set(raw.filter((x): x is string => typeof x === 'string' && /^[A-Z0-9.\-]{1,12}$/.test(x)))].slice(0, 8)
+  const symbols = [...new Set(raw.filter((x): x is string => typeof x === 'string').map(x => x.trim().toUpperCase()).filter(x => /^[A-Z0-9.\-]{1,12}$/.test(x)))].slice(0, 8)
   const since = new Date(now - 382 * DAY).toISOString().slice(0, 10)
   const entries = await Promise.all(symbols.map(async s => {
     const stored = cache.get(s)
@@ -29,7 +29,8 @@ export async function planHistory(raw: unknown[], key: string, fetcher = fetch, 
               typeof row.close === 'number' && Number.isFinite(row.close) && row.close > 0) series[row.date] = row.close
         }
         if (Object.keys(series).length) {
-          if (cache.size >= 128) cache.delete(cache.keys().next().value!)
+          // Refreshing a cached symbol replaces it; only a new symbol in a full cache drops the oldest.
+          if (!cache.delete(s) && cache.size >= 128) cache.delete(cache.keys().next().value!)
           cache.set(s, { at: now, closes: series })
         }
         return series

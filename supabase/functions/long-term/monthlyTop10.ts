@@ -82,7 +82,10 @@ export async function refreshMonthlyTop10(store: Store, today: string, fetcher: 
   const secWhy = !sec ? 'unavailable' : newer(sec) ? null : 'older_than_saved'
   const fmpWhy = fmp.why ?? (newer(fmp.list) ? null : 'older_than_saved')
   const list = !fmpWhy ? fmp.list : !secWhy ? sec : null
-  const status = (data: object) => store.upsert('lt_reference', [{ key: STATUS_KEY, as_of: today, data: { checkedOn: today, fmp: fmpWhy, sec: list?.source === 'sec' ? null : secWhy, ...data } }], 'key')
+  // The status row only explains the last check. If it fails to write, the snapshot still counts; the row stays
+  // as it was, so the failure is logged (state only, never the key or the response).
+  const status = (data: { state: string } & Record<string, unknown>) => store.upsert('lt_reference', [{ key: STATUS_KEY, as_of: today, data: { checkedOn: today, fmp: fmpWhy, sec: list?.source === 'sec' ? null : secWhy, ...data } }], 'key')
+    .catch(() => console.warn(`${STATUS_KEY} upsert failed (state ${data.state}); the row may be stale`))
   if (!list) {
     await status({ state: 'no_data' })
     return { state: 'no_data', reason: `fmp:${fmpWhy},sec:${secWhy}` } as const

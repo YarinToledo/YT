@@ -1,5 +1,5 @@
 import { planHistory } from './planHistory.ts'
-import { loadFacts } from './facts.ts'
+import { loadFacts, takeFactsSlot } from './facts.ts'
 // Supabase Edge Function: market-data
 // Proxies Financial Modeling Prep so the API key never reaches the browser, and runs the
 // AI analyst (Claude) on the data the app already computed.
@@ -28,13 +28,17 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
-async function signedInUser(req: Request): Promise<boolean> {
+/** The signed-in user's id, or null. The id keys per-user limits; it is never sent to a data provider. */
+async function signedInUser(req: Request): Promise<string | null> {
   const auth = req.headers.get('Authorization')
   const url = Deno.env.get('SUPABASE_URL')
   const anon = Deno.env.get('SUPABASE_ANON_KEY')
-  if (!auth || !url || !anon) return false
+  if (!auth || !url || !anon) return null
   const r = await fetch(`${url}/auth/v1/user`, { headers: { Authorization: auth, apikey: anon } })
-  return r.ok
+  if (!r.ok) return null
+  const user: unknown = await r.json().catch(() => null)
+  const id = (user as { id?: unknown } | null)?.id
+  return typeof id === 'string' && id ? id : null
 }
 
 // ---------------------------------------------------------------------------
@@ -348,7 +352,8 @@ async function gateAi(route: AiRoute): Promise<Response | null> {
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405)
-  if (!(await signedInUser(req))) return json({ error: 'Sign in required' }, 401)
+  const userId = await signedInUser(req)
+  if (!userId) return json({ error: 'Sign in required' }, 401)
 
   const body = await req.json().catch(() => ({}))
 
@@ -458,6 +463,7 @@ Deno.serve(async (req: Request) => {
   // Facts mode: price, EPS, sector and size for up to eight symbols in one call (portfolio review). Read-only.
   if (Array.isArray(body?.facts)) {
     if (body.facts.length > 8) return json({ error: 'At most eight symbols per request' }, 400)
+    if (!takeFactsSlot(userId)) return json({ error: 'Too many requests, try again in a few minutes' }, 429)
     return json({ facts: await loadFacts(body.facts, key ?? '', { userAgent: Deno.env.get('SEC_USER_AGENT') ?? undefined }) })
   }
 

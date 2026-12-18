@@ -102,4 +102,21 @@ describe('monthly QQQ source validation', () => {
     await refreshMonthlyTop10(s as unknown as Store, today, fetcher as unknown as typeof fetch, 'test-key', null)
     expect(fetcher.mock.calls[0][1]).toMatchObject({ redirect: 'error' })
   })
+  it('keeps a saved snapshot when the status row fails to write, and logs it without the key', async () => {
+    const s = mockStore()
+    s.upsert.mockRejectedValue(new Error('db down'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fetcher = vi.fn(async () => Response.json(feed()))
+    try {
+      expect(await refreshMonthlyTop10(s as unknown as Store, today, fetcher as unknown as typeof fetch, 'test-key', null))
+        .toMatchObject({ state: 'saved', asOf: '2026-12-11' })
+      expect(s.insertNew).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0])).toContain('qqq_top10_status')
+      expect(String(warn.mock.calls[0])).not.toContain('test-key')
+      expect(await refreshMonthlyTop10(s as unknown as Store, today, (async () => Response.json([], { status: 500 })) as unknown as typeof fetch, 'test-key', null))
+        .toMatchObject({ state: 'no_data' })
+      expect(warn).toHaveBeenCalledTimes(2)
+    } finally { warn.mockRestore() }
+  })
 })

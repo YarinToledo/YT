@@ -20,4 +20,22 @@ describe('planHistory', () => {
     await planHistory(syms.slice(0, 3), 'k', fetcher as unknown as typeof fetch, NOW + 60_000)
     expect(fetcher).toHaveBeenCalledTimes(8)
   })
+  it('reads lower-case and padded symbols as the same upper-case symbol', async () => {
+    const fetcher = vi.fn(async () => Response.json(bars))
+    const out = await planHistory(['low1', ' LOW1 ', 'Low2'], 'k', fetcher as unknown as typeof fetch, NOW)
+    expect(Object.keys(out).sort()).toEqual(['LOW1', 'LOW2'])
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('refreshing a symbol that is already cached does not push another symbol out of a full cache', async () => {
+    const fetcher = vi.fn(async () => Response.json(bars))
+    const full = Array.from({ length: 128 }, (_, i) => `EV${i}`)
+    for (let i = 0; i < full.length; i += 8) await planHistory(full.slice(i, i + 8), 'k', fetcher as unknown as typeof fetch, NOW)
+    const before = fetcher.mock.calls.length
+    // EV127 is stale two hours later and fetched again; EV0, the oldest entry, must stay.
+    await planHistory(['EV127'], 'k', fetcher as unknown as typeof fetch, NOW + 2 * 3600_000)
+    expect(fetcher.mock.calls.length).toBe(before + 1)
+    await planHistory(['EV0'], 'k', fetcher as unknown as typeof fetch, NOW + 60_000)
+    expect(fetcher.mock.calls.length).toBe(before + 1)
+  })
 })
