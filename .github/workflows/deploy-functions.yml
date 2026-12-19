@@ -1,0 +1,119 @@
+# Deploys the Supabase Edge Functions changed since the last full deploy, one at a time, with a smoke check after each
+# and a rollback to that last deploy's commit when a check fails. Setup and manual use: scripts/deploy/README.md.
+#
+# Nothing deploys without Yarin: the deploy job runs in the `production` environment, whose required reviewer is
+# Yarin, so each run waits for his Approve. The token and the project ref live only in that environment.
+# Migrations are never run here: a push with one since the last deploy is refused, so a function never goes live
+# before its table.
+#
+# The diff base is the commit of the last successful FULL deploy (scripts/deploy/plan.mjs), found by this workflow's
+# run titles below: a run GitHub cancels while queued, or one Yarin rejects, leaves its changes for the next run.
+name: Deploy functions
+run-name: >-
+  ${{ github.event_name == 'push' && 'Deploy changed functions'
+  || inputs.functions == 'changed' && 'Deploy changed functions (manual)'
+  || inputs.functions == 'all' && 'Deploy all functions (manual)'
+  || 'Deploy named functions (manual)' }}
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/**'
+  workflow_dispatch:
+    inputs:
+      functions:
+        description: '"changed" (since the last full deploy), "all", or names separated by spaces (no automatic rollback for names)'
+        required: true
+        default: changed
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-functions
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Which functions changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      functions: ${{ steps.pick.outputs.functions }}
+      rollback: ${{ steps.pick.outputs.rollback }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          AFTER: ${{ github.sha }}
+          INPUT: ${{ inputs.functions }}
+        run: |
+          case "$EVENT:$INPUT" in
+            push:*) mode=push ;;
+            *:changed) mode=changed ;;
+            *:all) mode=all ;;
+            *) mode=names ;;
+          esac
+          runs="$RUNNER_TEMP/runs.json"
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy-functions.yml --branch main --status success \
+            --json headSha,displayTitle --limit 100 > "$runs"
+          set +e
+          out=$(node scripts/deploy/plan.mjs "$mode" "$AFTER" "$runs" "$INPUT")
+          code=$?
+          set -e
+          if [[ $code -ne 0 ]]; then
+            echo "::error::Nothing deployed (plan exit $code). See the message above."
+            exit 1
+          fi
+          fns=$(node -e 'console.log(JSON.parse(process.argv[1]).functions.join(" "))' "$out")
+          rollback=$(node -e 'console.log(JSON.parse(process.argv[1]).rollbackTo)' "$out")
+          echo "functions=$fns" >> "$GITHUB_OUTPUT"
+          echo "rollback=$rollback" >> "$GITHUB_OUTPUT"
+          {
+            echo "Mode: $mode"
+            echo "Last full deploy: ${rollback:-none}"
+            echo "Functions: ${fns:-none}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy (waits for Yarin)
+    needs: plan
+    if: needs.plan.outputs.functions != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.6.0
+      - name: Deploy, smoke, roll back on failure
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          FUNCTIONS: ${{ needs.plan.outputs.functions }}
+          ROLLBACK_TO: ${{ needs.plan.outputs.rollback }}
+        run: |
+          [[ -n "$SUPABASE_ACCESS_TOKEN" && -n "$SUPABASE_PROJECT_REF" ]] || { echo "::error::Set SUPABASE_ACCESS_TOKEN (secret) and SUPABASE_PROJECT_REF (variable) on the production environment: scripts/deploy/README.md"; exit 1; }
+          bash scripts/deploy/deploy.sh
