@@ -160,3 +160,12 @@ html[data-appearance]:has(#five) body[data-ux="/"] #root .ttt-shell .ttt-home-se
 @media(max-width:720px){html[data-appearance]:has(#five) body[data-ux] #root .ttt-shell .ttt-workspace .topbar{display:flex!important;flex-wrap:wrap;justify-content:flex-start;min-height:34px!important;overflow:visible!important}#uxGuide .uxactions{flex-wrap:wrap}}
 /* Keep the underlying layout out of the dashboard's scroll range, without hiding sign-in or update notices. */
 html[data-appearance]:has(#five) body.home #root .app.ttt-shell:is(.ttt-home-shell,:not(.ttt-home-shell)){display:none!important}
+#fiveSub select{appearance:none;cursor:pointer;border:1px solid transparent;font:600 14px Arial;background:none;color:var(--quiet5);text-align:center;padding:8px 12px;border-radius:11px;field-sizing:content;max-width:155px}
+#fiveSub option{background:var(--bg5);color:var(--ink5)}
+#fiveSub select[aria-current],#fiveSub select:hover{background:#9064da25;color:var(--a5);border-color:var(--line5)}
+#map div{display:block}#map details{border-top:1px solid var(--line5);padding:4px 0}
+#map summary{cursor:pointer;padding:12px;font:bold 18px Arial}#map summary small{float:left;font:14px Arial;color:var(--quiet5)}
+#map article{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:7px 10px 16px}
+#map strong{display:block;margin-bottom:9px;color:var(--a5);font-size:14px}#map article a{display:block;margin:4px 0;padding:9px}
+#map details[open]{background:#9852ef09;border-radius:14px}
+@media(max-width:720px){#map article{grid-template-columns:repeat(2,1fr)}#fiveSub select,#fiveSub a{font-size:13px;padding:8px 5px}#fiveSub{padding:0 4px}#fivePro a{font-size:12px}}

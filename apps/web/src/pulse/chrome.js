@@ -14,15 +14,17 @@ function syncTheme(l){document.getElementById('theme5').textContent=l?'☾':'☼
 function setMode(l){localStorage.setItem('ttt-appearance',l?'glass':'gold');document.documentElement.dataset.appearance=l?'glass':'gold';syncTheme(l)}
 function go(path){if(/^\/(?![\/\\])/.test(path))navigate(path==='/'?'/?classic=1':path)}
 function menu(){F('lookup').value='';menuFilter(F('lookup'));F('map').showModal();F('lookup').focus()}
-document.querySelector('#map div').onclick=()=>document.querySelector('#map').close()
-const F=id=>document.getElementById(id),L='/dashboard?learn=',sections=[
-['בית','home',['home','prefs','tools','/more','/settings','/alerts','alerts3','/mini']],
-['התיק שלי','invest',['invest','/#portfolio-detail','/#holdings','policy','health','/long-term','/risk','/analytics']],
-['מחקר','lab',['lab','/analyze','/research','/watch','/opportunities','/scanner','/hot','/agents']],
-['יומן','memory',['memory','decision','/journal','mentor','coach','vault']],
-['התפתחות','growth',['growth','journey','learn','stats','monthly']],
-['Trading Pro','trading',['trading','/dashboard','/plan','/today','/#open-positions','/positions','/forward-test']]
+document.querySelector('#map div').onclick=e=>{if(e.target.closest('a'))F('map').close()}
+const F=id=>document.getElementById(id),L='/dashboard?learn='
+const areas=[
+["בית",{"מבט כללי":["home","/today","/mini"],"התראות":["/alerts","alerts3"],"כלים":["/more","tools"],"הגדרות":["/settings","prefs"]}],
+["התיק שלי",{"תמונת מצב":["invest","/#portfolio-detail","/#holdings"],"טווח ארוך":["/long-term","policy","health"],"תנועות":["cash"],"ביצועים":["/analytics"]}],
+["מסחר",{"תוכנית היום":["/plan","trading"],"עסקאות":["/#open-positions","/dashboard"],"סיכון":["/risk"],"בדיקה קדימה":["/forward-test"]}],
+["מחקר",{"ניתוח":["/research","/analyze","lab"],"איתור":["/opportunities","/scanner"],"מעקב":["/watch"],"סוכנים":["/agents"]}],
+["יומן",{"עסקאות":["/journal","decision","coach"],"לקחים":["mentor","memory","vault"],"התקדמות":["stats","monthly","growth"],"למידה":["learn","journey"]}]
 ]
+
+const sections=areas.map(([label,tabs])=>[label,Object.values(tabs)[0][0],Object.values(tabs).flat()])
 const href=k=>k.startsWith('/')?k:L+k
 const labels={"/dashboard?learn=classicOne":"בית מודרך קודם","/dashboard?learn=previous":"בית קודם","/dashboard?learn=home":"בית","/dashboard?learn=invest":"התיק שלי","/dashboard?learn=policy":"מדיניות השקעה","/dashboard?learn=health":"בדיקת התיק","/dashboard?learn=cash":"תנועות","/dashboard?learn=lab":"השוואה ומחקר","/dashboard?learn=decision":"החלטה או המתנה","/dashboard?learn=mentor":"JARVIS","/dashboard?learn=vault":"מקורות וזיכרון","/dashboard?learn=growth":"מפת מיומנויות","/dashboard?learn=monthly":"סיכום חודשי","/dashboard?learn=trading":"Trading Pro","/dashboard?learn=prefs":"העדפות","/dashboard?learn=simple":"בית מפושט קודם","/dashboard?learn=full":"בית 3.0 המלא","/dashboard?learn=journey":"המסלול שלי","/dashboard?learn=learn":"מרכז למידה","/dashboard?learn=coach":"תיעוד מודרך","/dashboard?learn=memory":"זיכרון אישי","/dashboard?learn=stats":"ההתפתחות שלי","/dashboard?learn=tools":"כלים מודרכים","/dashboard?learn=alerts3":"תזכורות למידה","/dashboard":"גרפים ומסחר","/":"בית קלאסי","/#portfolio-detail":"סקירת החזקות","/#holdings":"לפי נייר","/#open-positions":"עסקאות פתוחות","/plan":"התוכנית להיום","/today":"היום","/long-term":"טווח ארוך","/journal":"יומן מסחר","/risk":"ניהול סיכונים","/analytics":"ביצועים","/analyze":"ניתוח מניה","/research":"מחקר","/opportunities":"הזדמנויות","/scanner":"סורק","/watch":"מעקב","/forward-test":"בדיקה קדימה","/agents":"סוכנים","/alerts":"התראות","/settings":"הגדרות","/mini":"מיני","/more":"כלים","/hot":"מניות חמות","/positions":"פוזיציות"}
 const navlink=(k,title,a)=>'<a href="#'+href(k)+'" '+(a?'aria-current="page"':'')+'>'+title+'</a>'
@@ -31,8 +33,12 @@ function paintNav(){
 let hash=current.slice(1),k=hash.startsWith(L)?hash.slice(L.length):hash.startsWith('/opportunities?src=scan')?'/scanner':hash.split('?')[0],i=Math.max(0,sections.findIndex(x=>x[2].includes(k)))
 let mobile=sections.slice(0,5).map(([label,key],n)=>navlink(key,label,n===i)).join('')
 F('fiveNav').innerHTML=F('fiveBottom').innerHTML=mobile
-F('fivePro').innerHTML=navlink('trading','Trading Pro',i===5)
-F('fiveSub').innerHTML=(i||!['home','simple','full','/','classicOne','previous'].includes(k))?sections[i][2].filter(x=>!['/hot','/positions'].includes(x)).map(x=>navlink(x,labels[href(x)],k===x)).join(''):''
+
+F('fivePro').innerHTML=navlink('/plan','תוכנית היום',false)
+const tabs=Object.entries(areas[i][1])
+
+F('fiveSub').innerHTML=k==='home'?'':tabs.map(([name,keys])=>keys.length===1?navlink(keys[0],name,k===keys[0]):'<select aria-label="'+name+'" '+(keys.includes(k)?'aria-current="page"':'')+'><option value="" disabled '+(!keys.includes(k)?'selected':'')+'>'+name+' ▾</option>'+keys.map(key=>'<option value="'+href(key)+'" '+(key===k?'selected':'')+'>'+labels[href(key)]+(key===k?' ▾':'')+'</option>').join('')+'</select>').join('')
+F('fiveSub').onchange=e=>go(e.target.value)
 F('fiveSub').querySelector('[aria-current]')?.scrollIntoView({block:'nearest',inline:'center'})
 F('calm').setAttribute('aria-pressed',String(draft3.calm))
 F('calm').textContent=draft3.calm?'✓ שקט':'מצב שקט'
@@ -175,11 +181,19 @@ if(key.startsWith('/')){guideUX(key);window.scrollTo(0,0)
 if(['/#open-positions','/#holdings','/scanner'].includes(key))setTimeout(()=>{if(getKeyUX()===key)window.scrollTo({top:0,behavior:'instant'})},100)}
 else {F('uxGuide')?.remove();document.body.removeAttribute('data-ux');if(F('uxFilter'))F('uxFilter').textContent=''}
 }
+
 function menuFilter(input){
-let q=input.value.trim().toLowerCase()
-let total=0
-for(let a of F('map').querySelectorAll('a')){a.hidden=!(a.textContent.toLowerCase().includes(q)||a.hash.toLowerCase().includes(q));if(!a.hidden)total++}
-F('noneUX').hidden=total>0
+ const q=input.value.trim().toLowerCase()
+ let total=0
+ F('map').querySelector('div').innerHTML=areas.map(([label,tabs],idx)=>{
+  const links=Object.entries(tabs).map(([group,keys])=>{
+   const matches=keys.filter(key=>(label+' '+group+' '+labels[href(key)]+' '+href(key)).toLowerCase().includes(q))
+   total+=matches.length
+   return matches.length?'<section><strong>'+group+'</strong>'+matches.map(key=>navlink(key,labels[href(key)],current==='#'+href(key))).join('')+'</section>':''
+  }).join('')
+  return links?'<details '+(q||sections[idx][2].map(href).includes(current.slice(1))?'open':'')+'><summary>'+label+'<small>'+sections[idx][2].length+' כלים</small></summary><article>'+links+'</article></details>':''
+ }).join('')
+ F('noneUX').hidden=total>0
 }
  const draft3=window.draft3
  // Keep the native portfolio reachable if an embedded workspace cannot start.
