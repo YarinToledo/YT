@@ -1,5 +1,5 @@
 import WorkspaceTabs from '../components/living/WorkspaceTabs'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { num2 } from '../lib/format'
 import { useLang, useT } from '../lib/i18n'
@@ -13,6 +13,10 @@ import { PRINCIPLES } from '../lib/research/principles'
 import ResearchThesis from '../components/analyze/ResearchThesis'
 import CompanySearch from '../components/analyze/CompanySearch'
 import CompanyFacts, { useDay } from '../components/analyze/CompanyFacts'
+import StockOutlook from '../components/analyze/StockOutlook'
+import { useDebounced } from '../lib/debounce'
+// The rule engine is heavy: load it only when a symbol is on the page.
+const RulesVerdictLine = lazy(() => import('../components/research/RulesVerdictLine'))
 
 type Tab = 'research' | 'decisions' | 'principles' | 'policy'
 const TABS: { id: Tab; label: string }[] = [
@@ -112,6 +116,8 @@ function ResearchTab({ draft, setDraft, policy, onSaved, initialQuery }: { draft
   const t = useT()
   const [result, setResult] = useState<Assessment | null>(null)
   const [saving, setSaving] = useState(false)
+  // The outlook, the thesis and the rules line call the server: they get the symbol only once typing stops.
+  const symbol = useDebounced(draft.ticker.trim().toUpperCase())
   const set = (k: keyof Draft, v: string) => {
     const next = { ...draft, [k]: v }
     // Editing the identity drops the loaded company data; editing price/date drops the provider quote.
@@ -141,8 +147,16 @@ function ResearchTab({ draft, setDraft, policy, onSaved, initialQuery }: { draft
 
   return (
     <div className="research-grid">
-      {draft.mode === 'investment' && draft.ticker.trim() && !draft.isDemo && (
-        <ResearchThesis key={draft.ticker.trim().toUpperCase()} ticker={draft.ticker.trim().toUpperCase()} cik={draft.companyData?.cik ?? null} />
+      {draft.mode === 'investment' && symbol && !draft.isDemo && (
+        <ResearchThesis key={symbol} ticker={symbol} cik={draft.companyData?.cik ?? null} />
+      )}
+      {draft.mode === 'investment' && symbol && !draft.isDemo && (
+        <article className="card research-rules">
+          <StockOutlook key={symbol} symbol={symbol} draft={draft} policy={policy} market={null} />
+          <Suspense fallback={<p className="subtle">{t('Checking the rules…')}</p>}>
+            <RulesVerdictLine symbol={symbol} />
+          </Suspense>
+        </article>
       )}
       <article className="card">
         <div className="card-head">
@@ -277,6 +291,8 @@ function AssessmentCard({ draft, result, saving, onSave }: { draft: Draft; resul
           {draft.mode === 'trade' && a.units != null && a.shares > a.units && <small className="negative">{t('More than the {n} shares your risk policy allows.', { n: a.units })}</small>}
         </div>
       )}
+      <details className="filters research-more">
+        <summary>{t('More details')}</summary>
       <ul className="check-list">
         {a.checks.map(c => <li key={c.label}><span className={c.ok ? 'positive' : 'subtle'}>{c.ok ? '✓' : '○'}</span> {t(c.label)}</li>)}
       </ul>
@@ -287,6 +303,7 @@ function AssessmentCard({ draft, result, saving, onSave }: { draft: Draft; resul
         <p className="subtle">{t('Size cap from your numbers: {n} whole shares. Planned risk to the stop: ${r}, before fees and slippage.', { n: a.units, r: num2(a.plannedRisk) })}</p>
       )}
       <p className="hint">{t('The checks test the data you entered; they do not verify the sources or the valuation. A margin against value is not a loss limit.')}</p>
+      </details>
       {!open ? <button className="btn" style={{ width: '100%' }} onClick={() => setOpen(true)}>{t('Record my decision')}</button>
         : <DecisionForm complete={a.complete} saving={saving} onCancel={() => setOpen(false)} onSave={async (d, r, rd) => { await onSave(d, r, rd); setOpen(false) }} />}
     </aside>

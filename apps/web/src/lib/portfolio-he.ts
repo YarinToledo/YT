@@ -138,7 +138,17 @@ export const PORTFOLIO_HE: Record<string, string> = {
   'deposit/withdrawal {v}': 'הפקדה/משיכה {v}',
   'no profit': 'ללא רווח',
   'Cumulative realized P&L over the last {n} days, from {a} to {b}': 'רווח והפסד ממומש מצטבר ב-{n} הימים האחרונים, מ-{a} עד {b}',
-  'Show in side panel': 'הצג בכרטיס הצד',
+  // holdings sections by horizon (UI cleanup 18.12)
+  'Long-term holdings': 'החזקות לטווח ארוך',
+  'Short-term holdings': 'החזקות לטווח קצר',
+  'Holdings without a horizon': 'החזקות ללא טווח השקעה',
+  'Mixed horizons: set one per purchase in the details': 'טווחים מעורבים: יש לקבוע טווח לכל קנייה בפרטים',
+  'Investment horizon': 'טווח השקעה',
+  'Short term': 'טווח קצר',
+  'Unclassified': 'בלי טווח',
+  'Weight within long term': 'משקל מתוך טווח ארוך',
+  'Weight within short term': 'משקל מתוך טווח קצר',
+  'Weight within no horizon': 'משקל מתוך בלי טווח',
   // long-term purchase form (LongTermEntry.tsx)
   'Long-term purchase': 'קנייה לטווח ארוך',
   'A stock or ETF bought to hold. No risk-based sizing and no stop required.': 'מניה או קרן סל שנקנו להחזקה. בלי חישוב גודל לפי סיכון ובלי חובת סטופ.',

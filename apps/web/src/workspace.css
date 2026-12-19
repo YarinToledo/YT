@@ -212,7 +212,7 @@
   gap: 14px;
   align-items: start;
 }
-.portfolio-core, .portfolio-rail {
+.portfolio-core {
   display: grid;
   gap: 14px;
   min-width: 0;
@@ -268,36 +268,10 @@
 }
 .portfolio-donut span { align-content: center; gap: 2px; line-height: 1.1; }
 .portfolio-donut small { font-size: .68rem; font-weight: 500; color: var(--muted); }
-.portfolio-stock { display: grid; gap: 3px; margin: 16px 0; }
-.portfolio-stock strong { font-size: 1.45rem; }
-.portfolio-stock-price { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 5px; }
-.portfolio-research > .btn { display: inline-flex; align-items: center; min-height: 42px; text-decoration: none; }
-.portfolio-watch .card-head { gap: 6px; margin-bottom: 5px; }
-.portfolio-watch ul { padding: 0; margin: 0; list-style: none; }
-.portfolio-watch li + li { border-top: 1px solid var(--line); }
-.portfolio-watch li button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 43px;
-  padding: 5px 8px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text);
-}
-.portfolio-watch li button:hover, .portfolio-watch li button[aria-pressed=true] { background: #312040; }
-.holding-research { font-size: .78rem; }
 
 @media (max-width: 1250px) {
   .portfolio-dashboard .portfolio-insights { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 1010px) {
   .portfolio-dashboard { grid-template-columns: minmax(0, 1fr); }
-  .portfolio-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 550px) {
-  .portfolio-rail { grid-template-columns: minmax(0, 1fr); }
 }

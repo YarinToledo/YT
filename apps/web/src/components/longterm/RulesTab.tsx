@@ -39,7 +39,6 @@ const GROUP_TEXT: Record<string, string> = {
   dividend: 'Dividend',
   stats: 'Sector statistics',
   portfolio: 'Portfolio',
-  options: 'Options',
   review: 'Review',
 }
 /** Leaf labels by their last path segment. */
@@ -104,8 +103,6 @@ const LEAF_TEXT: Record<string, string> = {
   smallCapPctMax: 'Small-company weight to (%)',
   maxSectorPct: 'Cap on one sector (%)',
   requireSectorSpread: 'Spread across sectors',
-  optionsPctMin: 'Options sleeve from (%)',
-  optionsPctMax: 'Options sleeve to (%)',
   stockSleevePctOfTotal: 'Stocks as a share of all savings (%)',
   cashPct: 'Cash (%)',
   type: 'Option type',
@@ -148,7 +145,6 @@ const LEAF_TEXT: Record<string, string> = {
   minStrikeAbovePct: 'Strike above the price, at least (%)',
   maxStrikeAbovePct: 'Strike above the price, at most (%)',
   minPotentialPct: 'Potential to fair value, at least (%)',
-  'exit.mode': 'Open options: level',
   lossAlertPct: 'Loss that asks the question (%)',
   sellOnlyOnFundamentalChange: 'Exit only on a fundamental change',
   expiryReminderDays: 'Expiry reminder (days)',
@@ -225,17 +221,19 @@ export function SourceChips({ src }: { src: string | undefined }) {
 /** Rules tab (spec §5, invest3-merged §7 item 11): the active rule set, every value with its lesson citation or an
  * "Assumption" badge, what version 2 changed from version 1, and your changes from the built-in set. A stored
  * version-1 row keeps its meaning (upgradeV1: the version-2 rules are off for it). Read-only for now. */
+const isVisibleRule = (path: string) => !path.startsWith('options.') && !path.startsWith('portfolio.optionsPct')
+
 export default function RulesTab({ ctx }: { ctx: LtCtx }) {
   const t = useT()
-  const paths = useMemo(() => leafPaths(ctx.criteria), [ctx.criteria])
+  const paths = useMemo(() => leafPaths(ctx.criteria).filter(isVisibleRule), [ctx.criteria])
   const groups = useMemo(() => {
     const m = new Map<string, string[]>()
     for (const p of paths) { const g = p.split('.')[0]; m.set(g, [...(m.get(g) ?? []), p]) }
     return [...m.entries()]
   }, [paths])
   const sourceFormat = useMemo(() => activeCriteria(ctx.data.criteriaRows).sourceFormat, [ctx.data.criteriaRows])
-  const v2Diff = useMemo(() => criteriaDiff(LT_CRITERIA_V1, LT_CRITERIA_V2), [])
-  const ownDiff = useMemo(() => (ctx.criteriaVersion == null ? [] : criteriaDiff(LT_CRITERIA_V2, ctx.criteria)), [ctx.criteria, ctx.criteriaVersion])
+  const v2Diff = useMemo(() => criteriaDiff(LT_CRITERIA_V1, LT_CRITERIA_V2).filter(row => isVisibleRule(row.path)), [])
+  const ownDiff = useMemo(() => (ctx.criteriaVersion == null ? [] : criteriaDiff(LT_CRITERIA_V2, ctx.criteria).filter(row => isVisibleRule(row.path))), [ctx.criteria, ctx.criteriaVersion])
   const assumptions = paths.filter(p => isAssumptionSource(CRITERIA_SOURCES_V2[p])).length
 
   const show = (path: string, v: unknown): string => {

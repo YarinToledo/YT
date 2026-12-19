@@ -21,6 +21,7 @@ import SummarySection from '../components/analyze/SummarySection'
 import PriceSection from '../components/analyze/PriceSection'
 import ReportedData from '../components/analyze/ReportedData'
 import Projections, { type ProjectionsLoad } from '../components/analyze/Projections'
+import StockOutlook from '../components/analyze/StockOutlook'
 import TechnicalSection from '../components/analyze/TechnicalSection'
 
 // The calculators and rule checks carry the long-term rule engine: load them on first use (as the plan pages are).
@@ -197,8 +198,13 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
           )}
 
           {shows('projections') && (
-            <Section id="projections" n={4} title="Projections" note="Estimates and inputs you saved, with their date and how they were entered">
-              <Projections load={projections} onEdit={() => { goTo('value'); requestAnimationFrame(() => document.getElementById('az-inputs')?.scrollIntoView({ block: 'start' })) }} />
+            <Section id="projections" n={4} title="Stock outlook and entry assessment">
+              <StockOutlook key={current} symbol={current} draft={draftFor(research.draft, current)} policy={research.policy}
+                market={data?.symbol === current && !failed ? data : null} />
+              <details className="lt-details">
+                <summary>{t('Saved valuation assumptions')}</summary>
+                <Projections load={projections} onEdit={() => { goTo('value'); requestAnimationFrame(() => document.getElementById('az-inputs')?.scrollIntoView({ block: 'start' })) }} />
+              </details>
             </Section>
           )}
 

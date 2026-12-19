@@ -23,7 +23,7 @@ const { portfolioSnapshot } = await import('../../lib/portfolio')
 const { default: PortfolioHeader } = await import('./PortfolioHeader')
 const { default: AllocationSplit } = await import('./AllocationSplit')
 const { default: AttentionStrip } = await import('./AttentionStrip')
-const { default: HoldingsList, useHoldingQuotes } = await import('./HoldingsList')
+const { default: HoldingsList, useHoldingQuotes, horizonBuckets } = await import('./HoldingsList')
 const { default: HoldingDetail } = await import('./HoldingDetail')
 
 const now = Date.now()
@@ -106,7 +106,7 @@ describe('useHoldingQuotes first paint', () => {
 describe('HoldingsList', () => {
   const prices = (quotes: Record<string, ReturnType<typeof quote>>) => ({ quotes, now, busy: false, failed: false, fetchedAt: now, refresh: async () => {} })
   it('a short row gives the short-sale reason, not "needs a valid price", and shows the symbol price', () => {
-    const trades = [trade({ id: 'l', symbol: 'AAA' }), trade({ id: 's', symbol: 'AAA', direction: 'SHORT', quantity: 3, entry_price: 130 })]
+    const trades = [trade({ id: 's', symbol: 'AAA', direction: 'SHORT', quantity: 3, entry_price: 130 })]
     store.value = { ...store.value, trades }
     const html = render(h(HoldingsList, { prices: prices({ AAA: quote('AAA', 110) }) }))
     const shortRow = html.split('<tr').find(r => r.includes(he('SHORT')) && r.includes('hl-row'))!
@@ -219,5 +219,61 @@ describe('IBKR fallback prices', () => {
     expect(html).toContain('title="HTTP 402"')
     // While the IBKR lookup runs the row says loading, not the error.
     expect(text(render(h(HoldingsList, { prices: { ...prices, fallbackPending: true } })))).toContain(he('Loading price…'))
+  })
+})
+
+describe('UI cleanup 18.12: holdings by horizon, no research rail', () => {
+  const prices = (quotes: Record<string, ReturnType<typeof quote>>) => ({ quotes, now, busy: false, failed: false, fetchedAt: now, refresh: async () => {} })
+  const rows = (html: string) => html.split('<tr').filter(r => r.includes('hl-row'))
+  const toggleBtn = (html: string, label: string) => html.split('<button').find(b => b.includes(`>${label}</button>`)) ?? ''
+  it('classifies per symbol: a SHORT is always short term, mixed purchases stay without a horizon', () => {
+    const b = horizonBuckets([
+      trade({ id: 'l', symbol: 'LLL' }),
+      trade({ id: 's', symbol: 'SSS', investment_horizon: 'SHORT_TERM' }),
+      trade({ id: 'n', symbol: 'NNN', investment_horizon: null }),
+      trade({ id: 'm1', symbol: 'MMM' }),
+      trade({ id: 'm2', symbol: 'MMM', investment_horizon: 'SHORT_TERM' }),
+      trade({ id: 'x', symbol: 'XXX', direction: 'SHORT', investment_horizon: 'LONG_TERM' }),
+      trade({ id: 'c', symbol: 'CCC', status: 'CLOSED' }),
+    ])
+    expect(b.LONG_TERM.map(t => t.id)).toEqual(['l'])
+    expect(b.SHORT_TERM.map(t => t.id).sort()).toEqual(['s', 'x'])
+    expect(b.unclassified.map(t => t.id).sort()).toEqual(['m1', 'm2', 'n'])
+  })
+  it('shows one group at a time behind a toggle; the default is the first group with holdings', () => {
+    store.value = { ...store.value, trades: [trade({ id: 's', symbol: 'SSS', investment_horizon: 'SHORT_TERM' }), trade({ id: 'n', symbol: 'NNN', investment_horizon: null })] }
+    const html = render(h(HoldingsList, { prices: prices({ SSS: quote('SSS', 100), NNN: quote('NNN', 100) }) }))
+    expect(html).toContain('holdings-horizon')
+    expect(rows(html).map(r => r.includes('SSS'))).toEqual([true])
+    expect(toggleBtn(html, he('Short term'))).toContain('aria-pressed="true"')
+  })
+  it('an empty group keeps its toggle, disabled', () => {
+    store.value = { ...store.value, trades: [trade({ symbol: 'LLL' })] }
+    const html = render(h(HoldingsList, { prices: prices({ LLL: quote('LLL', 100) }) }))
+    expect(toggleBtn(html, he('Long term'))).not.toContain('disabled')
+    expect(toggleBtn(html, he('Short term'))).toContain('disabled')
+    expect(toggleBtn(html, he('Unclassified'))).toContain('disabled')
+  })
+  it('weights are computed within the group and labelled so', () => {
+    store.value = { ...store.value, trades: [trade({ id: 'a', symbol: 'AAA' }), trade({ id: 'b', symbol: 'BBB' }), trade({ id: 's', symbol: 'SSS', investment_horizon: 'SHORT_TERM', quantity: 1000 })] }
+    const html = render(h(HoldingsList, { prices: prices({ AAA: quote('AAA', 100), BBB: quote('BBB', 100), SSS: quote('SSS', 100) }) }))
+    expect(text(html)).toContain(he('Weight within long term'))
+    expect(rows(html).every(r => text(r).includes('50.0%'))).toBe(true)
+  })
+  it('the mixed-horizon note shows in the no-horizon group', () => {
+    store.value = { ...store.value, trades: [trade({ id: 'm1', symbol: 'MMM' }), trade({ id: 'm2', symbol: 'MMM', investment_horizon: 'SHORT_TERM' })] }
+    const html = render(h(HoldingsList, { prices: prices({ MMM: quote('MMM', 100) }) }))
+    expect(text(html)).toContain(he('Mixed horizons: set one per purchase in the details'))
+  })
+  it('has no "show in side panel" button', () => {
+    store.value = { ...store.value, trades: [trade({ symbol: 'LLL' })] }
+    const html = render(h(HoldingsList, { prices: prices({ LLL: quote('LLL', 100) }) }))
+    expect(html).not.toContain('holding-research')
+    expect(text(html)).not.toContain(he('Show in side panel'))
+  })
+  it('the portfolio screen no longer has company research or a watchlist', () => {
+    const src = readFileSync(fileURLToPath(new URL('../../pages/Overview.tsx', import.meta.url)), 'utf8')
+    expect(src).not.toMatch(/PortfolioResearch|Company Research|Watchlist|watchlist/)
+    expect(() => readFileSync(fileURLToPath(new URL('./PortfolioResearch.tsx', import.meta.url)), 'utf8')).toThrow()
   })
 })

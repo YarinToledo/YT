@@ -279,6 +279,7 @@ table.expectancy td.mine{outline:2px solid var(--gold);outline-offset:-2px;backg
 .research-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .research-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:16px;align-items:start}
 .research-result{position:sticky;top:16px}
+.research-rules{grid-column:1/-1;display:grid;gap:12px}.rules-verdict p{margin:0}.rules-verdict .hint{margin-top:4px}.research-more{margin:12px 0}
 .hint{color:#8794a2;font-size:11px}
 .bias.neutral{background:#3a3220;color:var(--gold)}
 .company-search{position:relative;margin-top:14px}
@@ -782,6 +783,9 @@ main{padding:36px 40px 64px}.topbar{margin-bottom:32px}.eyebrow{font-size:12px;l
 .lt-swatch.bench1{background:var(--blue)}
 .lt-swatch.bench2{background:repeating-linear-gradient(90deg,var(--green) 0 5px,transparent 5px 8px)}
 
+/* The row toggle only matters on a phone, where the extra columns fold away. */
+.lt-table .lt-more-btn{display:none}
+
 /* Phone: cards instead of table rows, 44px targets. */
 @media(max-width:760px){
   .lt-page .btn,.lt-page .chip,.lt-page select{min-height:44px}
@@ -793,6 +797,8 @@ main{padding:36px 40px 64px}.topbar{margin-bottom:32px}.eyebrow{font-size:12px;l
   .lt-table td::before{content:attr(data-label);color:var(--muted);font-size:12px;text-align:start;flex:0 0 auto}
   .lt-table td.lt-cell-head{display:block;text-align:start;padding-bottom:6px}
   .lt-table td.lt-cell-head::before{content:none}
+  .lt-table tr.lt-row:not(.open) td.lt-more{display:none}
+  .lt-table .lt-more-btn{display:inline-flex;margin-top:6px}
   .lt-table .lt-tags{margin-inline-start:0;margin-top:4px;display:flex}
   .lt-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
   .lt-tile b{font-size:16px}
@@ -1567,3 +1573,6 @@ html[dir=ltr] .scan-row:not([open]) .scan-row-caret{transform:rotate(-90deg)}
 .lt-scan-ticker{font-weight:700}
 .lt-scan-counts{display:flex;flex-wrap:wrap;gap:4px 14px}
 .lt-scan-delta{overflow-wrap:anywhere}
+/* holdings sections by horizon (UI cleanup 18.12) */
+.hl-section+.hl-section{margin-top:14px}
+.hl-section-title{margin:6px 0 6px;font-size:.92rem;font-weight:650;color:var(--muted)}

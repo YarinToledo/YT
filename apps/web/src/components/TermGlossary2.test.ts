@@ -30,13 +30,9 @@ const WIRED: [TermId, string, string][] = [
   ['atr', './analyze/TechnicalSection.tsx', `['ATR (14) · daily range', v(tech.atr)]`],
   ['support_resistance', './analyze/TechnicalSection.tsx', `<dt><LabelTerm label="Nearest support" /></dt>`],
   ['moving_average', './analyze/TechnicalSection.tsx', `<Fragment key={k}><dt><LabelTerm label={k} /></dt>`],
-  ['rel_volume', '../pages/HotStocks.tsx', `<dt><LabelTerm label="Rel. volume" /></dt>`],
-  ['rsi', '../pages/HotStocks.tsx', `<dt><LabelTerm label="RSI" /></dt>`],
-  ['leveraged_etf', '../pages/HotStocks.tsx', `<Term id="leveraged_etf" />`],
   ['sc_swing', './StrategyScanCard.tsx', `<dt><Term id={STRATEGY_TERM[s]}>{t(STRATEGY_TAG[s])}</Term>`],
   ['ssr', './PlanRow.tsx', `{n.key === SHORT_NOTE && <> <Term id="ssr" /></>}`],
   ['win_rate', '../pages/Analytics.tsx', `<div className="metric-label"><LabelTerm label={label} /></div>`],
-  ['drawdown', './longterm/PlanTab.tsx', `<th><Term id="drawdown">{t('Worst year in the course tables')}</Term></th>`],
   ['ttm', './longterm/ValueCard.tsx', `{t('P/E basis: adjusted TTM EPS when typed, else GAAP TTM (assumption). Score and info checks; none of them gates.')} <Term id="ttm" />`],
   ['qqq_spy', './Top10Card.tsx', `<Term id="qqq_spy" />`],
   // The value margin (margin of safety) stays 'margin' in the calculator card; a swap to margin_account fails here (qa on #115).
@@ -88,7 +84,8 @@ describe('Term: the glossary terms the site shows (25 more)', () => {
     const wired = new Set([...WIRED.map(w => w[0]), ...Object.values(LABELS),
       // The six strategies share one place in StrategyScanCard (its STRATEGY_TERM map).
       'sc_swing', 'day_after', 'bollinger', 'gap', 'scm', 'scr'])
-    for (const id of NEW) expect(wired.has(id), id).toBe(true)
+    // Keep definitions for historical data, but do not require the retired risk profile or Hot Stocks page.
+    for (const id of NEW.filter(id => id !== 'drawdown' && id !== 'leveraged_etf')) expect(wired.has(id), id).toBe(true)
     const scan = src('./StrategyScanCard.tsx')
     expect(scan).toContain(`const STRATEGY_TERM: Record<StrategyId, TermId> = { scSwing: 'sc_swing', dayAfter: 'day_after', bollinger: 'bollinger', gap: 'gap', scm: 'scm', scr: 'scr' }`)
   })

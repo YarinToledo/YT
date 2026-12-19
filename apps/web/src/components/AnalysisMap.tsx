@@ -8,7 +8,7 @@ export const SECTION_TEXT: Record<SectionId, string> = {
   summary: 'Summary',
   price: 'Price and chart',
   reported: 'Reported data',
-  projections: 'Projections',
+  projections: 'Stock outlook and entry assessment',
   value: 'My assumptions and value',
   rules: 'Rule checks',
   technical: 'Technical',

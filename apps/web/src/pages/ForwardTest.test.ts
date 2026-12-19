@@ -85,9 +85,11 @@ describe('R numbers in a Hebrew line', () => {
 })
 
 describe('/forward-test: route and navigation', () => {
-  it('sits under Trading, right after the journal', () => {
+  it('stays under Trading independently of the journal', () => {
     const links = WORKSPACE_LINKS['/plan'].map(l => l.to)
-    expect(links[links.indexOf('/journal') + 1]).toBe('/forward-test')
+    expect(links).toContain('/forward-test')
+    expect(links).not.toContain('/journal')
+    expect(navSection('/journal')).toBe('/journal')
     expect(navSection('/forward-test')).toBe('/plan')
     expect(src('../App.tsx')).toMatch(/<Route path="forward-test" element={<Lazy><ForwardTest \/><\/Lazy>} \/>/)
     expect(src('../components/Layout.tsx')).toContain("{ path: '/forward-test', title: 'Forward test', ico: 'analytics' }")

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 // Redesign C2 (Yarin, 18.12: "every page in the same line, not each page its own way"): one shell for every screen but
 // home. The six "board" screens (plan, opportunities, research, analyze, journal, portfolio) had their own top bar, a
-// big picture title and a flat side list; now they get the glass header, the five-group side panel and the bottom nav
+// big picture title and a flat side list; now they get the glass header, the six-link side panel and the bottom nav
 // like the rest.
 vi.mock('../lib/store', () => ({ useStore: () => ({ toast: null, loading: false, error: null, hasData: true, loadedAt: null, retry: () => {}, status: 'ready' }) }))
 vi.mock('./SystemStatus', () => ({ default: () => null }))
@@ -34,9 +34,9 @@ const ROUTES = ['/today', '/plan', '/opportunities', '/opportunities?src=scan', 
   '/long-term', '/alerts', '/settings', '/more', '/positions', '/watch', '/analytics', '/hot', '/agents', '/#portfolio-detail']
 
 describe('one shell for every screen but home (redesign C2)', () => {
-  it('every screen has the same frame: the glass header, the brand, the five-group side panel, the bottom nav, no board parts', () => {
+  it('every screen has the same frame: the glass header, the brand, the six-link side panel, the bottom nav, no board parts', () => {
     const want = frame(at('/risk'))
-    expect(want).toEqual({ shell: 'app ttt-shell', header: true, brand: true, sideLinks: 5, board: false, bottom: true, avatar: true })
+    expect(want).toEqual({ shell: 'app ttt-shell', header: true, brand: true, sideLinks: 6, board: false, bottom: true, avatar: true })
     for (const r of ROUTES) expect(frame(at(r)), r).toEqual(want)
   })
   it('the board screens keep their own titles in the header', () => {

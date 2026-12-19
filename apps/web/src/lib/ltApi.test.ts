@@ -469,7 +469,7 @@ describe('Hebrew (LONGTERM_HE)', () => {
   it('uses the agreed terms', () => {
     expect(LONGTERM_HE['Rule check from the lessons, not a recommendation']).toBe('בדיקת כללים מהשיעורים, לא המלצה')
     expect(LONGTERM_HE.Plan).toBe('תוכנית')
-    expect(LONGTERM_HE.Shortlist).toBe('רשימה מצומצמת')
+    expect(LONGTERM_HE.Shortlist).toBe('מועמדות להשקעה')
     expect([LONGTERM_HE.Must, LONGTERM_HE.Should, LONGTERM_HE.Info, LONGTERM_HE.Off]).toEqual(['חובה', 'רצוי', 'מידע', 'כבוי'])
   })
 })
