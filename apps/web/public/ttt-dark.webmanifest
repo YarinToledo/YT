@@ -1,0 +1,11 @@
+{
+  "name": "TTT",
+  "short_name": "TTT",
+  "id": "/ttt-dark.html",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#100a20",
+  "background_color": "#100a20",
+  "icons": [{"src": "/ttt-dark-512.png", "sizes": "512x512", "type": "image/png"}]
+}

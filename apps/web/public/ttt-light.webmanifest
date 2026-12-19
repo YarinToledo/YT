@@ -1,0 +1,11 @@
+{
+  "name": "TTT",
+  "short_name": "TTT",
+  "id": "/ttt-light.html",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#f6f4ff",
+  "background_color": "#f6f4ff",
+  "icons": [{"src": "/ttt-light-512.png", "sizes": "512x512", "type": "image/png"}]
+}
