@@ -193,6 +193,15 @@ GAP_PER_SIDE = 8      # at most 8 gap-up and 8 gap-down candidates
 PLAN_CAP = 14         # plan symbols polled every 10 minutes, SPY included (spec §1 budget table)
 CYCLE_MAX = 24        # symbols fetched per cycle at most (A)
 DISCOVERY_MAX = 3     # new names checked per discovery run
+# Scanner filters (TWS scanner TagValue filters, names from reqScannerParameters on 18.12). Conservative: they drop only
+# names no rule here can use, and a filter TWS refuses is dropped for that scan (scan()).
+SCAN_MIN_CAP_M = 100  # marketCapAbove1e6 is in millions: below $100M (nano caps) thin, halt-prone names still pass the
+                      # price and volume floor, and no rule here trades them
+GAP_MIN_PCT = 2       # openGapPercAbove / openGapPercBelow (%): the gap job wants a real gap; 2% keeps every name its
+                      # rules could take and drops the 0–1% noise that fills the gap scanners' rows
+DISCOVERY_RVOL = 1.5  # volumeVsAvgAbove on the discovery gainers/losers: a 7% move on below-average volume is not the
+                      # lesson's mover. TWS does not say if the value is a multiple or a percent: 1.5 is meant as a
+                      # multiple; read as 1.5% it passes nearly everything, which only loosens the filter
 PIN_TTL = timedelta(hours=24)       # plan symbols and SPY: the whole day
 ENGINE_TTL = timedelta(minutes=30)  # day-plan watch hints and gap candidates lapse unless renewed (A)
 MOVER_TTL = timedelta(minutes=60)   # discovered movers lapse unless the scanner or day-plan renews them (A)
@@ -329,10 +338,18 @@ class ScanSpec:
     min_price: float = 5
     min_volume: int = 200_000
     rows: int = 50
+    filters: tuple[tuple[str, str], ...] = ()  # extra TWS filters (tag, value); dropped for the scan if TWS refuses them
 
 
-def specs(codes: list[str], rows: int, min_price: float = 5) -> list[ScanSpec]:
-    return [ScanSpec(c, c, min_price, 200_000, rows) for c in codes]
+def scan_tags(spec: ScanSpec, with_filters: bool = True) -> list[TagValue]:
+    # "10", not "10.0": the same form as the tags verified against TWS (probe: priceAbove "1", volumeAbove "200000")
+    tags = [TagValue("priceAbove", f"{spec.min_price:g}"), TagValue("volumeAbove", str(int(spec.min_volume)))]
+    return tags + ([TagValue(t, v) for t, v in spec.filters] if with_filters else [])
+
+
+def specs(codes: list[str], rows: int, min_price: float = 5,
+          filters: tuple[tuple[str, str], ...] = ()) -> list[ScanSpec]:
+    return [ScanSpec(c, c, min_price, 200_000, rows, filters) for c in codes]
 
 
 # lesson3 §4.10: the gainers and losers scanners (price > $10, volume > 500K). The |change| ≥ 7% part is checked on the
@@ -341,25 +358,67 @@ def specs(codes: list[str], rows: int, min_price: float = 5) -> list[ScanSpec]:
 GL_SCANS = [ScanSpec("TOP_PERC_GAIN", "TOP_PERC_GAIN_10", GL_MIN_PRICE, GL_MIN_VOLUME, GL_ROWS),
             ScanSpec("TOP_PERC_LOSE", "TOP_PERC_LOSE", GL_MIN_PRICE, GL_MIN_VOLUME, GL_ROWS)]
 # Gap job (spec §1): the open-gap scanners are not verified against TWS; the %-change ones are.
-GAP_UP_SCANS = specs(["HIGH_OPEN_GAP", "TOP_PERC_GAIN"], 25, GAP_MIN_PRICE)
-GAP_DOWN_SCANS = specs(["LOW_OPEN_GAP", "TOP_PERC_LOSE"], 25, GAP_MIN_PRICE)
+_CAP = ("marketCapAbove1e6", f"{SCAN_MIN_CAP_M:g}")
+GAP_UP_SCANS = specs(["HIGH_OPEN_GAP", "TOP_PERC_GAIN"], 25, GAP_MIN_PRICE,
+                     (_CAP, ("openGapPercAbove", f"{GAP_MIN_PCT:g}")))
+GAP_DOWN_SCANS = specs(["LOW_OPEN_GAP", "TOP_PERC_LOSE"], 25, GAP_MIN_PRICE,
+                       (_CAP, ("openGapPercBelow", f"{-GAP_MIN_PCT:g}")))
+# Discovery (every 10 minutes): the gainers/losers on above-average volume, plus the most volume in the last 5 minutes
+# (a move that starts before it shows ±7%). Same labels as GL_SCANS, so the ±7% side check reads them the same way;
+# GL_SCANS itself stays unfiltered (after-close movers, lesson rule).
+_RVOL = ("volumeVsAvgAbove", f"{DISCOVERY_RVOL:g}")
+DISCOVERY_SCANS = [ScanSpec(s.code, s.label, s.min_price, s.min_volume, s.rows, (_CAP, _RVOL)) for s in GL_SCANS] + \
+                  [ScanSpec("HIGH_STVOLUME_5MIN", "HIGH_STVOLUME_5MIN", GL_MIN_PRICE, GL_MIN_VOLUME, GL_ROWS, (_CAP,))]
+# The after-close scan's $1+ scanners; TOP_OPEN_PERC_LOSE adds the day's biggest drops since the open (one cap for all).
+DAILY_SCANS = ["TOP_PERC_GAIN", "HOT_BY_VOLUME", "MOST_ACTIVE", "TOP_OPEN_PERC_GAIN", "TOP_OPEN_PERC_LOSE"]
 
 
-async def scan(ib: IB, spec: ScanSpec) -> list[Stock]:
+def scan_refused(code: int, msg: str) -> bool:
+    """A TWS error on a scan's reqId that means TWS refused the request (not a data-farm notice or our cancel's echo)."""
+    if 2100 <= code < 2200 or code == 165:
+        return False
+    return not (code == 162 and "scanner subscription cancelled" in (msg or "").lower())
+
+
+async def scan_once(ib: IB, spec: ScanSpec, with_filters: bool) -> tuple[list, list[str]]:
+    """One scanner answer, and the refusals TWS sent for it. ib_async ends a request on most errors, but not on 321
+    (validation: on its warning list), so a refusal also ends the wait here."""
     sub = ScannerSubscription(instrument="STK", locationCode="STK.US.MAJOR", scanCode=spec.code, numberOfRows=spec.rows)
-    # "10", not "10.0": the same form as the tags verified against TWS (probe: priceAbove "1", volumeAbove "200000")
-    tags = [TagValue("priceAbove", f"{spec.min_price:g}"), TagValue("volumeAbove", str(int(spec.min_volume)))]
     # ib.reqScannerDataAsync has no timeout: a scan sent while TWS lost its link to IBKR never finished and froze
     # the whole loop (1 Dec 2026). Same request, with a timeout; the subscription is cancelled either way.
-    data = ib.reqScannerSubscription(sub, [], tags)
-    future = ib.wrapper.startReq(data.reqId, container=data)
+    data = ib.reqScannerSubscription(sub, [], scan_tags(spec, with_filters))
+    req_id = data.reqId
+    future = ib.wrapper.startReq(req_id, container=data)
+    refused: list[str] = []
+
+    def on_error(rid, code, msg, contract=None):
+        if rid == req_id and scan_refused(code, msg):
+            refused.append(f"{code} {msg}")
+            if not future.done():
+                ib.wrapper._endReq(req_id)
+
+    ib.errorEvent += on_error
     try:
         data = await asyncio.wait_for(future, SCAN_TIMEOUT)
     except asyncio.TimeoutError:
-        ib.wrapper._endReq(data.reqId)  # drop the pending entry; a late answer is then ignored
+        ib.wrapper._endReq(req_id)  # drop the pending entry; a late answer is then ignored
         raise TimeoutError(f"no answer in {SCAN_TIMEOUT}s")
     finally:
+        ib.errorEvent -= on_error
         ib.cancelScannerSubscription(data)
+    return list(data), refused
+
+
+async def scan(ib: IB, spec: ScanSpec) -> list[Stock]:
+    """A scanner's stocks. If TWS refuses a scan that carries extra filters, it runs once more with only the price and
+    volume floor, and a warning names the scan and the refusal: a filter TWS does not take loses no names."""
+    data, refused = await scan_once(ib, spec, True)
+    if refused and spec.filters:
+        log.warning("scanner %s (%s): TWS rejected the request with %s (%s); scanning again without them", spec.label,
+                    spec.code, ", ".join(t for t, _ in spec.filters), "; ".join(refused))
+        data, refused = await scan_once(ib, spec, False)
+    if refused:
+        log.warning("scanner %s (%s): TWS rejected the request (%s)", spec.label, spec.code, "; ".join(refused))
     out = []
     for d in data:
         c = d.contractDetails.contract
@@ -368,16 +427,39 @@ async def scan(ib: IB, spec: ScanSpec) -> list[Stock]:
     return out
 
 
-async def scan_many(ib: IB, scans: list[ScanSpec], limit: int,
-                    failed: list[str] | None = None) -> list[tuple[Stock, list[str]]]:
+@dataclass
+class ScanRound:
+    """Scans of one round that share it (the up and down gaps; the after-close scanners and movers): after a timeout
+    in one call, the next calls skip their scanners too."""
+    timed_out: bool = False
+
+
+async def scan_many(ib: IB, scans: list[ScanSpec], limit: int, failed: list[str] | None = None,
+                    rnd: ScanRound | None = None) -> list[tuple[Stock, list[str]]]:
     """Symbols from several scanners (sources merged). The labels of scanners that failed go into `failed`."""
     seen: dict[str, tuple[Stock, list[str]]] = {}
-    for spec in scans:
+    if rnd is not None and rnd.timed_out:
+        log.warning("scanner: skipping %s this round (an earlier scan timed out)", ", ".join(s.label for s in scans))
+        if failed is not None:
+            failed += [s.label for s in scans]
+        return []
+    for i, spec in enumerate(scans):
         try:
             for s in await scan(ib, spec):
                 srcs = seen.setdefault(s.symbol, (s, []))[1]
                 if spec.label not in srcs:
                     srcs.append(spec.label)
+        except TimeoutError as e:
+            # No answer in SCAN_TIMEOUT means the data farm or the line is down (18.12: every timeout came with a
+            # farm/connection drop): the next scanners would wait as long for nothing, so they wait for the next round.
+            rest = [s.label for s in scans[i + 1:]]
+            log.warning("scanner %s failed: %s%s", spec.label, e,
+                        f"; skipping {', '.join(rest)} this round" if rest else "")
+            if failed is not None:
+                failed += [spec.label] + rest
+            if rnd is not None:
+                rnd.timed_out = True
+            break
         except Exception as e:
             log.warning("scanner %s failed: %s", spec.label, e)
             if failed is not None:
@@ -1064,9 +1146,9 @@ async def new_daily_scan(ib: IB, today: date, keep: list[str] | None = None) -> 
     """After the close: the symbols to fetch. TWS scanners (stocks from $1), the lesson-3 gainers and losers, the index
     ETFs, your extra symbols, the day plan's `keep` symbols and recent big movers (at most MOVERS_CAP that no other
     source brought in, newest first)."""
-    found = await scan_many(ib, specs(["TOP_PERC_GAIN", "HOT_BY_VOLUME", "MOST_ACTIVE", "TOP_OPEN_PERC_GAIN"], 50, 1),
-                            DAILY_CANDIDATES)
-    movers = await scan_many(ib, GL_SCANS, 2 * GL_ROWS)
+    rnd = ScanRound()
+    found = await scan_many(ib, specs(DAILY_SCANS, 50, 1), DAILY_CANDIDATES, rnd=rnd)
+    movers = await scan_many(ib, GL_SCANS, 2 * GL_ROWS, rnd=rnd)
     pool: dict[str, tuple[Stock, list[str]]] = {}
     tagged = [(c, s) for c, src in found + movers for s in src]
     tagged += [(stock(s), "INDEX") for s in DAILY_ALWAYS] + [(stock(s), "WATCH") for s in DAILY_EXTRA]
@@ -1253,8 +1335,9 @@ def priority(d: Day, sym: str) -> int:
 
 
 async def gap_candidates(ib: IB, failed: list[str] | None = None) -> list[tuple[Stock, list[str]]]:
-    up = await scan_many(ib, GAP_UP_SCANS, GAP_PER_SIDE, failed)
-    down = await scan_many(ib, GAP_DOWN_SCANS, GAP_PER_SIDE, failed)
+    rnd = ScanRound()
+    up = await scan_many(ib, GAP_UP_SCANS, GAP_PER_SIDE, failed, rnd)
+    down = await scan_many(ib, GAP_DOWN_SCANS, GAP_PER_SIDE, failed, rnd)
     seen: dict[str, tuple[Stock, list[str]]] = {}
     for c, src in up + down:
         seen.setdefault(c.symbol, (c, src))
@@ -1402,10 +1485,11 @@ async def job_final(ib: IB, d: Day, now: datetime) -> None:
 
 
 async def job_discovery(ib: IB, d: Day, now: datetime) -> None:
-    """Every 10 minutes: the gainers/losers scan (lesson3 §4.10). New names get one row; movers of ±8% from the
+    """Every 10 minutes: the gainers/losers scan (lesson3 §4.10), on above-average volume, plus the 5-minute volume
+    leaders (DISCOVERY_SCANS). New names get one row; movers of ±8% from the
     previous close (Spring, Reversal) join the focus for an hour, renewed while the scanner still lists them. Every
     checked name waits RECHECK before it is checked again, so names that pass 7% but not 8% do not take every run."""
-    found = await scan_many(ib, GL_SCANS, 2 * GL_ROWS)
+    found = await scan_many(ib, DISCOVERY_SCANS, 3 * GL_ROWS)
     for c, _ in found:
         if d.focus.source(c.symbol) == "mover":
             d.focus.extend(c.symbol, now, MOVER_TTL)

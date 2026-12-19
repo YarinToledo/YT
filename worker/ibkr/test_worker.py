@@ -1223,5 +1223,246 @@ class ConnStateTests(unittest.TestCase):
             self.assertIn("state = beat_state(ok, tws, current_conn(tws))", fh.read())
 
 
+class FakeScanEvent:
+    """eventkit.Event stand-in: += / -= / emit."""
+
+    def __init__(self) -> None:
+        self.handlers: list = []
+
+    def __iadd__(self, h):
+        self.handlers.append(h)
+        return self
+
+    def __isub__(self, h):
+        self.handlers.remove(h)
+        return self
+
+    def emit(self, *args) -> None:
+        for h in list(self.handlers):
+            h(*args)
+
+
+class FakeScanIB:
+    """TWS for scan(): a subscription that carries any tag in `reject` gets error `code` for its reqId (and, like ib_async
+    with RaiseRequestErrors off, no rows); any other subscription answers with `symbols`."""
+
+    def __init__(self, symbols: list[str], reject: set[str] = frozenset(), code: int = 321) -> None:
+        self.symbols, self.reject, self.code = symbols, set(reject), code
+        self.errorEvent = FakeScanEvent()
+        self.sent: list[list[tuple[str, str]]] = []
+        self.cancelled: list[int] = []
+        self.futures: dict[int, asyncio.Future] = {}
+        self.containers: dict[int, list] = {}
+        self.wrapper = self
+
+    def reqScannerSubscription(self, sub, opts, tags):
+        req_id = len(self.sent) + 1
+        self.sent.append([(t.tag, t.value) for t in tags])
+        data = worker.ScannerSubscription()  # anything with a reqId; scan() only reads .reqId and iterates the rows
+        rows = []
+        loop = asyncio.get_running_loop()
+        if any(t.tag in self.reject for t in tags):
+            loop.call_soon(self._reject, req_id)
+        else:
+            for sym in self.symbols:
+                c = worker.Stock(sym, "SMART", "USD", primaryExchange="NASDAQ")
+                rows.append(mock.Mock(contractDetails=mock.Mock(contract=c)))
+            loop.call_soon(self._end, req_id, rows)
+        holder = mock.Mock(reqId=req_id)
+        holder.__iter__ = lambda self_: iter(rows)
+        return holder
+
+    def startReq(self, req_id, container=None):
+        fut = asyncio.get_running_loop().create_future()
+        self.futures[req_id], self.containers[req_id] = fut, container
+        return fut
+
+    def _reject(self, req_id) -> None:
+        # ib_async (RaiseRequestErrors off): an error ends the request with what it has, then emits errorEvent; 321 is
+        # on its warning list, so that one only emits errorEvent and the request stays open
+        if self.code != 321:
+            self._endReq(req_id)
+        self.errorEvent.emit(req_id, self.code, "Error validating request: unknown filter", None)
+
+    def _end(self, req_id, rows) -> None:
+        self._endReq(req_id)
+
+    def _endReq(self, req_id, result=None, success=True) -> None:
+        fut = self.futures.pop(req_id, None)
+        if fut is not None and not fut.done():
+            fut.set_result(self.containers.pop(req_id))
+
+    def cancelScannerSubscription(self, data) -> None:
+        self.cancelled.append(data.reqId)
+
+
+class ScannerExpandTests(unittest.TestCase):
+    """Scanner filters (TagValue), the added scan codes, the timeout skip and the rejected-filter fallback."""
+
+    def setUp(self):
+        p = mock.patch.object(worker, "SCAN_TIMEOUT", 2)  # a scan that waits for its timeout fails fast here
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_tags_add_the_spec_filters_after_price_and_volume(self):
+        spec = worker.ScanSpec("X", "X", 10, 500_000, 15, filters=(("marketCapAbove1e6", "100"),))
+        self.assertEqual([(t.tag, t.value) for t in worker.scan_tags(spec)],
+                         [("priceAbove", "10"), ("volumeAbove", "500000"), ("marketCapAbove1e6", "100")])
+
+    def test_tags_without_filters_stay_as_before(self):
+        spec = worker.ScanSpec("X", "X", 5, 200_000, 25)
+        self.assertEqual([(t.tag, t.value) for t in worker.scan_tags(spec)], [("priceAbove", "5"), ("volumeAbove", "200000")])
+
+    def test_gap_scans_filter_on_gap_and_market_cap(self):
+        cap = ("marketCapAbove1e6", f"{worker.SCAN_MIN_CAP_M:g}")
+        for s in worker.GAP_UP_SCANS:
+            self.assertIn(cap, s.filters)
+            self.assertIn(("openGapPercAbove", f"{worker.GAP_MIN_PCT:g}"), s.filters)
+        for s in worker.GAP_DOWN_SCANS:
+            self.assertIn(cap, s.filters)
+            self.assertIn(("openGapPercBelow", f"{-worker.GAP_MIN_PCT:g}"), s.filters)
+
+    def test_discovery_scans_filter_and_add_the_5_minute_volume_scan(self):
+        codes = [s.code for s in worker.DISCOVERY_SCANS]
+        self.assertEqual(codes, ["TOP_PERC_GAIN", "TOP_PERC_LOSE", "HIGH_STVOLUME_5MIN"])
+        for s in worker.DISCOVERY_SCANS:
+            self.assertIn(("marketCapAbove1e6", f"{worker.SCAN_MIN_CAP_M:g}"), s.filters)
+            self.assertEqual((s.min_price, s.min_volume), (worker.GL_MIN_PRICE, worker.GL_MIN_VOLUME))
+        for s in worker.DISCOVERY_SCANS[:2]:
+            self.assertIn(("volumeVsAvgAbove", f"{worker.DISCOVERY_RVOL:g}"), s.filters)
+        # the lesson's gainers/losers labels stay, so the ±7% side check still applies
+        self.assertEqual([s.label for s in worker.DISCOVERY_SCANS[:2]], [s.label for s in worker.GL_SCANS])
+        self.assertFalse(any(s.filters for s in worker.GL_SCANS))  # the after-close movers keep the plain lesson scan
+
+    def test_discovery_uses_the_discovery_scans(self):
+        scan = mock.AsyncMock(return_value=[])
+        day = worker.new_day(DAY, calendar(), at(DAY, "10:00:00"), day_plan_on=False)
+        with mock.patch.object(worker, "scan_many", scan), mock.patch.object(worker, "push", mock.AsyncMock()), \
+                mock.patch.object(worker, "want_types", mock.Mock()):
+            run(worker.job_discovery(None, day, at(DAY, "10:00:00")))
+        self.assertIs(scan.call_args.args[1], worker.DISCOVERY_SCANS)
+        self.assertEqual(scan.call_args.args[2], 3 * worker.GL_ROWS)
+
+    def test_after_close_scan_adds_the_open_losers(self):
+        scan = mock.AsyncMock(side_effect=[[], []])
+        with mock.patch.object(worker, "scan_many", scan), mock.patch.object(worker, "load_movers", return_value=[]):
+            run(worker.new_daily_scan(None, DAY, []))
+        first = scan.call_args_list[0]
+        self.assertIn("TOP_OPEN_PERC_LOSE", [s.code for s in first.args[1]])
+        self.assertEqual(first.args[2], worker.DAILY_CANDIDATES)  # still one cap for all the $1+ scanners
+
+    def test_scan_many_skips_the_rest_after_a_timeout(self):
+        specs = worker.specs(["A1", "A2", "A3"], 10)
+        scan = mock.AsyncMock(side_effect=TimeoutError("no answer in 45s"))
+        failed: list[str] = []
+        with mock.patch.object(worker, "scan", scan), self.assertLogs("worker", "WARNING") as logs:
+            out = run(worker.scan_many(None, specs, 10, failed))
+        self.assertEqual(out, [])
+        self.assertEqual(scan.await_count, 1)
+        self.assertEqual(failed, ["A1", "A2", "A3"])
+        self.assertTrue(any("skipping A2, A3" in m for m in logs.output))
+
+    def test_scan_many_merges_duplicates_and_caps(self):
+        specs = worker.specs(["A1", "A2"], 10)
+        lists = {"A1": [worker.stock("X"), worker.stock("Y")], "A2": [worker.stock("Y"), worker.stock("Z")]}
+        with mock.patch.object(worker, "scan", mock.AsyncMock(side_effect=lambda ib, s: lists[s.code])):
+            out = run(worker.scan_many(None, specs, 2))
+        self.assertEqual([(c.symbol, src) for c, src in out], [("Y", ["A1", "A2"]), ("X", ["A1"])])
+
+    def test_rejected_filter_scans_again_without_it(self):
+        ib = FakeScanIB(["AAA", "BBB"], reject={"volumeVsAvgAbove"})
+        spec = worker.ScanSpec("TOP_PERC_GAIN", "T", 10, 500_000, 15,
+                               filters=(("marketCapAbove1e6", "100"), ("volumeVsAvgAbove", "1.5")))
+        with self.assertLogs("worker", "WARNING") as logs:
+            out = run(worker.scan(ib, spec))
+        self.assertEqual([c.symbol for c in out], ["AAA", "BBB"])
+        self.assertEqual(ib.sent[1], [("priceAbove", "10"), ("volumeAbove", "500000")])
+        self.assertEqual(ib.cancelled, [1, 2])
+        self.assertFalse(ib.errorEvent.handlers)
+        self.assertTrue(any("rejected" in m and "TOP_PERC_GAIN" in m for m in logs.output))
+
+    def test_rejected_filter_with_an_error_code_ib_async_ends(self):
+        ib = FakeScanIB(["AAA"], reject={"marketCapAbove1e6"}, code=162)
+        spec = worker.ScanSpec("X", "X", filters=(("marketCapAbove1e6", "100"),))
+        with self.assertLogs("worker", "WARNING"):
+            out = run(worker.scan(ib, spec))
+        self.assertEqual([c.symbol for c in out], ["AAA"])
+        self.assertEqual(len(ib.sent), 2)
+
+    def test_scan_without_filters_is_not_sent_twice(self):
+        ib = FakeScanIB(["AAA"], reject={"priceAbove"})
+        with self.assertLogs("worker", "WARNING"):
+            out = run(worker.scan(ib, worker.ScanSpec("X", "X")))
+        self.assertEqual(out, [])
+        self.assertEqual(len(ib.sent), 1)
+
+    def test_warnings_and_cancel_echoes_do_not_count_as_rejection(self):
+        ib = FakeScanIB(["AAA"])
+        spec = worker.ScanSpec("X", "X", filters=(("marketCapAbove1e6", "100"),))
+        orig = ib.reqScannerSubscription
+
+        def send(sub, opts, tags):
+            h = orig(sub, opts, tags)
+            asyncio.get_running_loop().call_soon(ib.errorEvent.emit, h.reqId, 2106, "HMDS data farm connection is OK", None)
+            asyncio.get_running_loop().call_soon(ib.errorEvent.emit, 999, 321, "someone else's request", None)
+            return h
+
+        ib.reqScannerSubscription = send
+        out = run(worker.scan(ib, spec))
+        self.assertEqual([c.symbol for c in out], ["AAA"])
+        self.assertEqual(len(ib.sent), 1)
+
+
+    def test_165_and_the_cancel_echo_on_the_same_request_are_not_refusals(self):
+        ib = FakeScanIB(["AAA"])
+        spec = worker.ScanSpec("X", "X", filters=(("marketCapAbove1e6", "100"),))
+        orig = ib.reqScannerSubscription
+
+        def send(sub, opts, tags):
+            h = orig(sub, opts, tags)
+            loop = asyncio.get_running_loop()
+            loop.call_soon(ib.errorEvent.emit, h.reqId, 165, "Historical Market Data Service query message", None)
+            loop.call_soon(ib.errorEvent.emit, h.reqId, 162, "Historical Market Data Service error message:API scanner subscription cancelled: 5", None)
+            return h
+
+        ib.reqScannerSubscription = send
+        out = run(worker.scan(ib, spec))
+        self.assertEqual([c.symbol for c in out], ["AAA"])
+        self.assertEqual(len(ib.sent), 1)
+
+    def test_refused_twice_sends_two_requests_and_no_more(self):
+        ib = FakeScanIB(["AAA"], reject={"priceAbove"})
+        spec = worker.ScanSpec("X", "X", filters=(("marketCapAbove1e6", "100"),))
+        with self.assertLogs("worker", "WARNING") as logs:
+            out = run(worker.scan(ib, spec))
+        self.assertEqual(out, [])
+        self.assertEqual(len(ib.sent), 2)
+        self.assertEqual(ib.cancelled, [1, 2])
+        self.assertEqual(sum("rejected" in m for m in logs.output), 2)
+
+    def test_a_timeout_in_the_up_gaps_skips_the_down_gaps(self):
+        scan = mock.AsyncMock(side_effect=TimeoutError("no answer in 45s"))
+        failed: list[str] = []
+        with mock.patch.object(worker, "scan", scan), self.assertLogs("worker", "WARNING"):
+            out = run(worker.gap_candidates(None, failed))
+        self.assertEqual(out, [])
+        self.assertEqual(scan.await_count, 1)
+        self.assertEqual(failed, [s.label for s in worker.GAP_UP_SCANS + worker.GAP_DOWN_SCANS])
+
+    def test_a_timeout_in_the_daily_scan_skips_the_movers(self):
+        scan = mock.AsyncMock(side_effect=TimeoutError("no answer in 45s"))
+        with mock.patch.object(worker, "scan", scan), mock.patch.object(worker, "load_movers", return_value=[]), \
+                self.assertLogs("worker", "WARNING"):
+            run(worker.new_daily_scan(None, DAY, []))
+        self.assertEqual(scan.await_count, 1)
+
+    def test_a_new_round_scans_again_after_an_earlier_timeout(self):
+        scan = mock.AsyncMock(side_effect=[TimeoutError("no answer"), [worker.stock("AAA")]])
+        with mock.patch.object(worker, "scan", scan), self.assertLogs("worker", "WARNING"):
+            run(worker.scan_many(None, worker.specs(["A1"], 10), 10))
+            out = run(worker.scan_many(None, worker.specs(["A1"], 10), 10))
+        self.assertEqual([c.symbol for c, _ in out], ["AAA"])
+
+
 if __name__ == "__main__":
     unittest.main()
