@@ -1,3 +1,4 @@
+import Pulse from "./pulse/Pulse"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
@@ -34,13 +35,15 @@ function Lazy({ children }: { children: ReactNode }) {
   return <Suspense fallback={<div className="subtle">{t('Loading…')}</div>}>{children}</Suspense>
 }
 
-function Shell({ email }: { email: string | null }) {
+function Shell({ email, expired = false }: { email: string | null, expired?: boolean }) {
   return (
     <StoreProvider>
+      {!expired && <Pulse />}
       <Routes>
         {/* The JARVIS floating window (docs/team/jarvis-interface.md §11): read-only, no navigation or header. */}
         <Route path="mini" element={<Lazy><Mini /></Lazy>} />
         <Route element={<Layout email={email} />}>
+          <Route path="dashboard" element={null} />
           <Route index element={<Overview />} />
           {/* /positions merged into the portfolio screen ("More in the portfolio", opened by #open-positions). */}
           <Route path="positions" element={<Navigate to={{ pathname: '/', hash: '#open-positions' }} replace />} />
@@ -92,7 +95,7 @@ function AuthGate() {
       {/* inert while the sign-in dialog is open: nothing behind it can be reached or saved without a session. */}
       <div className="auth-shell" {...(screen.expired ? { inert: '', 'aria-hidden': true } : {})}>
         {/* key: remount the store when the user changes so no data leaks between sessions */}
-        <Shell key={screen.user.id} email={screen.user.email} />
+        <Shell key={screen.user.id} expired={screen.expired} email={screen.user.email} />
       </div>
       {screen.expired && <Login expired />}
     </>

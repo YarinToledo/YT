@@ -1,0 +1,38 @@
+:root[data-appearance=gold]{--tt-ground:#0c0913;--tt-edge:#ead6ff2c;--tt-layer:linear-gradient(135deg,#251d32,#14101e);--tt-hot:#ffce81;--tt-purple:#d29aff;--tt-surface:#1b1526}
+html[data-appearance] .ttt-shell .topbar::before{background-size:auto 277%;background-position:55% 14.15%;mask-image:linear-gradient(90deg,transparent 32%,black 45%,black 55%,transparent 66%);opacity:.9}
+html[data-appearance] .ttt-shell .topbar{background:radial-gradient(ellipse at 48% 80%,var(--tt-wash-color),transparent 65%),var(--tt-layer)!important}
+:root{--tt-wash-color:#582c71}
+:root[data-appearance=glass]{--tt-wash-color:#dac8ff}
+html[data-appearance] .ttt-shell :is(.board-lockup b,.ttt-home-brand b){color:var(--tt-hot)!important;-webkit-text-fill-color:currentColor}
+html[data-appearance] .ttt-shell :is(.page-title,.card-title,h2,h3,.board-lockup,.primary-nav a){font-family:Arial,sans-serif!important;letter-spacing:normal}
+@media(max-width:760px){html[data-appearance] .ttt-shell .topbar::before{opacity:.16}}
+html[data-appearance] .ttt-shell .topbar::before{display:none}
+.bullart{position:absolute;inset:0;pointer-events:none;background:var(--tt-art) right 14.15%/210% 277% no-repeat;width:30%;left:34%;mask-image:linear-gradient(90deg,transparent,black 24%,black 78%,transparent);opacity:.94}
+html[data-appearance] .ttt-shell .topbar .page-title{outline:none;text-shadow:none;font-size:clamp(22px,2vw,34px)!important}
+html[data-appearance] .ttt-shell .topbar .topbar-left{max-width:36%}
+html[data-appearance] .ttt-shell .topbar .top-actions{margin-inline-start:auto}
+html[data-appearance] .ttt-shell .topbar .sys-note{color:var(--tt-sub);background:none;border:none}
+html[data-appearance] .ttt-shell .avatar{background:var(--tt-layer);color:var(--tt-hot)}
+html[data-appearance] .ttt-shell .btn:not(.secondary,.ghost,.danger),html[data-appearance] .ttt-shell :is(.tabs,.lt-tabs,.res-kind-tabs,.primary-nav,.workspace-context-nav,.bottom-nav) :is(.active,[aria-selected=true],[aria-current=page]){color:#fff!important;background:var(--pill)!important}
+html[data-appearance] .ttt-shell :is(.primary-nav,.bottom-nav) a.active .ico{color:white}
+html[data-appearance] .ttt-shell{--glass-shadow:0 5px 22px #240e5110!important;--font-ui:Arial,sans-serif!important;--cyan:var(--tt-purple)!important;--neon:var(--tt-hot)!important;--board-panel:var(--tt-surface)!important}
+@media(max-width:1000px){
+html[data-appearance] .ttt-shell .ttt-workspace .topbar{display:flex!important;flex-wrap:wrap!important;gap:6px;padding:12px;min-height:84px}
+html[data-appearance] .ttt-shell .topbar .topbar-left{max-width:none;flex:1 0 145px}
+html[data-appearance] .ttt-shell .topbar .top-actions{flex-wrap:wrap;max-width:100%}
+html[data-appearance] .ttt-shell .topbar .page-title{font-size:20px!important}
+html[data-appearance] .ttt-shell .topbar .sys-note,.bullart{display:none}
+html[data-appearance] .ttt-shell .bottom-nav{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:2px;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+html[data-appearance] .ttt-shell .bottom-nav a{min-width:0;padding:5px 0!important;font-size:11px;white-space:nowrap}
+}
+@media(min-width:761px){html[data-appearance] .ttt-shell .bottom-nav{display:none!important}}
+html[data-appearance] .ttt-shell .bullart{right:auto;left:33%;width:32%;background-size:211% 277%;mask-image:linear-gradient(90deg,transparent 2%,black 24%,black 78%,transparent 100%)}
+@media(max-width:760px){
+html[data-appearance] .ttt-shell .ttt-workspace .topbar{padding-block-start:84px!important;overflow:hidden}
+html[data-appearance] .ttt-shell .bullart{display:block;top:0;left:15%;width:70%;height:82px;mask-image:radial-gradient(ellipse,#000 44%,transparent 73%)}
+}
+html[data-appearance] .ttt-shell .sidebar .board-lockup span{color:var(--tt-sub);font:700 11px Arial}
+html[data-appearance] .ttt-shell .primary-nav a.active .ico,html[data-appearance] .ttt-shell .bottom-nav a.active svg{color:white!important}
+html[data-appearance] .ttt-shell .bullart,.tt-stage .tt-sky::before{background-position:right 14.15%;background-repeat:no-repeat}
+.tt-stage .tt-sky::before{background-size:100% 277%}
+@media(max-width:680px){.tt-stage .tt-sky::before{background-size:215% 277%}}

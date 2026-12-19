@@ -1,3 +1,4 @@
+import { Appearance } from "./Appearance"
 import type { Ref } from 'react'
 import { Link } from 'react-router-dom'
 import { LangToggle, useLang } from '../../lib/i18n'
@@ -21,7 +22,7 @@ export default function HomeMasthead({ headingRef }: { headingRef: Ref<HTMLHeadi
             </Link>
           ))}
         </nav>
-        <div className="ttt-home-tools"><LangToggle /></div>
+        <div className="ttt-home-tools"><Appearance /><LangToggle /></div>
       </header>
       <div className="ttt-home-service"><SystemStatus compact /></div>
     </>
