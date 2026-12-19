@@ -273,6 +273,13 @@ export function heldFromTrades(rows: TradeLot[]): HeldName[] {
 }
 
 /** prefs.top10.symbols and prefs.ltExtras (account_settings.prefs), symbols only. */
+export function pricePins(prefs: unknown): string[] {
+  const pins = (prefs as {ltPins?: {include?: unknown; exclude?: unknown}} | null)?.ltPins
+  if (!Array.isArray(pins?.include)) return []
+  const excluded = new Set(Array.isArray(pins.exclude) ? pins.exclude : [])
+  return [...new Set(pins.include.filter(isSymbol))].filter(s => !excluded.has(s)).slice(0, 50)
+}
+
 export function prefSymbols(prefs: unknown): { top10: string[]; extras: string[] } {
   const p = (prefs && typeof prefs === 'object' ? prefs : {}) as { top10?: { symbols?: unknown }; ltExtras?: unknown }
   const list = (v: unknown, max: number) => (Array.isArray(v) ? [...new Set(v.filter(isSymbol))].slice(0, max) : [])

@@ -1,6 +1,6 @@
 import { isDemo, supabase } from './data'
 import { assess, positive, type Draft, type Policy } from './research/engine'
-import type { MarketData } from './market'
+export type EntryMarket = {symbol:string; profile:{currency?:string|null}|null;bars:ReadonlyArray<{date:string;close:number}>}
 import type { StockOutlook } from './outlookTypes'
 export type { StockOutlook }
 
@@ -29,7 +29,7 @@ export type EntryCheck =
 
 /** Decision support only: analyst ratings never choose an entry. Compare a dated close with the owner's
  * saved conservative fair value, with no new buffer assumed by the app. Even a match warrants review. */
-export function entryCheck(draft: Draft | null, policy: Policy | null, market: MarketData | null, now = Date.now()): EntryCheck {
+export function entryCheck(draft: Draft | null, policy: Policy | null, market: EntryMarket | null, now = Date.now()): EntryCheck {
   const bar = market?.bars[(market?.bars.length ?? 0) - 1]
   const currency = market?.profile?.currency?.toUpperCase()
   const dayMs = Date.parse((bar?.date ?? '').slice(0, 10))

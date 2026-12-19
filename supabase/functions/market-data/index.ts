@@ -361,7 +361,7 @@ Deno.serve(async (req: Request) => {
   if (body?.outlook !== undefined) {
     const symbol = typeof body.outlook === 'string' ? body.outlook.trim().toUpperCase() : ''
     if (!/^[A-Z0-9.\-]{1,12}$/.test(symbol)) return json({ error: 'Invalid symbol' }, 400)
-    return json(await loadStockOutlook(symbol, Deno.env.get('FMP_API_KEY') ?? undefined, Deno.env.get('SEC_USER_AGENT') ?? undefined))
+    return json(await loadStockOutlook(symbol, Deno.env.get('FMP_API_KEY') ?? undefined, Deno.env.get('SEC_USER_AGENT') ?? undefined, fetch, new Date(), Deno.env.get('FINNHUB_API_KEY') || undefined))
   }
 
   // Company research is independent of FMP, price history and trade sizing.

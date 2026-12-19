@@ -93,3 +93,12 @@ describe('stock outlook edge sources', () => {
     expect(vi.mocked(fetcher).mock.calls.filter(([u]) => String(u).endsWith('release.htm'))).toHaveLength(1)
   })
 })
+
+it('uses only a recent matching Finnhub row if the primary rating source is down',async()=>{
+ const f:typeof fetch=async url=>String(url).includes('finnhub.io')?Response.json([
+  {...grade,period:'2026-11-01'}, {...grade,period:'2026-12-01'}, {...grade,symbol:'OTHER',period:'2026-12-10'}
+ ]):new Response('',{status:403})
+ const o=await loadStockOutlook('ACME','key',undefined,f,new Date('2026-12-19Z'),'fallback')
+ expect(o.analysts.data).toMatchObject({provider:'Finnhub',period:'2026-12-01',counts:{hold:3}})
+ expect((await loadStockOutlook('ACME','key',undefined,f,new Date('2027-05-01Z'),'fallback')).analysts.data).toBeNull()
+})

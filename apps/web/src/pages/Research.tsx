@@ -1,3 +1,5 @@
+import {supabase} from '../lib/data'
+import {validClose} from '../lib/researchClose'
 import WorkspaceTabs from '../components/living/WorkspaceTabs'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -118,6 +120,24 @@ function ResearchTab({ draft, setDraft, policy, onSaved, initialQuery }: { draft
   const [saving, setSaving] = useState(false)
   // The outlook, the thesis and the rules line call the server: they get the symbol only once typing stops.
   const symbol = useDebounced(draft.ticker.trim().toUpperCase())
+  const [stored,setStored]=useState<ReturnType<typeof validClose>>(null)
+  const he=useLang().lang==='he'
+  useEffect(()=>{
+    setStored(null)
+    if(!supabase||draft.isDemo||!/^[A-Z0-9.-]{1,12}$/.test(symbol))return
+    let active=true
+    const db=supabase
+    const read=async()=>{
+      try{
+        const {data}=await db.from('lt_prices').select('symbol,day,close').eq('symbol',symbol).order('day',{ascending:false}).limit(1).maybeSingle()
+        if(active)setStored(validClose(symbol,data,Date.now()))
+      }catch{if(active)setStored(null)}
+    }
+    void read()
+    const timer=setInterval(read,300000)
+    return ()=>{active=false;clearInterval(timer)}
+  },[symbol,draft.isDemo])
+  const close=stored?.symbol===draft.ticker.trim().toUpperCase()&&!draft.isDemo?stored:null
   const set = (k: keyof Draft, v: string) => {
     const next = { ...draft, [k]: v }
     // Editing the identity drops the loaded company data; editing price/date drops the provider quote.
@@ -152,7 +172,7 @@ function ResearchTab({ draft, setDraft, policy, onSaved, initialQuery }: { draft
       )}
       {draft.mode === 'investment' && symbol && !draft.isDemo && (
         <article className="card research-rules">
-          <StockOutlook key={symbol} symbol={symbol} draft={draft} policy={policy} market={null} />
+          <StockOutlook key={symbol} symbol={symbol} draft={draft} policy={policy} market={close?{symbol:close.symbol,profile:{currency:'USD'},bars:[{date:close.day,close:close.close}]}:null} />
           <Suspense fallback={<p className="subtle">{t('Checking the rules…')}</p>}>
             <RulesVerdictLine symbol={symbol} />
           </Suspense>
@@ -176,7 +196,7 @@ function ResearchTab({ draft, setDraft, policy, onSaved, initialQuery }: { draft
             setDraft(applyCompany(draft, payload, replacing)); setResult(null)
             return { status: 'Company details and available data were filled in. Each figure shows its period and source.' }
           }} />
-        {draft.companyData && <CompanyFacts company={draft.companyData} quote={draft.quote} onRefresh={payload => setDraft(applyCompany(draft, payload, false))} />}
+        {draft.companyData && <CompanyFacts company={draft.companyData} quote={draft.quote} savedClose={close} onRefresh={payload => setDraft(applyCompany(draft, payload, false))} />}
         {draft.ticker.trim() && (
           <p className="az-crosslink">
             <Link to={`/analyze?s=${encodeURIComponent(draft.ticker.trim().toUpperCase())}`}>{t('Open the full stock analysis for {s}', { s: `\u2066${draft.ticker.trim().toUpperCase()}\u2069` })}</Link>
@@ -195,6 +215,11 @@ function ResearchTab({ draft, setDraft, policy, onSaved, initialQuery }: { draft
           {field('ticker', 'Symbol', { dir: 'ltr', maxLength: 20, placeholder: 'NVDA', autoCapitalize: 'characters' })}
           {field('company', 'Company name', { maxLength: 120 })}
           {field('horizon', 'Decision horizon', { placeholder: t('e.g. 5 years') })}
+          {close && <div className="field full">
+            <strong>{he?'שער סגירה שמור':'Saved close'} · IBKR · <bdi>{close.symbol} ${close.close.toFixed(2)} · {close.day}</bdi></strong>
+            <span className="hint">{he?'מחיר סגירה בדולרים. שימוש בו יעדכן את המחיר והתאריך בטיוטה.':'USD close. Applying updates the price and date in your draft.'}</span>
+            <button type="button" className="btn secondary sm" onClick={()=>setDraft({...draft, price:String(close.close),asOf:close.local,quote:null})}>{he?'שימוש בשער הסגירה':'Use closing price'}</button>
+          </div>}
           {field('price', 'Price per share ($)', { ...num, placeholder: t('not entered') })}
           {field('shares', 'Number of shares', { ...num, placeholder: t('how many you buy') })}
           {positive(draft.shares) != null && positive(draft.price) != null && (

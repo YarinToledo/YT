@@ -169,3 +169,13 @@ html[data-appearance]:has(#five) body.home #root .app.ttt-shell:is(.ttt-home-she
 #map strong{display:block;margin-bottom:9px;color:var(--a5);font-size:14px}#map article a{display:block;margin:4px 0;padding:9px}
 #map details[open]{background:#9852ef09;border-radius:14px}
 @media(max-width:720px){#map article{grid-template-columns:repeat(2,1fr)}#fiveSub select,#fiveSub a{font-size:13px;padding:8px 5px}#fiveSub{padding:0 4px}#fivePro a{font-size:12px}}
+
+:root{--bull-art:url('/team-gold.svg')}
+html[data-appearance=glass]{--bull-art:url('/team-glass.svg')}
+#five .logo5 .bull-mark,.ttt-shell :is(.board-lockup b,.ttt-home-brand b){
+ display:block;width:46px;height:46px;flex:none;background:var(--bull-art) center/contain no-repeat!important;
+ font-size:0!important;text-shadow:none!important;filter:drop-shadow(0 2px 6px #ab69ff40)
+}
+#five .logo5 small{border-left:1px solid var(--line5);padding-left:10px;font:700 11px/1.2 Arial;letter-spacing:1px}
+@media(max-width:900px){#five .logo5 .bull-mark,.ttt-shell :is(.board-lockup b,.ttt-home-brand b){width:38px;height:38px}}
+@media(max-width:350px){#five .logo5 .bull-mark{width:32px;height:32px}}
