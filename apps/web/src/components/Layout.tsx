@@ -1,3 +1,4 @@
+import { Appearance } from "./living/Appearance"
 import { useEffect, useRef } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { useStore } from '../lib/store'
@@ -82,7 +83,7 @@ export default function Layout({ email }: { email: string | null }) {
           <div className="top-actions">
             {/* System status slot: the shared status component (service / TWS / market data) renders here. */}
             <SystemStatus compact />
-            <LangToggle />
+            <Appearance /><LangToggle />
             <div className="avatar" title={email ?? t('Demo user')}>{email ? email.slice(0, 2) : 'DM'}</div>
           </div>
         </header>}

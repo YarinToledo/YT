@@ -1,3 +1,4 @@
+import { TradingHero } from "./Appearance"
 import { Link } from 'react-router-dom'
 import { useLang } from '../../lib/i18n'
 import { useStore } from '../../lib/store'
@@ -33,6 +34,7 @@ export default function LivingHome({ view }: { view: PortfolioView }) {
   const quoteAge = view.quotes.fetchedAt
   return (
     <section className="ttt-home" aria-label={t('Home')}>
+      <TradingHero view={view} />
       <div className="ttt-home-scene">
         <div className="ttt-home-center" dir={dir}>
           <TradingWordmark eager />

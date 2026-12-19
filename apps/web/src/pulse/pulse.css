@@ -1,0 +1,129 @@
+html[data-appearance=glass] .ttt-shell .ttt-workspace .wl-actions .btn:first-child,html[data-appearance=glass] .ttt-shell .ttt-workspace .btn:not(.secondary,.danger,.ghost){background:linear-gradient(130deg,#9134d1,#5315a3)!important;color:#fff!important}
+#hub{position:relative;z-index:99;background:var(--tt-ground);display:flex;align-items:center;justify-content:center;padding:8px;gap:14px;color:var(--tt-sub);font:14px Arial;flex-wrap:wrap}
+#hub a,#hub button,#map a,#map button{font:bold 14px Arial;color:var(--tt-hot);background:var(--tt-surface);padding:9px 14px;border:1px solid var(--tt-edge);border-radius:24px;text-decoration:none;cursor:pointer}
+#map{width:min(620px,94vw);background:var(--tt-ground);color:var(--tt-fg);border:1px solid var(--tt-edge);border-radius:24px;padding:20px;margin:auto}#map::backdrop{background:#060311b8;backdrop-filter:blur(6px)}#map div{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px}#map a{padding:13px;color:var(--tt-fg)}#map a:hover{border-color:var(--tt-hot)}#map h2{font:bold 22px Arial;margin:12px 0 20px;color:inherit}#map button{float:left}
+#dash{border:0;width:100%;height:100dvh;display:block}body.home #root .ttt-shell,body.home #hub,body:not(.home) #dash{display:none!important}body.home{margin:0;overflow:hidden}
+@media(max-width:720px){#hub{gap:4px;padding:5px}#hub span{font-size:11px;text-align:center;width:100%}}
+html[data-appearance]:has(#five) body{--h:68px;--sub:45px;margin:0;--line5:#b38aca35;--bg5:#100d19;--ink5:#f8f4ff;--a5:#d7adff;--quiet5:#c9c0d8;background:var(--bg5)!important}html[data-appearance=glass]:has(#five) body{--bg5:#f8f9ff;--ink5:#211b3d;--a5:#6b23ab;--quiet5:#5a5273}
+#five,#fiveSub,#fiveBottom{font:15px Arial;display:flex;align-items:center;gap:10px;color:var(--ink5);background:var(--bg5);border-bottom:1px solid var(--line5);box-sizing:border-box}
+#five{direction:ltr;height:var(--h);padding:0 3%;justify-content:space-between}#fiveNav,#fivePro,#five .ctrl{direction:rtl;display:flex;align-items:center;gap:6px}
+#five a,#five button,#fiveSub a,#fiveBottom a{white-space:nowrap;font:600 15px Arial;text-decoration:none;color:inherit;border:1px solid transparent;padding:10px 14px;border-radius:12px;background:none;cursor:pointer}
+#five button,#fivePro a{border-color:var(--line5);color:var(--a5);font-size:14px}
+#five .logo5{display:flex;gap:10px;align-items:center;direction:ltr;padding:0;color:inherit}#five .logo5 b{font:bold italic 32px Arial;letter-spacing:-2px}#five .logo5 small{font:bold 11px Arial;line-height:1.1;color:var(--quiet5)}
+#five .logo5 svg{fill:var(--a5);width:27px}#five #theme5,#five #open5{font:22px Arial;padding:6px 10px}
+#fiveSub{height:var(--sub);justify-content:safe center;overflow:auto;gap:4px;padding:0 12px;scrollbar-width:thin}#fiveSub a{font:14px Arial;color:var(--quiet5);padding:7px 13px}#fiveSub:empty,#fiveBottom{display:none}
+#five :is([aria-current],button[aria-pressed=true],button:hover,a:hover),#fiveSub :is([aria-current],a:hover),#fiveBottom [aria-current]{background:#a064e71e;color:var(--a5);border-color:var(--line5)}
+body.home #dash{height:calc(100dvh - var(--h) - var(--bottom,0px))}body.home:has(#fiveSub:not(:empty)) #dash{height:calc(100dvh - var(--h) - var(--sub) - var(--bottom,0px))}
+html[data-appearance]:has(#five) #root .ttt-shell:not(.ttt-home-shell){display:block!important;max-width:none!important}html[data-appearance]:has(#five) #root .ttt-shell:not(.ttt-home-shell)>.ttt-workspace{width:100%!important;margin:0 auto!important;max-width:1440px!important;padding-block-start:14px!important}
+html[data-appearance]:has(#five) #root .ttt-shell :is(.sidebar,.bottom-nav,.tt-mode){display:none!important}
+html[data-appearance]:has(#five) #root .ttt-shell .ttt-workspace .topbar{min-height:96px}
+#notice{color:var(--quiet5);font:13px Arial;text-align:center;padding:8px}body.home #notice{display:none}#notice a{color:var(--a5);margin:0 6px}
+#map{width:min(860px,94vw);max-height:88dvh}#map div{grid-template-columns:repeat(auto-fit,minmax(146px,1fr))}#map a{font-size:14px}#map h2{margin-bottom:14px}
+@media(max-width:1140px){#five .logo5 small{display:none}#five a,#five button{padding:9px;font-size:14px}#five{padding:0 14px;gap:3px}}
+@media(max-width:900px){html[data-appearance]:has(#five) body{--bottom:calc(54px + env(safe-area-inset-bottom));--h:57px;--sub:42px}#fiveNav{display:none}#fiveBottom{position:fixed;inset:auto 0 0;z-index:300;display:flex;gap:0;justify-content:space-evenly;border-top:1px solid var(--line5);height:var(--bottom);padding-bottom:env(safe-area-inset-bottom)}#fiveBottom a{font-size:13px;padding:10px 6px}#five .logo5 b{font-size:25px}#five .logo5{gap:5px}#five .logo5 svg{width:22px}#five{padding:0 9px}#five #theme5,#five #open5{padding:5px 7px;font-size:19px}#fivePro a,#five button{font-size:12px;padding:8px 7px}#fiveSub a{font-size:13px;padding:7px 10px}#root{padding-bottom:var(--bottom)}#notice{font-size:12px;line-height:1.4}}
+@media(max-width:360px){#five .logo5 svg{display:none}#five .ctrl{gap:2px}}
+html[data-appearance]:has(#five) #root .ttt-shell .workspace-context-nav{display:none!important}
+#five{background:linear-gradient(102deg,var(--bg5),color-mix(in srgb,var(--bg5),#933ee5 10%),var(--bg5));box-shadow:inset 0 -1px #9772ea29}#five .logo5 svg{filter:drop-shadow(0 0 7px #a245ff)}#fiveNav a[aria-current]{background:linear-gradient(130deg,#ac46f050,#923fe223);color:var(--ink5);box-shadow:inset 0 -2px var(--a5),0 4px 20px #8a4bde15}body[data-ux]{--rim:#d9a9ff;--gem:#8234e5;--ink6:#130c26;--spark:#ffcd7d;--text6:#fcfaff;--sub6:#dad1eb;--line6:#cfabff3b;--stage6:#110d20;--bg6:#0a0812;--shadow6:#852cff59;--plate6:linear-gradient(132deg,#211a30f5,#141021f8);--cta6:linear-gradient(108deg,#ffa333,#ffe3ac);--ctaText:#27122d;--photo:var(--night-img,var(--art));color:var(--text6)}
+html[data-appearance=glass] body[data-ux],body.day[data-ux]{--rim:#9654e3;--gem:#bbaaff;--ink6:#f9fbff;--spark:#5e2cdf;--text6:#15123d;--sub6:#464367;--line6:#7b58c23d;--stage6:#f5f5ff;--bg6:#eff4ff;--shadow6:#6a36df3d;--plate6:linear-gradient(127deg,#fff,#f5f5ff);--cta6:linear-gradient(110deg,#4c22bd,#9d38de);--ctaText:#fff;--photo:var(--day-img,var(--art))}
+body[data-ux],html[data-appearance]:has(#five) body[data-ux]{background:radial-gradient(ellipse at 30% 0,var(--shadow6),transparent 47%),var(--bg6)!important;min-height:100vh}
+#uxGuide{position:relative;isolation:isolate;box-sizing:border-box;width:min(92%,1320px);min-height:225px;margin:18px auto;overflow:hidden;display:flex;align-items:center;border:1px solid var(--line6);border-radius:26px;box-shadow:0 15px 42px #1408320d,inset 0 1px 0 #ffffff44;background:radial-gradient(ellipse at 20% 65%,var(--shadow6),transparent 52%),var(--stage6);text-align:right;direction:rtl}
+#uxGuide:before{content:'';position:absolute;inset:0;z-index:-1;opacity:.39;background-image:linear-gradient(var(--line6) 1px,transparent 1px),linear-gradient(90deg,var(--line6) 1px,transparent 1px);background-size:35px 35px;mask-image:linear-gradient(90deg,black 12%,transparent 84%)}
+#uxGuide:after{content:'';position:absolute;height:2px;bottom:0;width:55%;background:linear-gradient(90deg,transparent,var(--rim),var(--spark),transparent);right:3%;box-shadow:0 2px 20px var(--shadow6)}
+#uxGuide .uxback{position:absolute;inset:0 auto 0 0;width:45%;background:var(--photo) right 14.15%/226% 277% no-repeat;mask-image:linear-gradient(to right,black 18%,transparent 95%);transform:scaleX(-1);z-index:-2;opacity:.37}
+#uxGuide .uxorb{position:absolute;left:8%;width:26%;height:98%;overflow:visible;filter:drop-shadow(0 8px 13px var(--shadow6));pointer-events:none}
+#uxGuide .uxorb .lux{transform-origin:110px 110px;animation:orbitUx 18s linear infinite}
+#uxGuide .mark6{filter:drop-shadow(0 0 3px var(--rim))}
+#uxGuide .uxcopy{box-sizing:border-box;width:62%;padding:22px 3.3%;font:16px/1.45 Arial,sans-serif;color:var(--text6)}
+#uxGuide .uxlabel{font:700 14px Arial;color:var(--spark);display:flex;align-items:center;gap:9px}
+.uxlabel i{display:block;width:8px;height:8px;border-radius:50%;background:var(--spark);box-shadow:0 0 12px var(--spark)}
+#uxGuide h1{font:700 clamp(34px,3.2vw,50px)/1.08 Arial;letter-spacing:-.04em;margin:9px 0 7px;color:inherit;text-shadow:none}
+#uxGuide p{font:17px/1.5 Arial;margin:0;color:var(--sub6);text-wrap:pretty}
+#uxGuide .uxactions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:17px}
+#uxGuide button{font:700 16px Arial;cursor:pointer;border:0;padding:13px 21px;border-radius:14px 14px 14px 4px;transition:.2s}
+#uxGuide button:hover{transform:translateY(-2px)}
+#uxDo{background:var(--cta6);color:var(--ctaText);box-shadow:0 4px 22px var(--shadow6),inset 0 1px 1px #fff9}
+#uxGuide #uxExpand{font-size:14px;padding:10px;background:transparent;color:var(--sub6)}
+.selectedUX,#uxGuide button:focus-visible{outline:3px solid var(--spark)!important;outline-offset:3px;scroll-margin-block:110px}
+#map input{width:100%;box-sizing:border-box;font:16px Arial;background:var(--tt-surface);color:var(--tt-fg);padding:12px;border:1px solid var(--tt-edge);border-radius:12px;margin:0 0 14px}
+#map a[hidden]{display:none!important}
+#map #noneUX{margin:12px}
+body[data-ux] #shell main{width:min(92%,1320px);padding-top:0}
+body[data-ux] #shell main .section>h1,body[data-ux] #shell main .foot button,body[data-ux] #shell main .bar .link,body[data-ux] #shell main .bar small{display:none}
+body[data-ux] #shell main .section{margin:0 0 10px}
+body[data-ux] #shell main .section p{font-size:14px;margin:0}
+body[data-ux] #shell main .bar{padding:0 0 10px}
+body[data-ux] #shell main .grid{margin-top:12px}
+body[data-ux] #shell .grid .card,html[data-appearance]:has(#five) body[data-ux] #root .ttt-workspace :is(.card,.ttt-glass){border-radius:20px!important;background:var(--plate6)!important;box-shadow:inset 0 1px 1px #fff2,0 9px 24px #1005200a!important;border:1px solid var(--line6)!important}
+body[data-ux] #shell .task .stamp{color:var(--rim);background:var(--stage6)}
+body[data-ux] #shell .task .stamp.ok{color:var(--up)}
+body[data-ux] #shell .grid .cta{background:var(--stage6);color:var(--rim);border:1px solid var(--line6);font-weight:bold;box-shadow:none;border-radius:13px}
+body[data-ux] #shell input:focus,body[data-ux] #shell textarea:focus{outline:2px solid var(--rim)}
+html[data-appearance]:has(#five) body[data-ux] #root .ttt-shell:not(.ttt-home-shell) .ttt-workspace{width:min(92%,1320px)!important;max-width:none!important;padding:0 0 86px!important;margin:auto!important;background:none!important;min-height:auto!important}
+html[data-appearance]:has(#five) body[data-ux] #root .ttt-shell{background:transparent!important;min-height:auto!important}
+html[data-appearance]:has(#five) body[data-ux] #root .ttt-shell .topbar{position:relative!important;min-height:0!important;height:auto!important;background:transparent!important;padding:0!important;margin:0!important;border:0!important;box-shadow:none!important;display:block!important;overflow:visible!important}
+html[data-appearance]:has(#five) body[data-ux] #root .topbar :is(.bullart,.topbar-left,.avatar,.sys-note){display:none!important}
+html[data-appearance]:has(#five) body[data-ux] #root .topbar .top-actions{position:absolute;left:0;top:-54px;display:flex!important;z-index:3}
+html[data-appearance]:has(#five) body[data-ux] #root .topbar .lang-toggle{background:var(--stage6)!important;color:var(--sub6)!important;border:1px solid var(--line6);font-size:12px;min-width:34px;min-height:32px}
+body[data-ux] #root .mini-status{display:none}
+body[data-ux] #root .ttt-workspace .plan-strip,body[data-ux] #root .ttt-workspace .metrics{gap:12px}
+body[data-ux] #root .ttt-workspace .journal-grid{margin-bottom:16px}
+body[data-ux] #root .wl-card #wl-title{font-size:17px}
+body[data-ux="/scanner"] #root .opportunities .opp-section[aria-labelledby=opp-results-title]{order:-1}
+#fiveSub a{font-size:15px}
+#fiveSub a[aria-current]{color:var(--a5)}
+@keyframes orbitUx{to{transform:rotate(360deg)}}
+@media(max-width:900px){#uxGuide .uxcopy{width:69%}#uxGuide .uxorb{left:4%;width:28%}#uxGuide p{font-size:16px}}
+@media(max-width:700px){
+#uxGuide{width:94%;min-height:0;border-radius:19px;margin:10px auto 12px}
+#uxGuide .uxorb{top:4px;left:3.5%;width:23%;height:89px}
+#uxGuide .uxback{width:47%;height:115px;opacity:.23;mask-image:radial-gradient(ellipse,black,transparent 76%)}
+#uxGuide .uxcopy{width:100%;padding:17px}
+#uxGuide h1{font-size:26px;width:73%;margin:8px 0}
+#uxGuide p{font-size:15px;max-width:76%;line-height:1.35}
+#uxGuide .uxactions{margin-top:12px;gap:6px}
+#uxGuide button{font-size:14px;padding:12px}
+#uxGuide #uxExpand{font-size:13px;padding:7px}
+html[data-appearance]:has(#five) body[data-ux] #root .topbar .top-actions{position:static!important;float:left;margin:0 0 6px 5px}
+body[data-ux] #shell main .grid .card{padding:16px}
+body[data-ux] #shell main .bar select{font-size:14px}
+#fiveSub a{font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){#uxGuide .lux{animation:none!important}#uxGuide button{transition:none}}
+#uxGuide .uxback{mask-image:linear-gradient(to right,transparent,black 36%,transparent 99%);opacity:.27}
+body[data-ux="/risk"] #root .two-col:has(>article:first-child[hidden]){display:block}
+body[data-ux="/risk"]:has(#uxExpand[aria-expanded=false]) #root .two-col,body[data-ux="/settings"]:has(#uxExpand[aria-expanded=false]) #root .two-col{grid-template-columns:1fr!important}
+body[data-ux="/risk"]:has(#uxExpand[aria-expanded=false]) #root .two-col>article{width:100%;grid-column:1/-1}
+body[data-ux] #root .ttt-workspace .topbar .top-actions .lang-toggle{display:none!important}
+html[data-appearance]:has(#five) body[data-ux] #root .ttt-shell .topbar .top-actions{float:none!important;position:absolute!important;margin:0!important}
+#uxLang{font:700 13px Arial;background:none;color:var(--a5);border:1px solid var(--line5);padding:4px 7px;border-radius:8px;cursor:pointer}
+#notice{max-width:96%;margin:auto;line-height:1.65}
+#uxLang[hidden]{display:none}
+#uxGuide .uxorb{left:8.5%}
+body[data-ux=invest] #shell .grid>.card:first-child>.inline>.cta,body[data-ux=mentor] #shell main>.section,body[data-ux=lab] #shell main>.section,body[data-ux=policy] #shell main>.section,body[data-ux=health] #shell main>.section,body[data-ux=growth] #shell main>.section,body[data-ux=journey] #shell main>.section,body[data-ux=learn] #shell main>.section,body[data-ux=decision] #shell main>.section,body[data-ux=tools] #shell main>.section{display:none}
+body[data-ux] #shell main>.grid{margin-top:0}
+body[data-ux] #shell main>.bar .inline{margin-inline-start:auto}
+body[data-ux="/analytics"] #root #workspace>.stack>.metrics{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+body[data-ux="/"] #root .tt-sky,body[data-ux="/"] #root .ttt-home-mast .ttt-home-brand{display:none!important}
+body[data-ux="/"] #root .ttt-home-mast{min-height:auto!important;justify-content:center!important;flex-wrap:wrap}
+body[data-ux="/"] #root .ttt-home-mainnav{display:flex;flex-wrap:wrap}
+body[data-ux="/"] #root .tt-doors a{min-height:0}
+body[data-ux] #shell .task .stamp:not(.ok){color:var(--spark)}
+body[data-ux] #shell .task .stamp{box-shadow:inset 0 0 14px var(--shadow6)}
+body[data-ux=trading] #uxGuide,body[data-ux="/plan"] #uxGuide,body[data-ux="/today"] #uxGuide,body[data-ux="/#open-positions"] #uxGuide{--shadow6:#ff932634}
+body[data-ux=decision] #uxGuide,body[data-ux=memory] #uxGuide,body[data-ux="/journal"] #uxGuide,body[data-ux=coach] #uxGuide{--shadow6:#e353b335}
+body[data-ux=lab] #uxGuide,body[data-ux="/analyze"] #uxGuide,body[data-ux="/research"] #uxGuide,body[data-ux="/agents"] #uxGuide{--shadow6:#4182ed44}
+#uxGuide .uxorb{transition:filter .35s ease}#uxGuide:hover .uxorb{filter:drop-shadow(0 0 22px var(--shadow6))}
+@media(max-width:700px){#uxGuide .uxorb{width:22%;left:4%}#uxGuide .uxback{mask-image:radial-gradient(ellipse,#000,transparent 72%)}body[data-ux="/analytics"] #root #workspace>.stack>.metrics{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+html[data-appearance=glass] body[data-ux] #root .ttt-workspace :is(.table-scroll,.table-wrap,table,tbody,tr,th,td){background:#fff!important;border-color:#ded9f1!important;color:#211940!important}
+html[data-appearance=glass] body[data-ux] #root .ttt-workspace :is(table th,tbody tr:nth-child(even) td){background:#f3f2ff!important}
+html[data-appearance=glass] body[data-ux] #root .ttt-workspace table tbody tr:hover td{background:#eee7ff!important}
+html[data-appearance=glass] body[data-ux] #root .ttt-workspace table :is(.ticker,.ticker-link,.num,.cell-sub,.subtle,.symbol,.muted){color:#332c52!important}
+html[data-appearance=glass] body[data-ux] #root .ttt-workspace table .positive{color:#006846!important}
+html[data-appearance=glass] body[data-ux] #root .ttt-workspace table .negative{color:#a51f41!important}
+html[data-appearance=glass] body[data-ux] #root .ttt-workspace table .badge{background:#eee7ff!important;color:#442280!important}
+html[data-appearance]:has(#five) body[data-ux="/"] #root .ttt-home-service{display:none!important}
+html[data-appearance]:has(#five) body[data-ux="/"]:has(#uxExpand[aria-expanded=false]) #root .ttt-home-mast{display:none!important}
+#notice a{white-space:nowrap}
+
+#notice button {font:inherit; color:var(--ink5); border:1px solid var(--line5); background:var(--bg5); padding:5px 10px; border-radius:9px; cursor:pointer}
+#pulseMount :focus-visible,#uxGuide :focus-visible {outline:3px solid var(--a5);outline-offset:2px}
