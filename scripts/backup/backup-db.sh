@@ -96,7 +96,7 @@ fi
 # migrations is here) plus the day-plan tables and worker_data_gaps (the worker's daily minutes without data). Shared market data that the jobs can rebuild
 # (lt_companies, lt_facts, lt_metrics, lt_prices, lt_reference, lt_jobs) is left out.
 TABLES=(
-  account_settings trades watchlist cash_flows
+  account_settings trades watchlist cash_flows decision_records
   research_drafts research_policies research_decisions research_reviews research_theses
   lt_criteria lt_inputs lt_sector_medians lt_saved_scans lt_scan_runs
   market_signals plan_alerts plan_results worker_data_gaps

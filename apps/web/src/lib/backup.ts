@@ -10,6 +10,7 @@ export const BACKUP_PAGE = 1000
 export const BACKUP_TABLES: Record<string, string[]> = {
   account_settings: ['user_id'],
   trades: ['id'],
+  decision_records: ['id'],
   watchlist: ['user_id', 'symbol'],
   cash_flows: ['id'],
   research_drafts: ['user_id'],

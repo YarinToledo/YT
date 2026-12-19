@@ -155,4 +155,16 @@ html[data-appearance=glass] body[data-ux] #root .ttt-workspace table .badge{back
 html[data-appearance] body[data-ux="/"] #root .ttt-home-service{display:none!important}
 html[data-appearance] body[data-ux="/"]:has(#uxExpand[aria-expanded=false]) #root .ttt-home-mast{display:none!important}
 #notice a{white-space:nowrap}
+.fxQuick,.fxBand,.fxExposure{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.fxQuick{margin-top:10px;gap:6px}.fxQuick .plain{font-size:15px;padding:7px 12px}
+.fxBand,.fxOverlap{background:var(--glass);border:1px solid var(--edge);border-radius:21px;padding:16px 22px;margin:12px 0}
+.fxBand{justify-content:space-between;margin:0 0 14px}
+.fxBand>div{flex:1;border-inline-start:2px solid var(--hot);padding-inline-start:14px}
+.fxBand bdi,.fxBand small{display:block}
+.fxBand bdi{font:bold 22px Arial;margin-top:5px}
+.fxOverlap{line-height:1.55}.fxExposure{flex-wrap:nowrap;padding:12px 0}.fxExposure>b{width:72px}.fxExposure>div{flex:1}.fxLine{height:7px;background:var(--purple);border-radius:10px;overflow:hidden;margin-bottom:5px}.fxLine i{display:block;background:var(--up);height:100%}
+.galaxy .scene{min-height:350px}.galaxy .focusText h1{font-size:clamp(42px,4.6vw,76px);line-height:1.07}
+.galaxy .focusText p{margin:14px 0}.galaxy .focusText{padding-block:25px}
+.galaxy .valueRow .link{display:block;font-size:14px;margin-top:6px}
+@media(max-width:720px){.galaxy .focusText h1{font-size:34px}.galaxy .focusText{padding:10px 14px 16px}.galaxy .focusText p{margin:9px 0;font-size:16px}.fxQuick{justify-content:center}.fxQuick .plain{font-size:14px;padding:7px}.fxBand{padding:12px;gap:9px}.fxBand>div{padding-inline-start:6px}.fxBand small{font-size:12px;line-height:1.3}.fxBand bdi{font-size:16px}.fxBand .link{width:100%;padding:2px}.fxOverlap{padding:13px}.fxExposure{gap:6px}.fxExposure>b{width:54px}.fxExposure small{font-size:12px}}
 </style><body><div id="shell"></div><dialog id="pop"></dialog><script src="/pulse-studio.js"></script></body></html>

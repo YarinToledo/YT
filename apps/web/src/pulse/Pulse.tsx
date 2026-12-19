@@ -3,6 +3,9 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '../lib/store'
 import { supabase } from '../lib/data'
 import { portfolioSnapshot } from '../lib/portfolio'
+import {useBook} from './book'
+import {insights,overlap} from './insights'
+import Focus from './Focus'
 import { install } from './chrome'
 
 type Series = {symbol:string, points:[string,number][]}
@@ -61,7 +64,21 @@ export default function Pulse(){
   const path=pathname+search+hash
   const view=path==='/'?'/dashboard?learn='+(localStorage.getItem('ttt5-start')==='trading'?'trading':'home'):path==='/?classic=1'?'/':path
   const dashboard=view==='/dashboard'||view.startsWith('/dashboard?')
-  const account=useClosingAccount(active&&dashboard)
+  const book=useBook()
+  const {trades,usage}=useStore()
+  const closing=useClosingAccount(active&&dashboard)
+  const account=useMemo(()=>{
+    if(!closing)return closing
+    const a=insights(trades,book.entries)
+    const reviewed=new Set(book.entries.filter(e=>e.kind==='review').map(e=>e.trade))
+    const sample=a.closed.filter(t=>reviewed.has(t.id))
+    const deviations=sample.filter(t=>book.entries.find(e=>e.trade===t.id&&e.kind==='review')?.grade==='חרגתי מהתוכנית').length
+    const planned=a.closed.filter(t=>book.entries.some(e=>e.kind==='plan'&&e.trade===t.id&&t.opened_at&&Date.parse(e.date)<=Date.parse(t.opened_at))).length
+    return {...closing,metrics:{pending:a.pending,missing:a.missing,loss:a.avgLoss,gain:a.avgWin,worst:a.worst,net:a.net,closed:a.closed.length,planned,deviations,reason:usage.noCapital?"capital":usage.weeklyLocked?"weekly":usage.dailyLocked?"daily":"positions",weekLoss:usage.weeklyLoss,weekLimit:usage.weeklyLimit,locked:usage.noCapital||usage.dailyLocked||usage.weeklyLocked||usage.positionsFull,remaining:Math.max(0,usage.dailyLimit-usage.dailyLoss),ready:book.status==='ready'},
+     covered:overlap(closing.rows,book.fund),asOf:book.fund?.as_of,
+     archive:book.entries.filter(e=>e.kind==='practice').map(e=>({text:e.text,lesson:e.lesson})),
+     savePractice:(text:string,lesson:string)=>book.save({kind:'practice',text,lesson,trade:'',date:new Date().toISOString()})}
+  },[closing,trades,book.entries,book.fund,book.status,usage])
   useLayoutEffect(()=>{
     if(!active)return
     const ui=install(p=>nav.current(p),()=>{setOriginal(true);nav.current('/?classic=1')})
@@ -74,5 +91,5 @@ export default function Pulse(){
   if(dashboard&&!account)return <div role="status" dir="rtl" style={{textAlign:'center',padding:16}}>
     {account===null?'אין מספיק נתונים להשוואת שתי החזקות לפי שערי סגירה.':'בודק נתוני סגירה…'}
     {' '}<button onClick={()=>navigate('/#portfolio-detail')}>פתיחת התיק שלי</button></div>
-  return null
+  return dashboard?null:<Focus key={pathname} path={pathname} book={book}/>
 }

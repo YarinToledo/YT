@@ -80,7 +80,7 @@ alerts3:['תזכורות למידה','הפעילו רק את התזכורות ש
 '/plan':['תוכנית המסחר להיום','בדקו את מצב השוק ואת מגבלות הסיכון לפני מעבר לתרחישים.','לתרחיש הראשון','.plan-section','מסחר','calendar','.plan-section:nth-last-of-type(n+2)~.plan-section:not(:first-of-type)'],
 '/today':['היום במבט אחד','התחילו בסקירה קצרה. התוכנית המלאה זמינה כשצריך להעמיק.','לתוכנית היום','@/plan','מסחר','calendar','.today-page>.dash-pair:last-of-type'],
 '/long-term':['השקעה לטווח ארוך','השוו את ההקצאה בפועל לתוכנית לפני בחינת מועמדות חדשות.','לפרטי התוכנית','.lt-page .card','תכנון','target','.lt-tabs>button:nth-child(n+4)'],
-'/journal':['יומן המסחר','בחרו טווח השקעה או חפשו נייר כדי לחזור לעסקאות שלו.','חיפוש ביומן','.journal-workspace input[type=search]','תיעוד','book','.journal-grid'],
+'/journal':['יומן המסחר','בחרו עסקה אחת, השוו לתוכנית ושמרו לקח לפעם הבאה.','חיפוש ביומן','.journal-workspace input[type=search]','תיעוד','book','.journal-grid'],
 '/risk':['ניהול סיכונים','בדקו כמה ממסגרת הסיכון נוצל לפני בחינה של מגבלות חדשות.','לגבולות הסיכון','.two-col>article:first-child input','מסחר','shield','.two-col>article:first-child'],
 '/analytics':['ביצועי המסחר','הגרף מציג עסקאות מסחר. השקעות לטווח ארוך אינן כלולות.','לגרף הביצועים','#workspace>.stack>article.card','תיק','chart','.pnl-cal-card,.stack>.table-card,.stack>.card:has(.table-wrap),#workspace>.stack>.metrics>article:nth-child(n+5)'],
 '/analyze':['ניתוח מניה','חפשו לפי שם חברה או סימול. אפשר גם לבחור נייר מרשימת המעקב.','לחיפוש מניה','#az-company-search','מחקר','search','.analysis-empty'],
