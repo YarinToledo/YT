@@ -167,8 +167,8 @@ function PlanTabBody({ ctx }: { ctx: LtCtx }) {
           </div>
         </div>
         <div className="lt-tiles">
-          <div className="lt-tile"><span>{t('Plan base ({p}% of equity)', { p: model.basePct })}</span><b dir="ltr">{money(plan.base)}</b></div>
-          <div className="lt-tile"><span>{t('Held long term')}</span><b dir="ltr">{money(plan.heldTotal)} · {pct(plan.base > 0 ? plan.heldTotal / plan.base : null, 0)}</b></div>
+          <div className="lt-tile"><span>{t('Plan base ({p}% of equity)', { p: model.basePct })} · הון לאחר מימושים</span><b dir="ltr">{money(plan.base)}</b></div>
+          <div className="lt-tile"><span>{t('Held long term')} · ניצול יעד התוכנית</span><b dir="ltr">{money(plan.heldTotal)} · {pct(plan.base > 0 ? plan.heldTotal / plan.base : null, 1)}</b></div>
           <div className="lt-tile"><span>{t('Model total')}</span><b dir="ltr">{pctText(plan.plannedPct)}</b></div>
           <div className="lt-tile"><span>{t('Unfilled / cash')}</span><b dir="ltr">{pctText(Math.max(0, plan.unplannedPct))}</b></div>
           <div className="lt-tile"><span>{t('Stock slots')}</span><b dir="ltr">{proposal.slots.length}/{Math.floor(model.slots ?? 10)} · {pctText(proposal.basePct)}</b></div>

@@ -127,3 +127,36 @@ html[data-appearance]:has(#five) body[data-ux="/"]:has(#uxExpand[aria-expanded=f
 
 #notice button {font:inherit; color:var(--ink5); border:1px solid var(--line5); background:var(--bg5); padding:5px 10px; border-radius:9px; cursor:pointer}
 #pulseMount :focus-visible,#uxGuide :focus-visible {outline:3px solid var(--a5);outline-offset:2px}
+html[data-appearance]:has(#five) body[data-ux] #root .ttt-shell .ttt-workspace .topbar .top-actions{position:static!important;display:flex!important;justify-content:flex-end;max-width:100%}
+html[data-appearance]:has(#five) body[data-ux="/"] #root .ttt-shell .ttt-home-service{display:flex!important;justify-content:center}
+#uxGuide{min-height:154px;margin-block:14px}
+#uxGuide .uxcopy{padding-block:16px}
+#uxGuide .uxorb{height:86%;width:21%}
+#uxGuide .uxcopy h1{font-size:clamp(25px,3vw,44px)}
+#uxGuide .uxcopy p{margin-block:6px 12px}
+#notice{font-size:12px}
+.fxPanel,.fxResearch{font:16px/1.5 Arial,sans-serif;background:var(--plate6);color:var(--text6);border:1px solid var(--line6);border-radius:22px;padding:20px;box-sizing:border-box}
+.fxPanel{width:min(92%,1320px);margin:14px auto}
+.fxPanel h2{font-size:21px;margin:0;color:inherit}
+.fxPanel a,.fxPanel summary,.fxResearch summary{color:var(--a5);cursor:pointer}
+.fxTitle,.fxActions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.fxTitle{justify-content:space-between;margin-bottom:10px}
+.fxRow,.fxForm{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-block:14px}
+.fxRow>div{border-inline-start:2px solid var(--a5);padding-inline:12px}
+.fxRow bdi,.fxRecord strong{display:block;font-size:21px;font-weight:bold}
+.fxPanel small,.fxPanel label{color:var(--sub6);font-size:14px}
+.fxForm{grid-template-columns:1fr 1fr}
+.fxPanel :is(textarea,input,select,button){box-sizing:border-box;max-width:100%;font:inherit;background:var(--stage6);color:var(--text6);border:1px solid var(--line6);border-radius:12px;padding:10px}
+.fxPanel textarea{display:block;width:100%;min-height:76px;margin-top:6px}
+.fxPanel button{cursor:pointer}
+.fxPanel .fxActions button{background:var(--cta6);color:var(--ctaText);font-weight:bold;padding-inline:22px}
+.fxPanel details,.fxRecord{border-top:1px solid var(--line6);margin-top:12px;padding-top:10px}
+.fxRecord p{margin:2px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.fxPanel details .fxActions{margin-top:10px}
+@media(max-width:720px){#uxGuide .uxorb{height:80px;top:4px}#uxGuide .uxcopy{padding:14px}#uxGuide .uxcopy p{font-size:14px;max-width:80%}#uxGuide .uxactions button{font-size:14px;padding:9px 12px;min-height:44px}.fxPanel{width:94%;padding:14px;font-size:15px}.fxRow{grid-template-columns:repeat(2,1fr)}.fxForm{grid-template-columns:1fr}.fxRow bdi{font-size:18px}.fxPanel small{font-size:13px}.fxPanel select{min-height:44px}.fxActions>*{flex:auto}}
+.fxTickers{display:flex;gap:9px;overflow-x:auto;padding:12px 0}
+.fxTickers a{padding:10px 13px;background:var(--stage6);border:1px solid var(--line6);border-radius:13px;white-space:nowrap;text-decoration:none}
+.fxTickers small{display:block}.fxTickers bdi{color:var(--text6)}
+@media(max-width:720px){html[data-appearance]:has(#five) body[data-ux] #root .ttt-shell .ttt-workspace .topbar{display:flex!important;flex-wrap:wrap;justify-content:flex-start;min-height:34px!important;overflow:visible!important}#uxGuide .uxactions{flex-wrap:wrap}}
+/* Keep the underlying layout out of the dashboard's scroll range, without hiding sign-in or update notices. */
+html[data-appearance]:has(#five) body.home #root .app.ttt-shell:is(.ttt-home-shell,:not(.ttt-home-shell)){display:none!important}

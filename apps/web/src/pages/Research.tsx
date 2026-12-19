@@ -204,6 +204,9 @@ function ResearchTab({ draft, setDraft, policy, onSaved, initialQuery }: { draft
           {draft.mode === 'investment' ? (
             <>
               <div className="field full"><div className="ai-sub">{t('Your value estimate per share ($)')}</div></div>
+              <div className="field full fxResearch"><b>מרווח ביטחון בתרחיש שמרני</b>　<bdi>{positive(draft.bear)&&positive(draft.price)&&draft.asOf&&draft.valuationNotes?.trim()?((1-Number(draft.price)/Number(draft.bear))*100).toFixed(1)+'%':'אין בסיס מתועד להערכה'}</bdi>
+              <p>נדרשים מחיר, תאריך, שווי שמרני והנחות. ערך שלילי מציין מחיר מעל השווי שהזנת.</p>
+              <details><summary>מה כדאי לתעד בהנחות?</summary>בחברה, בדקו איך היא מרוויחה, מה מגן על הרווח, מה נשאר בתזרים אחרי השקעות ומה יקרה אם עלות החוב תעלה. בקרן, בדקו מדד, דמי ניהול וחפיפה. ציינו מקור, תאריך ומה יפריך את ההערכה.</details></div>
               {field('bear', 'Conservative scenario', num)}
               {field('base', 'Base scenario', num)}
               {field('bull', 'Optimistic scenario', num)}

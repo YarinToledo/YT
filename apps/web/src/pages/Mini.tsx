@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useEffect } from 'react'
 import SystemStatus from '../components/SystemStatus'
 import { PlanTable, useTodayPlan } from '../components/TodayPlanTable'
@@ -28,7 +29,7 @@ export default function Mini() {
 
   return (
     <main className="mini">
-      <div className="mini-status"><SystemStatus compact /></div>
+      <Link to="/plan" style={{color:"inherit"}}>→ חזרה לתוכנית המלאה</Link><div className="mini-status"><SystemStatus compact /></div>
 
       <section className="mini-pnl" aria-label={t('Realized P&L today (New York day)')}>
         <span>{t('Realized P&L today (New York day)')}</span>
