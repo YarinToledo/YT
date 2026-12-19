@@ -7,3 +7,7 @@ dist
 *.tsbuildinfo
 supabase/.temp/
 scripts/backup/.env
+
+# Team board: local only, not in git
+docs/team/board.md
+docs/team/board-archive-2026-12-14.md
