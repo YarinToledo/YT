@@ -11,7 +11,7 @@ import { companyKey } from '../_shared/scan/shareClass.ts'
 import { sendTelegram } from '../_shared/telegram.ts'
 import {
   backoff, CORE_ETFS, daysBefore, digestRun, dropIndexOf, heldFromTrades, historyWindow, latestInputs, MAX_BODY, mergeUniverse, MODE_CALLERS, NO_CONTRACT_SKIP_DAYS,
-  ownerFrom, parseDigestLast, parseRequest, passNearOf, planPrices, prefSymbols, pricesPlan, PARSE_BUDGET_MS, PRICE_KEEP_DAYS_REST, PRICE_KEEP_YEARS,
+  ownerFrom, parseDigestLast, parseRequest, passNearOf, planPrices, pricePins, prefSymbols, pricesPlan, PARSE_BUDGET_MS, PRICE_KEEP_DAYS_REST, PRICE_KEEP_YEARS,
   QQQ_TOP, REFRESH_COOLDOWN_MS, secretCaller, secretUsable, SIC_LOOKUPS_PER_RUN, validMetrics, WALL_BUDGET_MS,
   type Caller, type CompanyCore, type Extra, type FactsOutcome, type HeldName, type IndexMembers, type LtRequest, type TradeLot,
 } from './jobs.ts'
@@ -352,7 +352,7 @@ async function runPricePlan(c: Ctx, budget: number) {
   const o = await owner(c)
   const held = o ? (await heldOf(c.store, o.userId)).map(h => h.s) : []
   // The add-on-drop index of the owner's rule set when it is not a core ETF (VOO, DIA…): priced every session.
-  const extra0 = o ? dropIndexOf(await ownerCriteria(c.store, o.userId)) : []
+  const extra0 = o ? [...new Set([...dropIndexOf(await ownerCriteria(c.store, o.userId)), ...pricePins(o.prefs)])] : []
   const pricedToday = new Set((await c.store.selectAll<{ symbol: string }>(`lt_prices?select=symbol&day=eq.${c.today}&order=symbol`, 5)).map(r => r.symbol))
   const tier0 = [...new Set([...CORE_ETFS, ...extra0, ...held, ...companies.filter(x => x.priority === 0).map(x => x.symbol)])]
   const [from, to] = historyWindow(c.today)

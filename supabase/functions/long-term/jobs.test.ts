@@ -322,3 +322,9 @@ describe('store (spec §7: PostgREST 1,000-row cap)', () => {
     await expect(bad.select('lt_jobs')).rejects.toThrow(/DB 401 on lt_jobs: denied for <key>/)
   })
 })
+
+import {pricePins} from './jobs.ts'
+it('includes explicitly pinned symbols once and respects exclusions',()=>{
+ expect(pricePins({ltPins:{include:['AA','AA','AYI','X','!'],exclude:['X']}})).toEqual(['AA','AYI'])
+ expect(pricePins({})).toEqual([])
+})

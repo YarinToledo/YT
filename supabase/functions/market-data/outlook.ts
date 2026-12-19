@@ -98,14 +98,33 @@ export function guidanceTable(html: string): GuidanceTable | null {
   return null
 }
 
-export async function loadStockOutlook(symbol: string, key?: string, userAgent?: string, fetcher: typeof fetch = fetch, now = new Date()): Promise<StockOutlook> {
-  const analysts = async () => {
+export async function loadStockOutlook(symbol: string, key?: string, userAgent?: string, fetcher: typeof fetch = fetch, now = new Date(), fhKey?: string): Promise<StockOutlook> {
+  const primary = async () => {
     if (!key) return unavailable()
     const query = new URLSearchParams({ symbol: fmpSymbol(symbol), apikey: key })
     const fetched = await fetcher(`https://financialmodelingprep.com/stable/grades-consensus?${query}`, { signal: AbortSignal.timeout(7000), redirect: 'error' })
     if (!fetched.ok) return unavailable()
     const raw: unknown = await fetched.json()
     return Array.isArray(raw) ? part(parseGrade(raw, symbol, now.toISOString())) : unavailable()
+  }
+  const analysts = async () => {
+    const first = await primary().catch(unavailable)
+    if (first.data || !fhKey) return first
+    try {
+      const response = await fetcher('https://finnhub.io/api/v1/stock/recommendation?symbol=' + encodeURIComponent(fmpSymbol(symbol)),
+        { headers: { 'X-Finnhub-Token': fhKey }, signal: AbortSignal.timeout(4500), redirect: 'error' })
+      if (!response.ok) return first
+      const data: unknown = await response.json()
+      if (!Array.isArray(data)) return first
+      const valid = data.filter(r => typeof r?.period === 'string' && DAY.test(r.period) &&
+        Date.parse(r.period) <= now.getTime() && now.getTime() - Date.parse(r.period) <= 62 * 86400000 &&
+        new Date(r.period).toISOString().slice(0,10) === r.period).sort((a,b) => b.period.localeCompare(a.period))
+      for (const row of valid) {
+        const grade = parseGrade([row],symbol,now.toISOString())
+        if (grade) return part<Grade>({ ...grade, provider: 'Finnhub', period: row.period })
+      }
+      return first
+    } catch { return first }
   }
   const company = async () => {
     if (!userAgent) return unavailable()

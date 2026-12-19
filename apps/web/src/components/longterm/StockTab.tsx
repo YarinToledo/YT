@@ -13,6 +13,7 @@ import { usePref } from '../../lib/prefs'
 import { isTop10List, type Top10List } from '../../lib/top10'
 import { CHECKLIST_ORDER, CRITERIA_SOURCES_V2, type LtCriteria } from '../../lib/ltCriteria'
 import { emptyPins, isLtExtras, isLtPins, LT_EXTRAS_MAX, LT_PINS_MAX, type LtChecklist, type LtInputs, type LtPins, type RuleResult, type RuleStatus, type ScreenRow, type ScreenStatus } from '../../lib/ltTypes'
+import ValuationBridge from "./ValuationBridge"
 import { checkOne, epsOf, sameInputs, heldSymbols, inputsFor, loadPrices, loadSnapFacts, metricsFor, parseNum, valueFor, type LtScreen, type PriceInfo } from '../../lib/ltApi'
 import { DEMO_SYMBOLS } from '../../lib/ltDemo'
 import { companyKey, isSymbol, toAppSymbol } from '../../lib/shareClass'
@@ -283,6 +284,7 @@ function StockView({ ctx, s, screen }: { ctx: LtCtx; s: string; screen: LtScreen
         <p className="card hint">{t('{s} is not in the collected data yet, so the rule screen has not checked it. “Collect its data” adds it to the next build.', { s })}</p>
       )}
 
+      {!outcome.ok && <ValuationBridge missing={outcome.missing} eps={eps.eps ?? null} price={px} />}
       <ValueCard outcome={outcome} criteria={ctx.criteria} price={px} epsNote={epsNote} inputs={inputs} eps={eps.eps} asOf={ctx.today} rules={row?.rules ?? null} lc={m?.lc} currency={m ?? null} sustain={sustainProp(m?.gs)} />
       <InputsForm symbol={s} company={m?.name ?? f?.name ?? null} demo={ctx.demo} saved={saved} today={ctx.today} gaapNote={epsNote ?? t('No GAAP EPS loaded yet: the calculator uses the adjusted EPS you type.')} fallbackWaccPct={ctx.criteria.value.fallbackWaccPct} onDraft={setDraft} onSaved={ctx.reload} />
 

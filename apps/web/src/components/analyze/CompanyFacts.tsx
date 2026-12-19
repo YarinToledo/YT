@@ -17,9 +17,10 @@ export function useDay() {
 
 /** Figures from SEC filings (Edge Function `research`): each with its period, filing date, form and a link to the
  * filing. Shared by /research (fills the draft) and /analyze (reported data). */
-export default function CompanyFacts({ company: c, quote: q, onRefresh, showHead = true }: {
+export default function CompanyFacts({ company: c, quote: q, savedClose, onRefresh, showHead = true }: {
   company: CompanyData
   quote: Quote | null
+  savedClose?: {symbol:string;close:number;day:string}|null
   /** With a handler, a refresh button reloads the filings and hands the new payload over. */
   onRefresh?(p: Awaited<ReturnType<typeof loadCompany>>): void
   showHead?: boolean
@@ -56,6 +57,7 @@ export default function CompanyFacts({ company: c, quote: q, onRefresh, showHead
         <p>
           {q?.available
             ? t('{kind} price from {p}: ${price} · {d}. Not real-time.', { kind: q.kind === 'end_of_day' ? t('Closing') : t('Delayed'), p: q.provider ?? '', price: q.price ?? '', d: new Date(q.asOf!).toLocaleString() })
+            : savedClose && savedClose.symbol===c.ticker ? <bdi>IBKR · {t('Closing')} · ${savedClose.close.toFixed(2)} · {savedClose.day}</bdi>
             : t(q?.message || 'Share price is not part of SEC filings. Enter the price and its date manually.')}
         </p>
         {c.warnings.map(w => <p key={w} className="negative"><span aria-hidden="true">! </span>{t(w)}</p>)}

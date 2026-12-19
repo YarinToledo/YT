@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useT } from '../../lib/i18n'
 import { isDemo } from '../../lib/data'
 import { px } from '../../lib/format'
-import type { MarketData } from '../../lib/market'
+import type { EntryMarket } from '../../lib/stockOutlook'
 import type { Draft, Policy } from '../../lib/research/engine'
 import { analystCounts, analystLine } from '../../lib/analystCounts'
 import { SERVER_WAIT_MS, withTimeout } from '../../lib/withTimeout'
@@ -10,7 +10,7 @@ import { entryCheck, fetchStockOutlook, type StockOutlook as OutlookData } from 
 
 
 export default function StockOutlook({ symbol, draft, policy, market }: {
-  symbol: string; draft: Draft | null; policy: Policy | null; market: MarketData | null
+  symbol: string; draft: Draft | null; policy: Policy | null; market: EntryMarket | null
 }) {
   const t = useT()
   const [result, setResult] = useState<{ data: OutlookData | null } | null>(null)
@@ -45,7 +45,7 @@ export default function StockOutlook({ symbol, draft, policy, market }: {
             : <>
               <p>{analystLine(analystCounts(analysts.data.counts), t)}</p>
               <p className="subtle">{t('Buyers include strong buy; sellers include strong sell.')}</p>
-              <p className="hint"><a href="https://site.financialmodelingprep.com/developer/docs/stable/grades-summary" target="_blank" rel="noopener noreferrer">FMP</a> · {t('Retrieved {d}', { d: analysts.data.retrieved.slice(0, 10) })} · {t('Individual rating dates are not provided.')}</p>
+              <p className="hint">{analysts.data.provider === 'Finnhub' ? <a href="https://finnhub.io/docs/api/recommendation-trends" target="_blank" rel="noopener noreferrer">Finnhub · {analysts.data.period}</a> : <a href="https://site.financialmodelingprep.com/developer/docs/stable/grades-summary"  target="_blank" rel="noopener noreferrer">FMP</a>} · {t('Retrieved {d}', { d: analysts.data.retrieved.slice(0, 10) })} · {t('Individual rating dates are not provided.')}</p>
             </>}
       </div>
       <div>
