@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TTT: סיכום, תוכנית לסוכנים, השראה ופלאגינים</title>
+<meta name="claude:search" content="A Hebrew project report for a personal trading and stock research system: a summary of everything built so far, a plan with goals for each AI agent on the team, a survey of similar apps with features worth borrowing, and a list of the plugins in use with suggestions for new ones. Laid out as a long document with tables and progress bars.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;800&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c0c0c);--ink:light-dark(#111,#eee);--mute:light-dark(#555,#aaa);--line:light-dark(#ddd,#2a2a2a);--mint:#b8f5d0;--mintInk:light-dark(#0b5a33,#b8f5d0);--field:light-dark(#b8f5d0,#0f2a1c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.65 Heebo,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}html{scroll-padding-top:72px}
+h1,h2,h3{font-family:"Space Grotesk",Heebo,sans-serif;line-height:1.1;margin:0}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(26px,3.4vw,36px);margin:56px 0 14px}h3{font-size:20px;margin:28px 0 8px}
+a{color:var(--mintInk)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+header{background:var(--field)}
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:32px;padding:44px 20px 40px;max-width:1180px;margin:0 auto;align-items:center}
+.hero p{font-size:18px;max-width:60ch}
+.big{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;background:var(--ink)}
+.big div{background:var(--bg);padding:18px}
+.big b{display:block;font:700 clamp(34px,5vw,52px)/1 "Space Grotesk",sans-serif}
+.big span{color:var(--mute);font-size:14px}
+nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
+nav .scroll{display:flex;gap:6px;padding:10px 20px;max-width:1180px;margin:0 auto;white-space:nowrap}
+nav a{flex:none;text-decoration:none;color:var(--ink);padding:8px 12px;border-radius:99px;border:1px solid var(--line);font-size:14px}
+nav a:hover,nav a:focus-visible{background:var(--field)}
+@media(max-width:900px){nav{position:static}.hero{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;margin:10px 0 18px;font-size:15px}
+th,td{text-align:start;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:13.5px}
+.must{background:var(--field);padding:22px;margin:22px 0}
+.must ol{margin:8px 0 0;padding-inline-start:22px}
+.must li{margin:6px 0}
+.bars div{display:grid;grid-template-columns:9.5em minmax(0,1fr) 2.6em;gap:10px;align-items:center;margin:6px 0;font-size:14.5px}
+.bars i{display:block;height:14px;background:var(--ink)}
+.bars i.m{background:var(--mintInk)}
+.agents{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px}
+.agent{border-top:4px solid var(--ink);padding-top:10px}
+.agent h3{margin-top:4px}
+.agent ul{padding-inline-start:20px;margin:6px 0}
+.agent li{margin:4px 0}
+.tag{display:inline-block;font-size:12.5px;padding:1px 8px;border-radius:99px;background:var(--field);color:var(--ink);margin-inline-start:4px}
+.tag.no{background:transparent;border:1px solid var(--line);color:var(--mute)}
+.note{color:var(--mute);font-size:14px}
+.ltr{direction:ltr;unicode-bidi:isolate}
+footer{margin:60px 0 40px;color:var(--mute);font-size:14px}
+@media(max-width:600px){table{font-size:13.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;white-space:normal;color:var(--mute);font-size:12.5px}.stack td:empty{display:none}.bars div{grid-template-columns:7em minmax(0,1fr) 2.4em}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+<div class="hero">
+<div>
+<h1>הקוד רץ קדימה, הפרודקשן נשאר מאחור</h1>
+<p>מאז 29.11 נכנסו ל־main ‏92 PR. רובם עדיין לא באתר ובשרת החי: Vercel נחסם, ומיגרציות ופריסות מחכות לאישור שלך. לכן היעד הראשון בתוכנית הוא לסגור את הפער הזה. רק אחר כך מוסיפים פיצ'רים.</p>
+<p class="note">מצב נכון ל־15.12.2026. המספרים מ־GitHub ומהדיווחים של הסוכנים. מה שלא נבדק מסומן "לא אומת".</p>
+</div>
+<div class="big">
+<div><b>92</b><span>PR מוזגו ל־main</span></div>
+<div><b>1</b><span>PR פתוח (#27, מחכה למיגרציה)</span></div>
+<div><b>8</b><span>סוכנים בסקשן TTT</span></div>
+<div><b>~5</b><span>מיגרציות ופריסות שמחכות לך</span></div>
+</div>
+</div>
+</header>
+<nav><div class="scroll">
+<a href="#now">מה עליך לעשות עכשיו</a><a href="#summary">סיכום הפרויקט</a><a href="#gaps">מה תקוע</a><a href="#plan">תוכנית לכל סוכן</a><a href="#market">סקירת שוק</a><a href="#plugins">פלאגינים</a>
+</div></nav>
+<main class="wrap">
+
+<section id="now">
+<div class="must">
+<h2 style="margin-top:0">מה עליך לעשות עכשיו (כ־20 דקות)</h2>
+<ol>
+<li><b>בצ'אט של TTT · שרת והתראות:</b> לאשר את סבב הפריסה. קודם המיגרציות: app_alerts, ‏trade_review_tags (#31), ‏#71 ו־lt_saved_scans. אחר כך הפונקציות שנשארו: watchdog, ‏day-plan ו־long-term. ‏market-data, ‏ingest, ‏scan-alert ו־research כבר נפרסו היום, והבדיקות אחרי הפריסה עברו. אפשר לאשר הכול בהודעה אחת, וה־backend יריץ צעד אחרי צעד.</li>
+<li><b>Vercel:</b> ללחוץ Redeploy על ה־main האחרון בפרויקט yt-esuv. המכסה הייתה אמורה להשתחרר ב־03:15. לא אומת שזה כבר קרה.</li>
+<li><b>בצ'אט של TTT · Worker:</b> לאשר את שלב PREOPEN על הסורקים TOP_PERC_GAIN ו־HOT_BY_VOLUME. הבדיקה של היום עברה, ושלושת הסורקים ענו.</li>
+<li><b>TWS:</b> לסמן Read-Only API. <b>Supabase:</b> לוודא שההרשמה סגורה. <b>Backup:</b> להריץ את <span class="ltr">scripts/backup/install.sh</span>.</li>
+<li><b>בזמן המסחר:</b> מטען מחובר, מכסה פתוח ואינטרנט יציב. היום המק היה בלי רשת מ־10:25 עד 15:59, ואף נתון לא עלה.</li>
+</ol>
+</div>
+</section>
+
+<section id="summary">
+<h2>סיכום הפרויקט עד היום</h2>
+<p>TOLEDO TRADING TEAM היא מערכת אישית לשני סוגי עבודה: <b>מסחר יומי</b> לפי הכללים מהקורס של רון לקס, ו<b>השקעה לטווח ארוך</b> לפי הערכת שווי. המערכת לא מבצעת עסקאות בשום מקום. כל הכלים קוראים ומציגים, וההחלטה נשארת שלך.</p>
+
+<h3>מה יש במערכת</h3>
+<table class="stack">
+<thead><tr><th>חלק</th><th>מה הוא עושה</th><th>איפה</th></tr></thead>
+<tbody>
+<tr><td>האתר</td><td>תוכנית היום, הזדמנויות, סורק, טווח ארוך, יומן, ניתוח, התראות שנשלחו, מחקר. בעברית, ומותאם לטלפון</td><td class="ltr">apps/web · yt-esuv.vercel.app</td></tr>
+<tr><td>השרת</td><td>9 פונקציות Edge: ‏day-plan, ‏market-data, ‏long-term, ‏research, ‏research-thesis, ‏scan-alert, ‏watchdog, ‏ingest. בנוסף טבלאות עם RLS והתראות לטלגרם</td><td class="ltr">supabase/</td></tr>
+<tr><td>ה־worker</td><td>מתחבר ל־TWS של חשבון ה־paper, אוסף נרות וסריקות ושולח heartbeat. הוא מסרב לחשבון live, ובמצב קריאה בלבד</td><td class="ltr">worker/ibkr</td></tr>
+<tr><td>JARVIS</td><td>אפליקציה למק: חלון צף עם תוכנית היום (/mini), והתראות מ־app_alerts</td><td class="ltr">~/Downloads/TradePilot</td></tr>
+<tr><td>בסיס הידע</td><td>הכללים של לקס, ‏Damodaran (7 קורסים, ספרים, בלוג), ‏Buffett, ‏19 כרטיסי נושא ומילון של 54 מונחים</td><td class="ltr">docs/knowledge</td></tr>
+</tbody></table>
+
+<h3>מה נבנה, לפי תחום</h3>
+<div class="bars" aria-label="מספר PR לפי תחום">
+<div><span>טווח ארוך ו־Damodaran</span><i style="width:100%"></i><b>33</b></div>
+<div><span>התראות ותוכנית היום</span><i style="width:48%"></i><b>16</b></div>
+<div><span>עיצוב ומיתוג</span><i style="width:36%"></i><b>12</b></div>
+<div><span>בדיקות, CI וגיבוי</span><i class="m" style="width:36%"></i><b>12</b></div>
+<div><span>מחשבון ומילון באתר</span><i style="width:27%"></i><b>9</b></div>
+<div><span>worker ו־IBKR</span><i style="width:21%"></i><b>7</b></div>
+<div><span>מחקר מניות</span><i style="width:15%"></i><b>5</b></div>
+</div>
+<p class="note">החלוקה בקירוב, לפי כותרות ה־PR. חלק מה־PR נוגעים ביותר מתחום אחד.</p>
+
+<h3>עיצוב ומיתוג (#1–#12, ‏29.11–11.12)</h3>
+<p>ממשק TTT V03.2 עם לוגו, צבעים וניווט סביב סביבות העבודה המרכזיות. דשבורד שבמרכזו התיק והעסקאות הפעילות, נגישות, ומסך יומן חדש.</p>
+
+<h3>מחקר מניות (#13–#17)</h3>
+<p>תזות מחקר עם מקור לכל טענה וגרסאות. כשה־AI נופל, המחקר עם המקורות נשאר זמין. הדוחות נשארים בשפת האתר. דוחות שנכתבו: MU, ‏TSM, ‏SK hynix, ‏ARGX, ‏SPOT, ‏FNV.</p>
+
+<h3>ה־worker ו־IBKR (#18, ‏#20, ‏#24, ‏#26, ‏#69, ‏#73)</h3>
+<ul>
+<li><b>חסימה 162:</b> כשהחשבון פתוח במכשיר אחר, ה־worker מחכה, משלים את הנתונים שהוחמצו ומתחבר מחדש תוך דקה. אומת מול חסימה אמיתית ב־14.12.</li>
+<li><b>paper בלבד:</b> ה־worker מסרב לעבוד מול חשבון live, וה־watchdog שולח על זה הודעה.</li>
+<li><b>מקור גיבוי לנתונים:</b> ממשק ומימוש מדומה כבר קיימים, והם כבויים. עדיין לא חובר ספק אמיתי.</li>
+<li><b>Docker image:</b> תוקן, למקרה שה־worker ירוץ יום אחד מחוץ למק.</li>
+</ul>
+
+<h3>תוכנית היום והתראות (#19, ‏#22, ‏#25, ‏#28–#29, ‏#32–#38, ‏#41)</h3>
+<ul>
+<li><b>מגבלת הפסד יומי:</b> התראה ב־75% וב־100%, וחסימה של הוראות שעוד לא בוצעו באותו יום.</li>
+<li><b>אזהרות:</b> לפני דוחות earnings, על הגשה חדשה ל־SEC של מניה בתיק, ובאנר כשהנתונים ישנים.</li>
+<li><b>מסך "התראות שנשלחו":</b> כל ההתראות במקום אחד, עם העתק ל־JARVIS.</li>
+<li><b>watchdog:</b> מתריע כשה־worker מחובר לחשבון live, כשהוא חסום, וכשהוא שותק.</li>
+</ul>
+
+<h3>טווח ארוך לפי Damodaran (#40, ‏#42–#66, ‏#81, ‏#86–#88)</h3>
+<p>הכללים של לקס לא השתנו. ליד כל מניה נוסף מידע:</p>
+<ul>
+<li><b>מצב החברה:</b> שלב במחזור החיים וסימני מלכודת ערך (VT1–VT6).</li>
+<li><b>צמיחה ממומנת:</b> ‏(1−payout)×ROE, וה־ROE מחושב על ההון בתחילת השנה.</li>
+<li><b>תגים לפי סוג חברה:</b> בנק, ביטוח, מחזורית. לבנקים ולביטוח יש מדדים משלהם (P/BV), ולחברות מחזוריות רווח מנורמל.</li>
+<li><b>אזהרות:</b> על מטבע בדוחות של חברה זרה, ועל כיסוי ריבית.</li>
+<li><b>רגישות:</b> טבלה שמראה מה קורה לשווי ההוגן כש־r זז בנקודה אחת לכל כיוון.</li>
+<li><b>calls ארוכים:</b> החשיפה בשווי ערך של מניות, לפי delta.</li>
+</ul>
+<p>כל PR כזה עבר snapshot שמוודא שאף תוצאה של עובר או נכשל לא השתנתה.</p>
+
+<h3>מחשבון הקורס ויומן (#21, ‏#30, ‏#59, ‏#64, ‏#68, ‏#72, ‏#75–#76, ‏#85, ‏#89, ‏#92–#93)</h3>
+<ul>
+<li><b>המחשבון:</b> תשואה שנתית גלומה במחיר של היום, תרחישי bear, ‏base ו־bull, אזהרות לפי חומרה, ו"מה זה?" ליד 19 מונחים.</li>
+<li><b>הניתוח:</b> תוצאות לפי שעה ולפי יום בשבוע, לוח P&amp;L חודשי, ו־Wilson: טווח ביטחון ליד אחוזי ההצלחה, גם אלה שמהשיעורים.</li>
+</ul>
+
+<h3>תשתית ואיכות (#67, ‏#70–#71, ‏#74, ‏#77–#80, ‏#82–#84, ‏#91)</h3>
+<ul>
+<li><b>CI:</b> מריץ deno check על כל פונקציה.</li>
+<li><b>בדיקות:</b> snapshot ללוגיקה של scan-alert, ‏ingest ו־research. לפי דיווח backend, כל 1337 הבדיקות עוברות.</li>
+<li><b>הגבלה ל־AI:</b> תקרה יומית לקריאות ל־Claude.</li>
+<li><b>גיבוי:</b> ניסיון חוזר, ריצה יומית והתראה כשהגיבוי ישן, בלי סיסמה בלוג.</li>
+</ul>
+
+<h3>צוות הסוכנים (מ־14.12)</h3>
+<p>שמונה צ'אטים בסקשן TTT. לכל סוכן יש קובץ תפקיד, והוא מדווח בפורמט קבוע. כל PR עובר סקירה של qa. המנהל ממזג רק כשה־SHA זהה ל־SHA שנסקר. מיגרציה, פריסה או הפעלה מחדש של ה־worker דורשות אישור שלך, בכל פעם מחדש. אפשר לעבוד עם הצוות גם מהטלפון, דרך Remote Control, כשהמק ער והאפליקציה פתוחה.</p>
+</section>
+
+<section id="gaps">
+<h2>מה תקוע, ולמה</h2>
+<table class="stack">
+<thead><tr><th>מה</th><th>למה זה תקוע</th><th>מה פותח את זה</th></tr></thead>
+<tbody>
+<tr><td>האתר החי מפגר אחרי main</td><td>Vercel בונה preview לכל דחיפה ל־PR, ומכסת הפריסות היומית נגמרת</td><td>Redeploy עכשיו. בהמשך לבנות רק את main (Ignored Build Step)</td></tr>
+<tr><td>פונקציות שרת ישנות בפרודקשן</td><td>כל פריסה דורשת את האישור שלך, והיסטוריית המיגרציות לא מסונכרנת</td><td>לאשר את migration repair ואת סבב הפריסה</td></tr>
+<tr><td>#27, תגיות ביומן</td><td>תלוי במיגרציה של #31</td><td>אישור המיגרציה</td></tr>
+<tr><td>JARVIS לא מקבל התראות מהשרת</td><td>הטבלה app_alerts לא קיימת בפרודקשן</td><td>אישור המיגרציה, ואחריה בדיקה מקצה לקצה של jarvis</td></tr>
+<tr><td>פערים בנתונים בזמן המסחר</td><td>המק ישן כשהסוללה נגמרת, ונשאר בלי רשת</td><td>מטען, מכסה פתוח, ובהמשך watchdog שמבחין בין המצבים</td></tr>
+<tr><td>החלטות מסחר</td><td>עמלה לפי מניה (A1), ‏spread (A2), ‏WACC, ‏exit P/E, ‏MOS, כלל החוב</td><td>לעבור על decisions-for-yarin.md</td></tr>
+</tbody></table>
+</section>
+
+<section id="plan">
+<h2>תוכנית ויעדים לכל סוכן</h2>
+<p>יש שלושה אופקים: <b>עד 31.12</b>, <b>ינואר</b>, ו<b>הרבעון עד 31.3.2027</b>. לכל יעד יש מדד שאפשר לבדוק. כמה כללים חלים על כל הסוכנים:</p>
+<ul>
+<li>אף יעד לא כולל ביצוע עסקאות.</li>
+<li>אף יעד לא משנה כלל של לקס בלי snapshot לפני ואחרי ובלי אישור שלך.</li>
+<li>שום פריסה לא קורית בלי האישור שלך.</li>
+</ul>
+<div class="agents" id="agents"></div>
+
+<h3>הסדר בין הסוכנים</h3>
+<table class="stack">
+<thead><tr><th>מתי</th><th>מה קורה</th><th>מי</th></tr></thead>
+<tbody>
+<tr><td>השבוע</td><td>סבב פריסה אחד לפי הרשימה, ובדיקת smoke אחריו. ‏#27 נכנס</td><td>backend → qa → מנהל</td></tr>
+<tr><td>עד 31.12</td><td>PREOPEN עובד. התראות מגיעות ל־JARVIS. מדד הדקות בלי נתונים נשמר כל יום</td><td>worker, jarvis, backend</td></tr>
+<tr><td>ינואר</td><td>יומן אוטומטי מ־IBKR, סיכום שבועי לטלגרם, הדוח החודשי הראשון על התיק, וההחלטות על MOS, ‏WACC ו־exit P/E</td><td>worker, backend, research</td></tr>
+<tr><td>פברואר–מרץ</td><td>מרווח ביטחון לפי אי־ודאות, ציונים פורנזיים, ‏reverse DCF, ‏Playbooks, ו־2FA</td><td>research → backend → site</td></tr>
+</tbody></table>
+</section>
+
+<section id="market">
+<h2>סקירת שוק: מה אפשר ללמוד מאפליקציות דומות</h2>
+<p>מקורות הסקירה:</p>
+<ul>
+<li><b>סקירת הפלטפורמות מ־14.12:</b> <a href="https://claude.ai/artifact/2asBAK5J5UymNraHCMpne8">הסיכום</a>.</li>
+<li><b>סקירת ההשראה מהבוקר:</b> 17 אתרים, ביניהם Morningstar, ‏TIKR, ‏GuruFocus, ‏TradesViz, ‏Trade Ideas, ‏Bizportal ואפליקציית הבורסה.</li>
+<li><b>סריקה שעשיתי עכשיו:</b> יומני מסחר, אפליקציות להערכת שווי וסורקים לפני הפתיחה.</li>
+</ul>
+<p class="note">רוב המידע מגיע מדפי שיווק ומדירוגים של צד שלישי, ולא נבדק בשימוש בפועל.</p>
+
+<h3>מה כבר נבנה מתוך ההשראה</h3>
+<table class="stack">
+<thead><tr><th>רעיון</th><th>בהשראת</th><th>אצלנו</th></tr></thead>
+<tbody>
+<tr><td>תשואה שנתית גלומה במחיר היום</td><td>Value Line</td><td>#75 <span class="tag">נבנה</span></td></tr>
+<tr><td>תרחישי bear, ‏base ו־bull</td><td>TIKR, ‏Simply Wall St</td><td>#76, ‏#85 <span class="tag">נבנה</span></td></tr>
+<tr><td>"מה זה?" ליד מונחים באנגלית</td><td>אפליקציית הבורסה</td><td>#68, ‏#92 <span class="tag">נבנה</span></td></tr>
+<tr><td>אזהרות לפי חומרה</td><td>Morningstar</td><td>#72 <span class="tag">נבנה</span></td></tr>
+<tr><td>n וטווח Wilson ליד אחוזי הצלחה</td><td>TradesViz</td><td>#59, ‏#89 <span class="tag">נבנה</span></td></tr>
+<tr><td>מקור ותאריך לכל מספר בתזה</td><td>GoodMoat, ‏Bloomberg</td><td>#13 חלקית <span class="tag no">להרחיב</span></td></tr>
+</tbody></table>
+
+<h3>הפיצ'רים שמומלץ להוסיף (ערך מול מאמץ)</h3>
+<table class="stack">
+<thead><tr><th>#</th><th>פיצ'ר</th><th>בהשראת</th><th>מה זה נותן לנו</th><th>מאמץ</th><th>סוכן</th></tr></thead>
+<tbody id="feat"></tbody></table>
+
+<h3>מה לא לקחת</h3>
+<ul>
+<li><b>סיגנלים אוטומטיים וציוני "קופסה שחורה":</b> Holly AI, ‏Quant ratings, ‏GF Score. הם סותרים את הגישה של כללים שקופים.</li>
+<li><b>חיבור לברוקר שמאפשר פקודות:</b> כולל agents בקוד פתוח כמו OpenAlice, שמאפשר לסוכן לשנות את הקוד של עצמו. אצלנו IBKR נשאר בקריאה בלבד.</li>
+<li><b>סנטימנט חברתי, leaderboards, ‏squawk בתשלום.</b></li>
+<li><b>החיבור הרשמי של IBKR ל־AI:</b> צריך לבדוק קודם אם הוא באמת בקריאה בלבד. עד אז, לא מחברים.</li>
+</ul>
+<p class="note">מקורות הסריקה מהיום:
+<a href="https://www.tradezella.com/blog/best-trading-journal-software">TradeZella: השוואת יומנים</a> ·
+<a href="https://www.stockbrokers.com/guides/best-trading-journals">StockBrokers.com</a> ·
+<a href="https://daytradingtoolkit.com/comparisons/best-trading-journals">DayTradingToolkit</a> ·
+<a href="https://www.producthunt.com/products/goodmoat/reviews">GoodMoat</a> ·
+<a href="https://valutico.com/summer-release-2026/">Valutico summer 2026</a> ·
+<a href="https://www.trade-ideas.com/2026/09/11/best-premarket-scanners-for-day-traders-in-2026-ai-powered-vs-rule-based-tools/">Trade Ideas: סורקים לפני הפתיחה</a> ·
+<a href="https://scanz.com/best-stock-screener-for-day-trading/">Scanz</a> ·
+<a href="https://github.com/HKUDS/Vibe-Trading">Vibe-Trading</a> ·
+<a href="https://github.com/AddisonX/OpenAlice">OpenAlice</a> ·
+<a href="https://www.interactivebrokers.com/en/trading/ai-integrations.php">IBKR AI integrations</a></p>
+</section>
+
+<section id="plugins">
+<h2>פלאגינים וחיבורים</h2>
+<h3>מה מותקן היום, ומה הקשר שלו ל־TTT</h3>
+<table class="stack">
+<thead><tr><th>פלאגין או חיבור</th><th>שימוש ב־TTT</th><th>המלצה</th></tr></thead>
+<tbody id="have"></tbody></table>
+
+<h3>מה כדאי להוסיף</h3>
+<table class="stack">
+<thead><tr><th>פלאגין</th><th>מה הוא נותן</th><th>למי</th><th>עדיפות</th></tr></thead>
+<tbody id="add"></tbody></table>
+<p class="note">ההתקנה מתבצעת אצלך. החיבורים ל־Supabase ול־GitHub צריכים התחברות, וכדאי להגדיר את Supabase לקריאה בלבד כברירת מחדל. ‏Sentry דורש חשבון חדש, וזו החלטה שלך.</p>
+</section>
+
+<footer>הדוח נכתב בסשן הראשי של TTT, ‏15.12.2026. הוא לא כולל המלצת השקעה. כל בדיקה של מניה היא בדיקת כללים מהשיעורים, לא המלצה.</footer>
+</main>
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const A=[
+["מנהל","מחזיק את התמונה המלאה",["עד 31.12: רשימת פריסה אחת שמציגה 0 פערים בין main לפרודקשן","סיכום בוקר קבוע בצ'אט: מה מחכה לך, מה מוזג ומה נתקע","Vercel: להציע Ignored Build Step, כדי שרק main ייבנה","ניקוי worktrees וענפים ישנים, באישור"],"זמן מ־PR מוכן עד מיזוג: פחות מ־24 שעות, כשאין חסימה של מיגרציה"],
+["backend","השרת וההתראות",["השבוע: סבב הפריסה, צעד אחרי צעד, עם בדיקה בקריאה בלבד אחרי כל צעד","scripts/deploy: מצב plan לקריאה בלבד, ו־run רק עם ‎--approve‎","מדד דקות בלי נתונים: טבלה יומית ל־watchdog (מיגרציה)","ינואר: סיכום יומן שבועי לטלגרם, אחרי שתחליט מתי ומה","רבעון: 2FA, ציונים פורנזיים (Piotroski, ‏Altman, ‏Beneish), מרווח ביטחון לפי אי־ודאות"],"כל 8 הפונקציות עם snapshot. אחרי כל סבב, plan מראה 0 פערים"],
+["site","האתר",["Term עם כל 54 המונחים מהמילון של learning","מסך 'היום': תוכנית, התראות, מצב הנתונים וסיכון פתוח, במסך טלפון אחד","reverse DCF: ה־g שהמחיר מגלם, אחרי ה־spec של research","רבעון: Playbooks, ‏MFE ו־MAE ביומן, גרף של שווי הוגן מול מחיר לאורך זמן, ‏PWA עם push"],"אין גלילה אופקית ב־375px, וכל מספר בעברית נבדק ב־bidi"],
+["worker","IBKR ונתונים",["מחכה לאישור שלך: PREOPEN על TOP_PERC_GAIN ו־HOT_BY_VOLUME, ו־HIGH_OPEN_GAP רק אחרי 16:30","RVOL לפי שעת היום, ונפח של לפני הפתיחה בנפרד מנפח המסחר הרגיל","ינואר: יומן אוטומטי. ה־worker קורא את העסקאות שבוצעו (קריאה בלבד) ויוצר טיוטה ביומן","מקור גיבוי אמיתי, אחרי שתחליט על ספק"],"פחות מ־5 דקות בלי נתונים ביום מסחר, לפי ה־heartbeat"],
+["jarvis","אפליקציית המק",["אחרי הפריסה של app_alerts: בדיקה מקצה לקצה של התראה מהשרת עד המק","בדיקה על המסך של ההתראות המקומיות, הקראה בקול והאייקון ב־menu bar","'שאל את היומן': 15 שאלות. המספרים מגיעים מ־Supabase, והמודל רק מנסח","פתרון ל־2FA מול JARVIS, לפני שהאכיפה עולה"],"אין פקודות מסחר בקול. כל התראה מגיעה תוך פחות מדקה"],
+["research","מחקר וכללים",["מסמכי החלטה: WACC מול 10%, ‏exit P/E, ‏MOS, והתוחלת של SC Swing","spec: מרווח ביטחון לפי אי־ודאות, שכבת ודאות בתזות, ציונים פורנזיים, ‏reverse DCF","ינואר: דוח חודשי ראשון על התיק. צריך ממך את רשימת המניות","בדיקה של חלופות ל־TradingAgents ול־OpenBB, בלי הורדה"],"בכל מספר יש מקור ותאריך. כל דוח מסומן 'בדיקת כללים, לא המלצה'"],
+["qa","בקרה ואבטחה",["סקירה של כל PR, עם מוטציות","אחרי כל סבב פריסה: בדיקת smoke בקריאה בלבד מול האתר החי","תרגול שחזור גיבוי אחרי 22.12, לפי ה־runbook","רבעוני: RLS, סודות, הרשמה סגורה, ‏Read-Only ב־TWS"],"שיעור תפיסת מוטציות מעל 80%, ואפס סודות בקוד או בלוגים"],
+["learning","בסיס הידע",["Accounting 101 של Damodaran, שרלוונטי ל־S10 עד S12","לאמת את הספים של Altman ו־Beneish מול המקורות","לתחזק את המילון ואת כרטיסי הנושא","המקור הבא לפי בחירתך"],"כל המלצה בבסיס הידע כוללת מקור ותאריך, ומסומנת 'מידע בלבד'"]
+];
+document.getElementById('agents').innerHTML=A.map(([n,r,g,m])=>`<div class="agent"><h3>${esc(n)} <span class="tag no">${esc(r)}</span></h3><ul>${g.map(x=>`<li>${esc(x)}</li>`).join('')}</ul><p class="note"><b>מדד:</b> ${esc(m)}</p></div>`).join('');
+const F=[
+["יומן אוטומטי מ־IBKR","TraderSync, ‏TradeZella","כל עסקה נכנסת ליומן בלי הקלדה, עם עמלה אמיתית ו־R. אתה רק מוסיף תגיות","M","worker, backend"],
+["דוח שבועי אוטומטי","Edgewonk Edge Finder","פעם בשבוע: מה עבד, הטעות החוזרת ואחוז הצלחה עם Wilson. בטלגרם, לא במייל","S","backend"],
+["'שאל את היומן'","Zella AI, ‏Cypher","שאלות בעברית על העסקאות שלך. המספרים מגיעים מהמסד, והמודל רק מנסח","M","jarvis, backend"],
+["RVOL לפי שעה, ונפח לפני הפתיחה בנפרד","Trade Ideas, ‏Scanz","סורק לפני הפתיחה שלא מתבלבל מנפח של יום רגיל","M","worker"],
+["מרווח ביטחון לפי רמת אי־ודאות","Morningstar","MOS גבוה יותר לחברה צעירה או מחזורית, ונמוך יותר ליציבה","S–M","research, backend"],
+["מקור ושעת עדכון לכל מספר","GoodMoat","לחיצה על מספר מראה את הדוח ב־SEC ממנו הוא נלקח","M","backend, site"],
+["reverse DCF","GoodMoat, ‏Valutico","כמה צמיחה המחיר של היום כבר מניח","S","research, site"],
+["יומן הערכות שווי","Simply Wall St","כל שינוי הנחה נשמר עם סיבה, ויש גרף של שווי הוגן מול מחיר","M","backend, site"],
+["סימולטור יציאות וריפליי","TradesViz, ‏TradeZella","מה היה קורה עם stop או target אחר, על הנרות האמיתיים","M–L","worker, site"],
+["ציונים פורנזיים","GuruFocus, ‏Stock Rover","Piotroski, ‏Altman ו־Beneish מ־XBRL. מידע בלבד, ולא לבנקים","M","backend, learning"],
+["לוח אירועי מאקרו","Benzinga, ‏Finviz","FOMC ו־CPI בתוכנית היום, ליד האזהרה על earnings","S","backend, site"],
+["Playbooks","TradeZella","אסטרטגיה מוגדרת עם צ'קליסט, מקושרת לכללים של לקס","M","site"]
+];
+document.getElementById('feat').innerHTML=F.map((f,i)=>`<tr><td>${i+1}</td>${f.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('');
+const H=[
+["Superpowers","TDD, דיבאג ובדיקה לפני 'סיימתי', בכל הסוכנים","להשאיר"],
+["Engineering","code review, ‏ADR, תיעוד, ‏deploy-checklist","להשאיר. ה־GitHub שבתוכו צריך התחברות"],
+["Vercel (פלאגין וחיבור)","סטטוס פריסות, לוגים ו־env","להשאיר. כדאי להתחבר כדי לבדוק את מגבלת הפריסות"],
+["Design, ‏Frontend design","ביקורת עיצוב, נגישות וטקסטים באתר","להשאיר"],
+["Claude Docs, ‏Artifacts","דוחות ודפים כמו זה","להשאיר"],
+["Gmail, ‏Google Calendar","תזכורות לדוחות ולאירועי מאקרו ביומן","חלקי"],
+["Figma, ‏Canva, ‏Miro","מסכים ותרשימי ארכיטקטורה","חלקי. ‏Miro צריך התחברות"],
+["Cowork plugin management","בנייה של פלאגין TTT משלנו (ראה למטה)","להשאיר"],
+["Marketing, ‏Wix, ‏vidIQ, ‏Postiz, ‏Cinematic video, ‏Meshy, ‏Unreal, ‏NVIDIA, ‏AppScreens, טפסים","לא קשורים ל־TTT","לכבות כשאתה עובד על TTT. זה מקצר את רשימת הכלים של כל סוכן"]
+];
+document.getElementById('have').innerHTML=H.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('');
+const D=[
+["Supabase (רשמי)","שאילתות, ‏RLS, לוגים של Edge Functions ומיגרציות מתוך הסשן, במקום CLI","backend, qa","גבוהה"],
+["GitHub (רשמי)","PR, ‏CI והערות בלי gh, כולל בטלפון דרך Remote Control","מנהל, qa","גבוהה"],
+["Playwright (Microsoft)","בדיקות E2E לאתר החי אחרי כל פריסה, ובדיקה ב־375px","qa, site","בינונית־גבוהה"],
+["Sentry","שגיאות אמיתיות מהאתר ומהשרת, עם stack trace. היום אין ניטור שגיאות","site, backend","בינונית. דורש חשבון"],
+["Data","ניתוח סטטיסטי של היומן ו־SQL על הטבלאות","research, backend","בינונית"],
+["פלאגין TTT משלנו","8 הסוכנים, כללי הצוות ופורמט הדיווח כפלאגין אחד, במקום קבצים מקומיים ב־‎.claude/‎ שלא נשמרים ב־git","מנהל","בינונית"]
+];
+document.getElementById('add').innerHTML=D.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('');
+}
+</script>
+</body>
+</html>

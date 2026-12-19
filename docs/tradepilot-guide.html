@@ -1,0 +1,315 @@
+<title>מדריך TradePilot</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&family=Rubik:wght@600;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: one reading column, like a desk manual; tables scroll inside their own box on phones. */
+:root {
+  --bg: #f3f2f8; --surface: #ffffff; --ink: #1b1830; --muted: #5d5876; --line: #dcd9e8;
+  --accent: #6a46dc; --accent-soft: #ece6ff;
+  --good: #17805a; --good-soft: #e1f4ec; --warn: #9a5c00; --warn-soft: #fbf0dc; --bad: #b83434;
+  --seg1: #6a46dc; --seg2: #8f74e8; --seg3: #2f8f8a; --seg4: #c0812b; --seg5: #3b5bab;
+  --font-body: 'Heebo', 'Arial Hebrew', Arial, sans-serif;
+  --font-head: 'Rubik', 'Heebo', 'Arial Hebrew', Arial, sans-serif;
+  --font-num: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #100e19; --surface: #191627; --ink: #ecebf5; --muted: #a6a1c0; --line: #2d2942;
+    --accent: #a88dff; --accent-soft: #29213f;
+    --good: #4cc38a; --good-soft: #15302a; --warn: #e3a64c; --warn-soft: #33271a; --bad: #ef7b7b;
+    --seg1: #8e6ff5; --seg2: #b3a0f7; --seg3: #46b3ad; --seg4: #d99a45; --seg5: #6f8fe0;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #100e19; --surface: #191627; --ink: #ecebf5; --muted: #a6a1c0; --line: #2d2942;
+  --accent: #a88dff; --accent-soft: #29213f;
+  --good: #4cc38a; --good-soft: #15302a; --warn: #e3a64c; --warn-soft: #33271a; --bad: #ef7b7b;
+  --seg1: #8e6ff5; --seg2: #b3a0f7; --seg3: #46b3ad; --seg4: #d99a45; --seg5: #6f8fe0;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.65; }
+.wrap { max-width: 780px; margin: 0 auto; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 40px; }
+h1, h2, h3 { font-family: var(--font-head); line-height: 1.25; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(30px, 6vw, 42px); }
+h2 { font-size: 24px; }
+h3 { font-size: 18px; }
+p { margin: 0; }
+section { display: grid; gap: 14px; min-width: 0; }
+.eyebrow { font-size: 13px; letter-spacing: .04em; color: var(--accent); font-weight: 500; }
+.lede { font-size: 18px; color: var(--ink); max-width: 62ch; }
+.muted { color: var(--muted); }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+a { color: var(--accent); }
+.hero { display: grid; gap: 14px; }
+.site { display: inline-flex; align-items: center; gap: 10px; justify-self: start; background: var(--accent); color: var(--bg); text-decoration: none; font-weight: 700; padding: 12px 18px; border-radius: 10px; }
+.site:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.site .num { font-size: 14px; }
+.note { font-size: 14px; color: var(--muted); border-inline-start: 3px solid var(--accent); padding-inline-start: 12px; }
+
+.status { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.col { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.pill { justify-self: start; font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+.pill.live { background: var(--good-soft); color: var(--good); }
+.pill.review { background: var(--warn-soft); color: var(--warn); }
+.pill.next { background: var(--accent-soft); color: var(--accent); }
+.col ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 6px; font-size: 15px; }
+
+.flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; counter-reset: step; }
+.flow li { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 6px; align-content: start; counter-increment: step; min-width: 0; }
+.flow li::before { content: counter(step); font-family: var(--font-num); font-size: 13px; color: var(--accent); }
+.flow b { font-family: var(--font-head); font-size: 16px; }
+.flow span { font-size: 14px; color: var(--muted); }
+
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: start; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+th { font-size: 13px; color: var(--muted); font-weight: 500; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.when { white-space: nowrap; font-family: var(--font-num); font-variant-numeric: tabular-nums; direction: ltr; text-align: end; color: var(--accent); }
+.strat { min-width: 720px; }
+.strat td:first-child { font-weight: 700; white-space: nowrap; }
+.main-tag { display: inline-block; font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 0 6px; margin-inline-start: 6px; }
+
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fact { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.fact ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 6px; font-size: 15px; }
+
+.bar { display: flex; height: 44px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.bar div { display: grid; place-items: center; color: #fff; font-size: 13px; font-weight: 700; min-width: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 14px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 6px; vertical-align: middle; }
+
+.formula { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: grid; gap: 10px; }
+.formula .eq { font-family: var(--font-num); font-size: 17px; direction: ltr; text-align: center; padding: 10px; background: var(--accent-soft); border-radius: 8px; overflow-x: auto; white-space: nowrap; }
+.formula dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 15px; }
+.formula dt { font-family: var(--font-num); direction: ltr; text-align: end; color: var(--accent); }
+.formula dd { margin: 0; }
+.example { font-size: 15px; }
+
+.limits { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.limits li { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; gap: 4px; }
+.limits b { font-family: var(--font-head); }
+footer { font-size: 14px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 6px; }
+
+@media (max-width: 720px) {
+  .status, .facts { grid-template-columns: 1fr; }
+  .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 420px) { .flow { grid-template-columns: 1fr; } .bar div { font-size: 11px; } }
+</style>
+
+<main class="wrap" dir="rtl" lang="he">
+
+<header class="hero">
+  <span class="eyebrow">מצב ל-1 בדצמבר 2026</span>
+  <h1>מדריך TradePilot</h1>
+  <p class="lede">TradePilot הוא שולחן המסחר האישי שלך. הוא עוקב אחרי השוק דרך חשבון ה-Paper שלך ב-IBKR ומפעיל עליו את הכללים מהקורס של רון לקס. בטלפון תראה אילו מניות עומדות היום בכללים, עם כניסה, סטופ ויעד. המערכת גם עוזרת לבנות תיק לטווח ארוך לפי שיטת הקורס.</p>
+  <a class="site" href="https://yt-esuv.vercel.app" target="_blank" rel="noopener">לפתיחת האפליקציה <span class="num">yt-esuv.vercel.app</span></a>
+  <p class="note">המערכת לא שולחת פקודות ולא נוגעת בכסף. כל מה שהיא מציגה הוא בדיקת כללים מהשיעורים, לא המלצה. ההחלטה תמיד שלך.</p>
+</header>
+
+<section aria-labelledby="s-status">
+  <h2 id="s-status">מה עובד היום, ומה בדרך</h2>
+  <div class="status">
+    <div class="col">
+      <span class="pill live">פעיל עכשיו</span>
+      <ul>
+        <li>האפליקציה: מתכנן עסקאות, פוזיציות, יומן, סורק אסטרטגיות, מניות חמות, ניתוח מניה, דסק מחקר, סיכונים</li>
+        <li>ה-worker על המק: סריקות לפי לוח זמנים</li>
+        <li>טלגרם: הודעת פתיחה והודעת סגירה</li>
+      </ul>
+    </div>
+    <div class="col">
+      <span class="pill review">נבנה, בבדיקה</span>
+      <ul>
+        <li>דף <b>תוכנית המסחר להיום</b>: כל המניות שעומדות בכללים, לפי שלבי היום</li>
+        <li>דף <b>תוכנית לטווח ארוך</b>: תבנית התיק, מחשבון שווי הוגן, Top-10 ומעקב מול QQQ ו-SPY</li>
+        <li>עוד לא באתר. יעלו אחרי הסקירה</li>
+      </ul>
+    </div>
+    <div class="col">
+      <span class="pill next">השלב הבא</span>
+      <ul>
+        <li>מעקב חי: נרות של 5 דקות, מנוע בשרת והודעת טלגרם לכל הגדרה</li>
+        <li>גרסה 2 של כללי הטווח הארוך ומחשבון אופציות</li>
+        <li>סינון אוטומטי של כ-1,500 חברות מדוחות ה-SEC</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="s-flow">
+  <h2 id="s-flow">איך זה עובד</h2>
+  <ol class="flow">
+    <li><b>TWS על המק</b><span>מחובר לחשבון ה-Paper ב-IBKR. משם מגיעים הסורקים והנרות.</span></li>
+    <li><b>ה-worker</b><span>תוכנה קטנה שרצה על המק, בקריאה בלבד. היא סורקת לפי שעון ושולחת את הנתונים לענן.</span></li>
+    <li><b>Supabase (הענן)</b><span>שומר את הנתונים, מריץ את הכללים ושולח הודעות טלגרם.</span></li>
+    <li><b>האפליקציה וטלגרם</b><span>מה שאתה רואה בטלפון: רשימות, רמות מחיר והתראות.</span></li>
+  </ol>
+</section>
+
+<section aria-labelledby="s-day">
+  <h2 id="s-day">יום מסחר רגיל, בשעון ישראל</h2>
+  <p class="muted">בשבועות שבהם שעון הקיץ מתחלף בארה"ב ובישראל בתאריכים שונים, הכל מוקדם בשעה.</p>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>שעה</th><th>מה קורה</th></tr></thead>
+      <tbody>
+        <tr><td class="when">16:30</td><td>פתיחת המסחר בניו יורק (09:30 שם).</td></tr>
+        <tr><td class="when">16:36–17:30</td><td>סריקת פריצת טווח הפתיחה (ORB).</td></tr>
+        <tr><td class="when">~16:50–23:05</td><td>סריקת מניות חמות כל 10 דקות.</td></tr>
+        <tr><td class="when">~17:15</td><td>נרות חצי השעה הראשונה של המניות מהסריקה של אתמול, והודעת פתיחה בטלגרם. ה-worker מחכה לנר 09:55 כי הנתונים מגיעים באיחור של כ-15 דקות.</td></tr>
+        <tr><td class="when">23:00</td><td>סגירת המסחר.</td></tr>
+        <tr><td class="when">23:15</td><td>סריקת הערב: 40 עד 50 מניות עם שנה של נרות יומיים, ולמחרת הודעת סגירה עם המועמדות.</td></tr>
+        <tr><td class="when">כל 15 דק'</td><td>"דופק" שמראה שה-worker חי ומחובר.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section aria-labelledby="s-strat">
+  <h2 id="s-strat">אסטרטגיות המסחר היומי מהקורס</h2>
+  <p class="muted">R = הסכום שאתה מוכן להפסיד בעסקה. יעד של 2R פירושו רווח של פי 2 מהסיכון.</p>
+  <div class="scroll">
+    <table class="strat">
+      <thead><tr><th>אסטרטגיה</th><th>מתי</th><th>תנאים עיקריים</th><th>כניסה</th><th>סטופ</th><th>יעד</th></tr></thead>
+      <tbody>
+        <tr><td>קפיץ<span class="main-tag">העיקרית</span></td><td>באותו יום, גרף 5 דקות</td><td>תנועה של 8% ומעלה, חדשות, עד 10:00 בניו יורק לפחות חצי מהמחזור היומי הממוצע. דשדוש של 40 דקות לפחות, עם 2 נגיעות בתקרה</td><td>סנט מעל תקרת הדשדוש (בשורט: מתחת לרצפה)</td><td>הנמוך של 6 הנרות האחרונים, לפחות 25 סנט</td><td>2R, סגירה עד סוף היום</td></tr>
+        <tr><td>גאפ</td><td>באותו יום, הנר הראשון של 5 דקות (16:35)</td><td>פער של 5% ומעלה (5–10% עדיף), מחיר מ-$10 (מעל $15 עדיף), מחזור פי 2 מהממוצע, בלי תעודות סל, נר ראשון לא רחב מ-5%, חדשות</td><td>סנט מעל הגבוה של הנר (בגאפ למטה: שורט מתחת לנמוך)</td><td>הצד השני של הנר</td><td>2R, יציאה לפני הסגירה</td></tr>
+        <tr><td>Day After</td><td>ימים 2–4 אחרי יום הזינוק, נר 30 דקות (אחרי 17:00)</td><td>עלייה של 25% ומעלה ביום הזינוק, מחזור פי 3 מהממוצע, מחיר מעל $10</td><td>סנט מעל הגבוה של נר 30 הדקות</td><td>הנמוך של הנר</td><td>1.7R (בשיעור: 61% הצלחה)</td></tr>
+        <tr><td>SC Swing</td><td>מהיום שאחרי, פקודה בתוקף עד ביטול</td><td>זינוק של 70% ומעלה עד הגבוה, מחזור מעל מיליון ופי 4 מהממוצע, מחיר $1.5–$60, ונר פנימי אחרי היום הגדול</td><td>Buy stop סנט מעל הנר הפנימי</td><td>הנמוך של הנר הפנימי</td><td>2R–5R</td></tr>
+        <tr><td>בולינגר</td><td>היום שבו נפתח מחוץ לרצועה, נר 30 דקות</td><td>רק מכשירים גדולים ונזילים (QQQ, SPY, מניות ענק), פתיחה מחוץ לרצועה (20, 2.1). לונג מתחת לרצועה התחתונה, שורט מעל העליונה</td><td>פריצה של נר 30 הדקות הראשון</td><td>הצד השני של הנר</td><td>לפי השיעור, באותו יום בלבד</td></tr>
+        <tr><td>SCR</td><td>באותו יום, גרף 5 דקות, עד 19:00</td><td>מניות קטנות $1–$10, גבוה של 25% ומעלה, מחזור פי 5</td><td>אחרי 2–5 נרות בלי שיא חדש: סנט מעל, ומעל ממוצע 9</td><td>לפחות 6 סנט מתחת</td><td>2R לפחות, עדיף כ-4R</td></tr>
+        <tr><td>SCM</td><td>באותו יום מ-16:45, גרף דקה</td><td>$1–$11, גבוה של 40% ומעלה, מחזור פי 10</td><td>פריצה אחרי תיקון לממוצע 20</td><td>לפחות 15 סנט מתחת</td><td>70–80% ב-1.5R–2R, השאר בסטופ נגרר</td></tr>
+        <tr><td>IPO, יום 2</td><td>יום המסחר השני, נר 15 דקות</td><td>מחזור של 50 אלף ומעלה ברבע השעה הראשונה, לא ביוטק קליני</td><td>מעל הגבוה של הנר</td><td>מתחת לנמוך</td><td>2R או סגירה</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="facts">
+    <div class="fact">
+      <h3>ניהול סיכונים</h3>
+      <ul>
+        <li>סיכון קבוע בדולרים לכל עסקה. כמות המניות היא הסיכון חלקי המרחק מהכניסה לסטופ, מעוגל כלפי מטה</li>
+        <li>למתחילים: לכל היותר 2 עסקאות ביום</li>
+        <li>עמלות נכנסות לחישוב, ביחידות R</li>
+        <li>היעדים בשיעורים הם 1.5R–2R</li>
+      </ul>
+    </div>
+    <div class="fact">
+      <h3>לפני כל כניסה</h3>
+      <ul>
+        <li>לבדוק חדשות (כפתור "בדוק חדשות" בסורק)</li>
+        <li>בשורט: לבדוק בזמינות מניות להשאלה ובחסימת שורט (SSR)</li>
+        <li>לבדוק את המחיר החי ב-TWS, כי הנתונים באפליקציה מאחרים</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="s-long">
+  <h2 id="s-long">השקעה לטווח ארוך לפי הקורס</h2>
+  <h3>תבנית התיק</h3>
+  <div class="bar" role="img" aria-label="QQQ 15%, SPY 15%, IWM 10%, SMH 10%, עשר מניות 50%">
+    <div style="flex:15;background:var(--seg1)">QQQ 15%</div>
+    <div style="flex:15;background:var(--seg2)">SPY 15%</div>
+    <div style="flex:10;background:var(--seg3)">IWM 10%</div>
+    <div style="flex:10;background:var(--seg4)">SMH 10%</div>
+    <div style="flex:50;background:var(--seg5)">10 מניות × 5%</div>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--seg5)"></i>מניה עם שכנוע גבוה: 6–7%</span>
+    <span><i style="background:var(--seg1)"></i>אופציות: 15–20% אם רוצים, ואז משבצות המניות קטנות</span>
+    <span><i style="background:var(--seg4)"></i>חברה מתחת למיליארד דולר: עד 2.5–3%</span>
+  </div>
+
+  <div class="facts">
+    <div class="fact">
+      <h3>חובה לפני שמניה נכנסת</h3>
+      <ul>
+        <li>מחשבון השווי ההוגן נותן מרווח ביטחון של 40% לפחות (50% עדיף)</li>
+        <li>5 אנליסטים לפחות</li>
+        <li>4 מאמרים: 2 בעד ו-2 נגד</li>
+        <li>תזה כתובה, כולל סעיף סיכונים</li>
+      </ul>
+    </div>
+    <div class="fact">
+      <h3>רצוי</h3>
+      <ul>
+        <li>שווי שוק מעל 2 מיליארד דולר</li>
+        <li>הכנסות ורווח במגמת עלייה, ושולי רווח משתפרים</li>
+        <li>יחס שוטף ויחס מהיר מעל 1</li>
+        <li>תזרים מפעילות קרוב לרווח הנקי (0.9 ומעלה)</li>
+        <li>חוב סביר ביחס לשווי השוק, אחרי ניכוי מזומן</li>
+        <li>טובה מחציון הסקטור ברווחיות ובצמיחה</li>
+        <li>הציונים של Seeking Alpha רק ממיינים. הם לא פוסלים</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="formula">
+    <h3>מחשבון השווי ההוגן</h3>
+    <div class="eq">FV = EPS × (1+g)⁵ × PE ÷ (1+r)⁵</div>
+    <dl>
+      <dt>EPS</dt><dd>הרווח למניה</dd>
+      <dt>g</dt><dd>צמיחת הרווח הצפויה ל-3–5 שנים, לפי האנליסטים</dd>
+      <dt>PE</dt><dd>מכפיל היציאה: האמצע בין המכפיל הנוכחי למכפיל העתידי</dd>
+      <dt>r</dt><dd>מחיר ההון (WACC), בערך 10%</dd>
+    </dl>
+    <p class="example">הדוגמה מהשיעור (NVDA): EPS <span class="num">11.93</span>, צמיחה <span class="num">35.14%</span>, היוון <span class="num">10.17%</span>, מכפיל <span class="num">45</span>, מחיר <span class="num">762</span>. שווי הוגן <span class="num">1,490.92</span>, ומרווח ביטחון של <span class="num">+95.66%</span>.</p>
+    <p class="example muted">הדרך השנייה (שיעור 5): ה-EPS שהאנליסטים צופים לשנה עתידית מסוימת, כפול מכפיל יציאה, מהוון להיום. בדוגמאות מהשיעור: MU <span class="num">347.50</span> (מרווח <span class="num">164%</span>), AAPL <span class="num">221.69</span> (מרווח <span class="num">5%</span>).</p>
+  </div>
+
+  <div class="facts">
+    <div class="fact">
+      <h3>Top-10 של QQQ</h3>
+      <ul>
+        <li>עשר החברות הגדולות ב-QQQ, משקל שווה</li>
+        <li>עדכון הרשימה פעם בשנה, ב-1 בינואר</li>
+        <li>עדיפות למכפיל רווח מתחת ל-30 בערך</li>
+        <li>החזרה ל-10% לכל מניה: לא חובה</li>
+      </ul>
+    </div>
+    <div class="fact">
+      <h3>התנהגות</h3>
+      <ul>
+        <li>בלי סטופ להשקעות, ובלי מכירה בפאניקה</li>
+        <li>מנה נוספת בכל ירידה של השוק בכ-10–15%</li>
+        <li>רווח גדול ומכפיל גבוה מאוד: אפשר להעביר חלק למדד</li>
+        <li>בודקים ביצועים פעם בשנה, לא כל יום</li>
+        <li>מניות עד 30% מהנכסים: שמרני. 30–50%: בינוני. מעל 50%: גבוה</li>
+        <li>אף פעם לא הכל בסקטור אחד</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="s-opt">
+  <h2 id="s-opt">אופציות (שיעור 5)</h2>
+  <p>הקורס משתמש בעיקר באופציות Call ארוכות טווח על מניות שעברו את הבדיקה. המערכת תחשב נקודת איזון, את התנועה שהמניה צריכה לעשות, את ההפסד המקסימלי ואת הרווח האפשרי מול רכישת המניה עצמה. היא גם תזכיר לבדוק כשאופציה ירדה בחצי וכשהפקיעה מתקרבת. כל אלה בדיקות, לא המלצות.</p>
+</section>
+
+<section aria-labelledby="s-limits">
+  <h2 id="s-limits">חשוב לדעת</h2>
+  <ul class="limits">
+    <li><b>הנתונים מאחרים בכ-15 דקות</b><span>כך IBKR מוסרת נתונים בלי מנוי לנתוני זמן אמת. רמות הכניסה, הסטופ והיעד מדויקות, אבל הסטטוס ("הופעל", "סטופ") נכון לשעה שמוצגת לידו. לנתונים חיים צריך מנוי זמן אמת ל-API ב-IBKR, משותף לחשבון ה-Paper.</span></li>
+    <li><b>המק צריך להיות ער</b><span>בשעות 16:30–23:30, עם המכסה פתוח ומחובר לחשמל. כשהמחשב ישן, אין סריקות ואין הודעות.</span></li>
+    <li><b>נפילות רשת</b><span>מהיום ה-worker לא נתקע: סריקה שלא עונה נפסלת אחרי 45 שניות, והלולאה ממשיכה.</span></li>
+    <li><b>בדיקת כללים, לא המלצה</b><span>המערכת מראה מה הכללים אומרים. היא לא יודעת מה מתאים לך, ואני לא יועץ השקעות מורשה.</span></li>
+    <li><b>מקור הידע</b><span>השיעורים תומללו אוטומטית. בדקתי את המספרים מול השקפים, וכל מה שלא נאמר במפורש מסומן כהנחה.</span></li>
+  </ul>
+</section>
+
+<section aria-labelledby="s-src">
+  <h2 id="s-src">מה למדתי</h2>
+  <p>הכללים כאן מגיעים מהשיעורים: אסטרטגיות (שיעור 3), אופציות (שיעור 5), סיכום ההשקעות, שתי סדנאות ההשקעה, דוגמת OPRA ודוגמת אופציה, דוחות כספיים, רווחיות, צמיחה, רווחים עתידיים ומסחר בזמן מלחמה. מהשיעורים הקודמים: גאפים, היפוכים, SCR, SCM, סורק מניות קטנות, תזמון, Top-10 ו-Yahoo Finance.</p>
+</section>
+
+<footer>
+  <span>בדיקת כללים מהשיעורים, לא המלצה.</span>
+  <span>TradePilot · עודכן ב-<span class="num">1.12.2026</span></span>
+</footer>
+
+</main>
