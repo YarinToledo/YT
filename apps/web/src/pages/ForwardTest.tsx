@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import {useCompute51} from '../lib/useCompute51'
+import { useEffect, useMemo, useState } from 'react'
 import { usePlanSettings } from '../components/PlanSettings'
 import WinRange from '../components/WinRange'
 import { forwardTest, MAX_TRUSTED_R, type FtGroup, type FtStrategy } from '../lib/forwardTest'
@@ -64,10 +65,13 @@ export function FtView({ read }: { read: FtRead | null }) {
   const budget = riskBudget({ riskUnit: prefs.riskUnit, riskUsd: prefs.riskUsd }, usage.tradingCapital, settings.risk_per_trade_pct)
   const cost = budget.riskUsd != null ? costR(budget.riskUsd, planSettings.commissionUsd) : null
 
-  if (read == null) return <div className="card"><p className="subtle">{t('Loading…')}</p></div>
+  const request=useMemo(()=>read?.state==='ok'&&read.plans.length>=40&&read.plans.length<=5000?
+    {mode:'forward' as const,plans:read.plans,cost}:null,[read,cost])
+  const answer=useCompute51<'forward'>(request)
+  if (read == null||answer===undefined) return <div className="card"><p className="subtle">{t('Loading…')}</p></div>
   if (read.state === 'error') return <div className="card empty">{t('Could not load the saved plans.')}</div>
 
-  const ft = forwardTest(read.plans, cost)
+  const ft = answer??forwardTest(read.plans, cost)
   const withTrades = ft.strategies.filter(s => s.n > 0)
   const without = ft.strategies.filter(s => s.n === 0)
   return (

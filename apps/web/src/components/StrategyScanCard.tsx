@@ -1,3 +1,6 @@
+import LatestCoverage from './ScanCoverage'
+import {CloudReport} from './ObserverReport'
+import ScanObserver from './ScanObserver'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useStore } from '../lib/store'
@@ -178,6 +181,9 @@ export default function StrategyScanCard({ scan, bars, onScan, busy = false, tws
           {run}
         </div>
       </div>
+      <LatestCoverage key={String(sentAt)}/>
+      <CloudReport key={sentLabel} source={sentLabel==='fetched'?'FMP':'IBKR'}/>
+      <ScanObserver hits={hits} bars={bars} source={sentLabel==='fetched'?'FMP':'IBKR'} at={sentAt}/>
       {st.kind === 'loading' ? <p className="subtle" role="status">{t('Loading…')}</p>
         : st.kind === 'demo' ? <p className="subtle">{t('Not available in demo mode.')}</p>
         : st.kind === 'failed' ? <div className="risk-note danger" role="alert">{t('The scan could not be loaded. This is not the same as zero matches.')} {st.message && <span className="subtle">{st.message}</span>}</div>

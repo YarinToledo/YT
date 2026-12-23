@@ -1,3 +1,4 @@
+import {calculate51,computeEnabled} from '../../lib/useCompute51'
 import ScrollableTable from '../living/ScrollableTable'
 import Explain from '../Explain'
 import { useEffect, useMemo, useState } from 'react'
@@ -119,6 +120,13 @@ function PlanTabBody({ ctx }: { ctx: LtCtx }) {
   const { proposal, plan } = useMemo(() => buildLtPlan({ model, equity: usage.equity, holdings, prices: px, candidates, pins, criteria: ctx.criteria, profiles, fractional: settings.fractional_shares }),
     [model, usage.equity, holdings, px, candidates, pins, ctx.criteria, profiles, settings.fractional_shares])
 
+  const [checked,record]=useState<{plan:typeof plan;label:string}>()
+  async function comparePlan(){
+    record({plan,label:'בודק…'})
+    const result=await calculate51<'balance'>({mode:'balance',plan:{model,equity:usage.equity,holdings:[...holdings],prices:px,candidates,pins,criteria:ctx.criteria,profiles,fractional:settings.fractional_shares}})
+    record({plan,label:!result?'השרת אינו זמין · מוצג החישוב המקומי':
+      JSON.stringify(result.plan)===JSON.stringify(plan)?'האיזון תואם לחישוב השרת':'נמצא פער · יש לבדוק לפני פעולה'})
+  }
   const slotBy = useMemo(() => new Map(proposal.slots.map(s => [companyKey(s.s), s])), [proposal])
   const coreSet = useMemo(() => new Set(model.core.map(c => companyKey(c.symbol))), [model.core])
   const values = useMemo(() => {
@@ -166,6 +174,8 @@ function PlanTabBody({ ctx }: { ctx: LtCtx }) {
             <Explain><p className="subtle">{t('The diversification lesson’s model: index ETFs at fixed weights, then single-stock slots filled in order: names you hold that are in the Top 10 or pass the rules, Top 10 names that pass, other Top 10 names, then other names that pass.')}</p></Explain>
           </div>
         </div>
+        {computeEnabled&&<div><button type="button" onClick={comparePlan} disabled={checked?.plan===plan&&checked.label==='בודק…'}>אימות האיזון מול השרת</button>
+          <span role="status">{checked?.plan===plan?checked.label:''}</span></div>}
         <div className="lt-tiles">
           <div className="lt-tile"><span>{t('Plan base ({p}% of equity)', { p: model.basePct })} · הון לאחר מימושים</span><b dir="ltr">{money(plan.base)}</b></div>
           <div className="lt-tile"><span>{t('Held long term')} · ניצול יעד התוכנית</span><b dir="ltr">{money(plan.heldTotal)} · {pct(plan.base > 0 ? plan.heldTotal / plan.base : null, 1)}</b></div>
@@ -256,14 +266,15 @@ function PlanControls({ model, onSave }: { model: AllocModel; onSave(m: AllocMod
   const t = useT()
   const toForm = (m: AllocModel) => ({ slots: String(m.slots ?? 10), conviction: String(m.convictionPct ?? 6.5) })
   const [f, setF] = useState(() => toForm(model))
+  const [applied, showApplied] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => setF(toForm(model)), [model])
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => { showApplied(false); setF({ ...f, [k]: e.target.value }) }
 
   function save() {
     const next: AllocModel = { ...model, slots: parseNum(f.slots) ?? NaN, convictionPct: parseNum(f.conviction) ?? NaN }
     if (!isAllocModel(next)) { setError(t('Check the values: slots a whole number from 0 to 50, percentages from 0 to 100.')); return }
-    setError(null); onSave(next)
+    setError(null); onSave(next); showApplied(true)
   }
 
   return (
@@ -277,8 +288,9 @@ function PlanControls({ model, onSave }: { model: AllocModel; onSave(m: AllocMod
       {error && <p className="risk-note danger" role="alert">{error}</p>}
       <div className="btn-row">
         <button type="button" className="btn" onClick={save}>{t('Save model')}</button>
-        <button type="button" className="btn secondary" onClick={() => { onSave({ ...model, slots: LESSON_MODEL.slots, convictionPct: LESSON_MODEL.convictionPct }); setError(null) }}>{t('Back to the lesson defaults')}</button>
+        <button type="button" className="btn secondary" onClick={() => { onSave({ ...model, slots: LESSON_MODEL.slots, convictionPct: LESSON_MODEL.convictionPct }); setError(null); showApplied(true) }}>{t('Back to the lesson defaults')}</button>
       </div>
+      {applied && <p role="status" className="hint model-feedback">{t('Model applied to this view')} · <bdi>{model.slots} / {model.convictionPct}%</bdi></p>}
       <p className="hint">{t('Mark a name as conviction on its Stock tab. The other model settings (base, ETFs, caps) are in the portfolio builder.')}</p>
     </details>
   )

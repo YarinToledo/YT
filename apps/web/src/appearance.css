@@ -1,13 +1,13 @@
 /* The palette is shared by all workspaces. Keep route-specific layouts and controls. */
 :root[data-appearance] {
-  --tt-art:url('/ttt-gold.png');--tt-ground:#0f0b17;--tt-fg:#fff9ff;--tt-sub:#d0c5dc;
+  --tt-art:url('/ttt-gold.webp');--tt-ground:#0f0b17;--tt-fg:#fff9ff;--tt-sub:#d0c5dc;
   --tt-hot:#ffc47c;--tt-edge:#f4bf8757;--tt-layer:linear-gradient(140deg,#322136ee,#130e1df5 72%);
   --tt-wash:radial-gradient(ellipse at 75% 5%,#3f1846,transparent 51%),#0e0a15;
   --tt-surface:#21182a;--tt-up:#63e6ab;--tt-down:#ff98ae;--tt-purple:#d9a2ff;
   color-scheme:dark;
 }
 :root[data-appearance=glass] {
-  --tt-art:url('/ttt-glass.png');--tt-ground:#eef4ff;--tt-fg:#191944;--tt-sub:#475174;
+  --tt-art:url('/ttt-glass.webp');--tt-ground:#eef4ff;--tt-fg:#191944;--tt-sub:#475174;
   --tt-hot:#6e27b1;--tt-edge:#9b9bd266;--tt-layer:linear-gradient(135deg,#ffffffec,#f2f5ffda 65%,#ede5ffde);
   --tt-wash:radial-gradient(ellipse at 75% 5%,#e0d6ff,transparent 52%),#e8f3ff;
   --tt-surface:#f8faff;--tt-up:#006847;--tt-down:#a61940;--tt-purple:#6625aa;color-scheme:light;

@@ -12,7 +12,7 @@ export const SRC = join(here, '../src/lib')
 export const OUT = join(here, '../../../supabase/functions/_shared/scan')
 // Synced modules must be pure, have letter-only names and import only each other or `type { Bar } from './indicators'`.
 export const FILES = [
-  'strategyScan.ts', 'entryCalc.ts', 'alerts.ts',
+  'strategyScan.ts', 'scanObserver.ts', 'entryCalc.ts', 'alerts.ts',
   // Today's trading plan engine (plan-spec-v2 §2)
   'marketClock.ts', 'intraday.ts', 'planTypes.ts', 'planRisk.ts', 'planTrack.ts', 'planDaily.ts', 'planIntraday.ts', 'planEngine.ts',
   // The day-plan function: stored day_plan rows and the Telegram alerts (spec §2, WP5/WP6)

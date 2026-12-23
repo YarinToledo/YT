@@ -457,6 +457,7 @@ export const LONGTERM_HE: Record<string, string> = {
   'Showing the last verified month': 'מוצג העדכון החודשי המאומת האחרון',
   'Not updated since {d}': 'לא עודכן מאז {d}',
   'Manual fallback': 'רשימת גיבוי ידנית',
+  'Model applied to this view': 'המודל הוחל בתצוגה זו',
   'Slots and conviction': 'מספר מניות ומשקל לפי רמת ביטחון',
   'Changes are saved to your account with the rest of the model.': 'השינויים נשמרים בחשבון יחד עם יתר הגדרות התיק.',
   'The index ETFs add up to more than 100%.': 'משקל קרנות המדד עולה על 100%.',

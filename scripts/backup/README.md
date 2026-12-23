@@ -66,6 +66,8 @@ Check the host and project ref in the URL before you press Enter: it must be the
 
 **Same project** (the user still exists, same id): truncate the tables you restore, then
 `gunzip -c ~/TradePilot-backups/2026-12-06.sql.gz | psql -v ON_ERROR_STOP=1 --single-transaction "$SUPABASE_DB_URL"`.
+Truncate `account_changes_v5` too: every change to trades, cash_flows, account_settings or watchlist writes a row there,
+so it is never empty, and the dump's row for the same user would stop the restore on its primary key.
 
 Truncate `lt_saved_scans` and `lt_scan_runs` in **one** command, `truncate public.lt_saved_scans, public.lt_scan_runs;`:
 runs reference their scan, so Postgres refuses to truncate `lt_saved_scans` on its own.
@@ -101,6 +103,8 @@ A restore into a new project needs none of this: both tables are empty there.
 3. Remove the settings row the sign-up created: the `handle_new_user` trigger inserts an `account_settings` row for
    every new user, and the dump has one for the same id, so the restore would stop on its primary key.
    `delete from public.account_settings where user_id = 'NEW-UUID';`
+   Then, in this order (the delete above writes a row there as well):
+   `delete from public.account_changes_v5 where user_id = 'NEW-UUID';`
 4. `gunzip -c <dump>.sql.gz | sed "s/OLD-UUID/NEW-UUID/g" | psql -v ON_ERROR_STOP=1 --single-transaction "$NEW_SUPABASE_DB_URL"`.
 5. Compare the row count of each table with the rows of its `COPY` block in the dump.
 
