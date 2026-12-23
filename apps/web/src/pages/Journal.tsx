@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom'
+import {validSymbol} from '../pulse/draft6'
+import { Link, useNavigate } from 'react-router-dom'
 import ScrollableTable from '../components/living/ScrollableTable'
 import './journal.css'
 import { useState } from 'react'
@@ -14,7 +15,9 @@ import { downloadTradesCsv } from './Settings'
 
 const FILTERS: ('ALL' | TradeStatus)[] = ['ALL', 'CLOSED', 'OPEN', 'PLANNED', 'CANCELLED']
 
-export default function Journal() {
+export default function Journal({initialTicker}:{initialTicker?:string}={}) {
+  const nav=useNavigate()
+  const [focus,focusOn]=useState(()=>validSymbol(initialTicker)?initialTicker:'')
   const { trades, deleteTrade, hasData } = useStore()
   const { lang, t: tr } = useLang()
   const label = (en: string, he: string) => lang === 'he' ? he : en
@@ -30,7 +33,7 @@ export default function Journal() {
   const showR = !long
   const short = horizon === 'SHORT_TERM'
   const unclassified = trades.some(t => journalHorizon(t) === 'UNCLASSIFIED')
-  const current = trades.filter(t => journalHorizon(t) === horizon)
+  const current = trades.filter(t => journalHorizon(t) === horizon&&(!focus||t.symbol===focus))
   const strategies = new Map(current.map(t => [journalSetup(t), t.setup?.trim() || label('Uncategorized', 'ללא אסטרטגיה')]))
   const query = q.trim().toLowerCase()
   const searched = current.filter(t => !query || t.symbol.toLowerCase().includes(query) || journalSetup(t).includes(query) || (t.setup ? tr(t.setup) : '').toLowerCase().includes(query))
@@ -58,6 +61,11 @@ export default function Journal() {
 
   return (
     <section className="journal-workspace" aria-label={tr('Trade Journal')}>
+      {focus&&<div className="journalFocus6" dir="rtl">
+        <strong>יומן · <bdi>{focus}</bdi></strong>
+        <button onClick={()=>{focusOn('');setSymbol(null);setStrategy(null);setQ('');setFilter('ALL');nav('/journal',{replace:true,state:null})}}>כל המניות</button>
+        <button onClick={()=>nav('/plan?desk='+encodeURIComponent(focus))}>חזרה לתכנון ←</button>
+      </div>}
       <div className="card journal-controls toolbar">
         <div className="tabs" role="group" aria-label={label('Investment horizon', 'טווח השקעה')}>
           {(['SHORT_TERM', 'LONG_TERM', ...(unclassified ? ['UNCLASSIFIED'] : [])] as JournalHorizon[]).map(h => (
@@ -107,7 +115,12 @@ export default function Journal() {
           {metric(label('Open journal records', 'רישומים פתוחים'), matching.filter(t => t.status === 'OPEN').length)}
           {metric(label('Closed journal records', 'רישומים סגורים'), matching.filter(t => t.status === 'CLOSED').length)}
         </div>
-        <div className="card journal-controls toolbar">
+        {focus&&<div className="journalFocus6" dir="rtl">
+        <strong>יומן · <bdi>{focus}</bdi></strong>
+        <button onClick={()=>{focusOn('');setSymbol(null);setStrategy(null);setQ('');setFilter('ALL');nav('/journal',{replace:true,state:null})}}>כל המניות</button>
+        <button onClick={()=>nav('/plan?desk='+encodeURIComponent(focus))}>חזרה לתכנון ←</button>
+      </div>}
+      <div className="card journal-controls toolbar">
           <label className="target-select">{label('Investment detail', 'פירוט השקעה')}
             <select value={visibleSymbol ?? ''} onChange={e => { setSymbol(e.target.value || null); setFilter('ALL') }}>
               <option value="">{label('All symbols', 'כל הסימולים')}</option>

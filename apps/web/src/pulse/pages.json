@@ -1,0 +1,207 @@
+[
+  {
+    "group": "בית",
+    "path": "/dashboard?learn=home",
+    "label": "בית"
+  },
+  {
+    "group": "בית",
+    "path": "/today",
+    "label": "סיכום יומי"
+  },
+  {
+    "group": "בית",
+    "path": "/mini",
+    "label": "מיני"
+  },
+  {
+    "group": "בית",
+    "path": "/alerts",
+    "label": "התראות"
+  },
+  {
+    "group": "בית",
+    "path": "/dashboard?learn=alerts3",
+    "label": "תזכורות למידה"
+  },
+  {
+    "group": "בית",
+    "path": "/more",
+    "label": "כלים"
+  },
+  {
+    "group": "בית",
+    "path": "/dashboard?learn=tools",
+    "label": "כלים מודרכים"
+  },
+  {
+    "group": "בית",
+    "path": "/settings",
+    "label": "הגדרות"
+  },
+  {
+    "group": "בית",
+    "path": "/dashboard?learn=prefs",
+    "label": "העדפות"
+  },
+  {
+    "group": "התיק שלי",
+    "path": "/dashboard?learn=invest",
+    "label": "התיק שלי"
+  },
+  {
+    "group": "התיק שלי",
+    "path": "/#portfolio-detail",
+    "label": "סקירת החזקות"
+  },
+  {
+    "group": "התיק שלי",
+    "path": "/#holdings",
+    "label": "לפי נייר"
+  },
+  {
+    "group": "התיק שלי",
+    "path": "/long-term",
+    "label": "טווח ארוך"
+  },
+  {
+    "group": "התיק שלי",
+    "path": "/dashboard?learn=policy",
+    "label": "מדיניות השקעה"
+  },
+  {
+    "group": "התיק שלי",
+    "path": "/dashboard?learn=health",
+    "label": "בדיקת התיק"
+  },
+  {
+    "group": "התיק שלי",
+    "path": "/dashboard?learn=cash",
+    "label": "תנועות"
+  },
+  {
+    "group": "התיק שלי",
+    "path": "/analytics",
+    "label": "ביצועים"
+  },
+  {
+    "group": "מסחר",
+    "path": "/plan",
+    "label": "התוכנית להיום"
+  },
+  {
+    "group": "מסחר",
+    "path": "/dashboard?learn=trading",
+    "label": "Trading Pro"
+  },
+  {
+    "group": "מסחר",
+    "path": "/#open-positions",
+    "label": "עסקאות פתוחות"
+  },
+  {
+    "group": "מסחר",
+    "path": "/dashboard",
+    "label": "גרפים ומסחר"
+  },
+  {
+    "group": "מסחר",
+    "path": "/risk",
+    "label": "ניהול סיכונים"
+  },
+  {
+    "group": "מסחר",
+    "path": "/forward-test",
+    "label": "בדיקה קדימה"
+  },
+  {
+    "group": "מחקר",
+    "path": "/research",
+    "label": "מחקר"
+  },
+  {
+    "group": "מחקר",
+    "path": "/analyze",
+    "label": "ניתוח מניה"
+  },
+  {
+    "group": "מחקר",
+    "path": "/dashboard?learn=lab",
+    "label": "השוואה ומחקר"
+  },
+  {
+    "group": "מחקר",
+    "path": "/opportunities",
+    "label": "הזדמנויות"
+  },
+  {
+    "group": "מחקר",
+    "path": "/scanner",
+    "label": "סורק"
+  },
+  {
+    "group": "מחקר",
+    "path": "/watch",
+    "label": "מעקב"
+  },
+  {
+    "group": "מחקר",
+    "path": "/agents",
+    "label": "בדיקת אסטרטגיה היסטורית"
+  },
+  {
+    "group": "יומן",
+    "path": "/journal",
+    "label": "יומן מסחר"
+  },
+  {
+    "group": "יומן",
+    "path": "/dashboard?learn=decision",
+    "label": "החלטה או המתנה"
+  },
+  {
+    "group": "יומן",
+    "path": "/dashboard?learn=coach",
+    "label": "תיעוד מודרך"
+  },
+  {
+    "group": "יומן",
+    "path": "/dashboard?learn=mentor",
+    "label": "JARVIS"
+  },
+  {
+    "group": "יומן",
+    "path": "/dashboard?learn=memory",
+    "label": "זיכרון אישי"
+  },
+  {
+    "group": "יומן",
+    "path": "/dashboard?learn=vault",
+    "label": "מקורות וזיכרון"
+  },
+  {
+    "group": "יומן",
+    "path": "/dashboard?learn=stats",
+    "label": "ההתפתחות שלי"
+  },
+  {
+    "group": "יומן",
+    "path": "/dashboard?learn=monthly",
+    "label": "סיכום חודשי"
+  },
+  {
+    "group": "יומן",
+    "path": "/dashboard?learn=growth",
+    "label": "מפת מיומנויות"
+  },
+  {
+    "group": "יומן",
+    "path": "/dashboard?learn=learn",
+    "label": "מרכז למידה"
+  },
+  {
+    "group": "יומן",
+    "path": "/dashboard?learn=journey",
+    "label": "המסלול שלי"
+  }
+]

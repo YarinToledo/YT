@@ -23,6 +23,7 @@ export default function Scanner({ section = false, onBusy }: { section?: boolean
   const [source, setSource] = useState<Source>('ibkr')
   const [tws, setTws] = useState<TwsScan | null>(null)
   const [opening, setOpening] = useState<OpeningData | null>(null)
+  const [checked, markChecked] = useState<{source: 'ibkr'|'fmp', time: string, available: boolean} | null>(null)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
   // One error per source: a failed IBKR reload never shows on the FMP tab, and the reverse.
@@ -44,11 +45,14 @@ export default function Scanner({ section = false, onBusy }: { section?: boolean
 
   async function run() {
     const src = source
+    markChecked(null)
     setBusy(true)
     if (src === 'fmp') setFmpError(null)
     try {
-      if (src === 'ibkr') await loadIbkr()
+      let available = true
+      if (src === 'ibkr') available = !!(await loadIbkr())?.scan
       else setFmp(await runScan(watchlist.map(w => w.symbol), (tws?.picks ?? []).map(p => p.symbol)))
+      markChecked({source:src, time:new Date().toLocaleTimeString(), available})
     } catch (e) {
       // An empty message still marks the failure (an empty string would read as "no error").
       const msg = (e as Error).message || t('no reason given')
@@ -102,6 +106,10 @@ export default function Scanner({ section = false, onBusy }: { section?: boolean
       )}
       {failed.length > 0 && <div className="warning">{t('{n} of {m} symbols in the scan came back without price history (FMP: {e}). They were not checked.', { n: failed.length, m: scan!.candidates.length, e: [...new Set(failed.map(c => c.error ?? t('no reason given')))].join(', ') })} <span dir="ltr">{failed.slice(0, 20).map(c => c.symbol).join(' ')}</span></div>}
       {scan && Object.keys(scan.errors).length > 0 && <div className="subtle">{t('Some data was unavailable: {list}', { list: Object.entries(scan.errors).map(([k, v]) => `${k} (${v})`).join(', ') })}</div>}
+      {checked?.source === source && !busy && !activeError && <p role="status" className="hint scan-feedback">
+        {source === 'fmp' ? t('Scan completed') : checked.available ? t('Saved scan reloaded') : t('No saved scan was found')}
+        {' · '}<bdi>{checked.time}</bdi>
+      </p>}
       <StrategyScanCard
         scan={scan} bars={bars} onScan={run} busy={busy} tws={twsSet} opening={source === 'ibkr' ? opening : null}
         sentAt={at} sentLabel={source === 'ibkr' ? 'sent' : 'fetched'} freshness={fresh} section={section}

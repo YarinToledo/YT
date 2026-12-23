@@ -7,13 +7,13 @@ export function install(navigate,original){
  container.innerHTML=chrome
  document.getElementById('root').before(container)
  let current=''
- window.art3=['/ttt-gold.png','/ttt-glass.png']
+ window.art3=['/ttt-gold.webp','/ttt-glass.webp']
  window.art3.forEach((v,i)=>document.documentElement.style.setProperty(i?'--day-img':'--night-img','url('+v+')'))
 function isLight(){return localStorage.getItem('ttt-appearance')==='glass'}
 function syncTheme(l){document.getElementById('theme5').textContent=l?'☾':'☼';localStorage.setItem('ttt2.color',l?'light':'dark')}
 function setMode(l){localStorage.setItem('ttt-appearance',l?'glass':'gold');document.documentElement.dataset.appearance=l?'glass':'gold';syncTheme(l)}
-function go(path){if(/^\/(?![\/\\])/.test(path))navigate(path==='/'?'/?classic=1':path)}
-function menu(){F('lookup').value='';menuFilter(F('lookup'));F('map').showModal();F('lookup').focus()}
+function go(path){if(/^\/(?![\/\\])/.test(path))navigate(path==='/'?'/dashboard?learn=home':path)}
+function menu(){if(window.open4)return window.open4("search");F('lookup').value='';menuFilter(F('lookup'));F('map').showModal();F('lookup').focus()}
 document.querySelector('#map div').onclick=e=>{if(e.target.closest('a'))F('map').close()}
 const F=id=>document.getElementById(id),L='/dashboard?learn='
 const areas=[
@@ -26,7 +26,7 @@ const areas=[
 
 const sections=areas.map(([label,tabs])=>[label,Object.values(tabs)[0][0],Object.values(tabs).flat()])
 const href=k=>k.startsWith('/')?k:L+k
-const labels={"/dashboard?learn=classicOne":"בית מודרך קודם","/dashboard?learn=previous":"בית קודם","/dashboard?learn=home":"בית","/dashboard?learn=invest":"התיק שלי","/dashboard?learn=policy":"מדיניות השקעה","/dashboard?learn=health":"בדיקת התיק","/dashboard?learn=cash":"תנועות","/dashboard?learn=lab":"השוואה ומחקר","/dashboard?learn=decision":"החלטה או המתנה","/dashboard?learn=mentor":"JARVIS","/dashboard?learn=vault":"מקורות וזיכרון","/dashboard?learn=growth":"מפת מיומנויות","/dashboard?learn=monthly":"סיכום חודשי","/dashboard?learn=trading":"Trading Pro","/dashboard?learn=prefs":"העדפות","/dashboard?learn=simple":"בית מפושט קודם","/dashboard?learn=full":"בית 3.0 המלא","/dashboard?learn=journey":"המסלול שלי","/dashboard?learn=learn":"מרכז למידה","/dashboard?learn=coach":"תיעוד מודרך","/dashboard?learn=memory":"זיכרון אישי","/dashboard?learn=stats":"ההתפתחות שלי","/dashboard?learn=tools":"כלים מודרכים","/dashboard?learn=alerts3":"תזכורות למידה","/dashboard":"גרפים ומסחר","/":"בית קלאסי","/#portfolio-detail":"סקירת החזקות","/#holdings":"לפי נייר","/#open-positions":"עסקאות פתוחות","/plan":"התוכנית להיום","/today":"היום","/long-term":"טווח ארוך","/journal":"יומן מסחר","/risk":"ניהול סיכונים","/analytics":"ביצועים","/analyze":"ניתוח מניה","/research":"מחקר","/opportunities":"הזדמנויות","/scanner":"סורק","/watch":"מעקב","/forward-test":"בדיקה קדימה","/agents":"סוכנים","/alerts":"התראות","/settings":"הגדרות","/mini":"מיני","/more":"כלים","/hot":"מניות חמות","/positions":"פוזיציות"}
+const labels={"/dashboard?learn=home":"בית","/dashboard?learn=invest":"התיק שלי","/dashboard?learn=policy":"מדיניות השקעה","/dashboard?learn=health":"בדיקת התיק","/dashboard?learn=cash":"תנועות","/dashboard?learn=lab":"השוואה ומחקר","/dashboard?learn=decision":"החלטה או המתנה","/dashboard?learn=mentor":"JARVIS","/dashboard?learn=vault":"מקורות וזיכרון","/dashboard?learn=growth":"מפת מיומנויות","/dashboard?learn=monthly":"סיכום חודשי","/dashboard?learn=trading":"Trading Pro","/dashboard?learn=prefs":"העדפות","/dashboard?learn=journey":"המסלול שלי","/dashboard?learn=learn":"מרכז למידה","/dashboard?learn=coach":"תיעוד מודרך","/dashboard?learn=memory":"זיכרון אישי","/dashboard?learn=stats":"ההתפתחות שלי","/dashboard?learn=tools":"כלים מודרכים","/dashboard?learn=alerts3":"תזכורות למידה","/dashboard":"גרפים ומסחר","/":"בית קלאסי","/#portfolio-detail":"סקירת החזקות","/#holdings":"לפי נייר","/#open-positions":"עסקאות פתוחות","/plan":"התוכנית להיום","/today":"סיכום יומי","/long-term":"טווח ארוך","/journal":"יומן מסחר","/risk":"ניהול סיכונים","/analytics":"ביצועים","/analyze":"ניתוח מניה","/research":"מחקר","/opportunities":"הזדמנויות","/scanner":"סורק","/watch":"מעקב","/forward-test":"בדיקה קדימה","/agents":"סוכנים","/alerts":"התראות","/settings":"הגדרות","/mini":"מיני","/more":"כלים","/hot":"מניות חמות","/positions":"פוזיציות"}
 const navlink=(k,title,a)=>'<a href="#'+href(k)+'" '+(a?'aria-current="page"':'')+'>'+title+'</a>'
 window.draft3={calm:false,policy:{},research:{},persona:1}
 function paintNav(){
@@ -57,7 +57,7 @@ paintNav()
 function resetSession(){if(confirm('למחוק את התרגילים, ההעדפות הזמניות והטיוטות של המפגש?')){go(L+'home');setTimeout(()=>location.reload(),50)}}
 
 function contextTool(){let routes=['/#portfolio-detail','/long-term','/plan','/#open-positions','/opportunities?src=scan','/analyze','/research','/risk','/journal','/analytics','/agents','/alerts','/watch','/opportunities','/forward-test'];let key=current.slice(1);window.draft3.tool=Math.max(0,routes.indexOf(routes.includes(key)?key:key.split('?')[0]))}
-function route(){if(current==='#/dashboard?learn=calm'){draft3.calm=true;go(L+'home');return}paintNav();refreshUX();let guided=current.startsWith('#/dashboard?learn='),home=guided||current==='#/dashboard';document.body.classList.toggle('home',home);let d=document.querySelector('#dash');if(guided){d.srcdoc=studio}else if(home){d.srcdoc=desk.replaceAll("__CLOSE__",window.pulseAccount.date)}else d.removeAttribute('srcdoc')}
+function route(skipHome=false){if(current==='#/dashboard?learn=calm'){draft3.calm=true;go(L+'home');return}paintNav();refreshUX();let guided=current.startsWith('#/dashboard?learn='),home=guided||current==='#/dashboard';document.body.classList.toggle('home',home);let d=document.querySelector('#dash');if(skipHome && current==='#'+L+'home'){d.removeAttribute('srcdoc')}else if(guided){d.srcdoc=studio}else if(home){d.srcdoc=desk.replaceAll("__CLOSE__",window.pulseAccount.date)}else d.removeAttribute('srcdoc')}
 const routesUX={
 '/':['בית קלאסי','קיצורי הדרך המוכרים של TTT, עם גישה ישירה לתוכנית ולהחזקות.','לתוכנית היום','@/plan','בית','layers','.tt-doors,.ttt-home-mainnav'],
 
@@ -83,8 +83,8 @@ alerts3:['תזכורות למידה','הפעילו רק את התזכורות ש
 '/#portfolio-detail':['התיק שלי','עברו משווי התיק לרשימת הניירות כדי לבדוק את המשקל של כל החזקה.','לרשימת ההחזקות','#holdings','תיק','pie','.overview>.portfolio-performance,.overview>.cash-flows'],
 '/#holdings':['החזקות','בחרו תקופת השקעה ופתחו שורה כדי לראות את הרכישות שלה.','לפתיחת ההחזקה הראשונה','~holding','תיק','layers','.ttt-home-portfolio-detail,.overview>.deep-analysis,.overview>.cash-flows'],
 '/#open-positions':['עסקאות פתוחות','בדקו את העסקאות הפעילות ואת מגבלות הסיכון שלהן.','לפרטי הפוזיציות','#open-positions','מסחר','candles','.ttt-home-portfolio-detail,.portfolio-dashboard,.portfolio-performance,.overview>.cash-flows'],
-'/plan':['תוכנית המסחר להיום','בדקו את מצב השוק ואת מגבלות הסיכון לפני מעבר לתרחישים.','לתרחיש הראשון','.plan-section','מסחר','calendar','.plan-section:nth-last-of-type(n+2)~.plan-section:not(:first-of-type)'],
-'/today':['היום במבט אחד','התחילו בסקירה קצרה. התוכנית המלאה זמינה כשצריך להעמיק.','לתוכנית היום','@/plan','מסחר','calendar','.today-page>.dash-pair:last-of-type'],
+'/plan':['תוכנית המסחר להיום','בדקו את מצב השוק ואת מגבלות הסיכון לפני מעבר לתרחישים.','לתרחיש הראשון','.plan-section','מסחר','calendar'],
+'/today':['סיכום יומי','התחילו בסקירה קצרה. התוכנית המלאה זמינה כשצריך להעמיק.','לתוכנית היום','@/plan','מסחר','calendar','.today-page>.dash-pair:last-of-type'],
 '/long-term':['השקעה לטווח ארוך','השוו את ההקצאה בפועל לתוכנית לפני בחינת מועמדות חדשות.','לפרטי התוכנית','.lt-page .card','תכנון','target','.lt-tabs>button:nth-child(n+4)'],
 '/journal':['יומן המסחר','בחרו עסקה אחת, השוו לתוכנית ושמרו לקח לפעם הבאה.','חיפוש ביומן','.journal-workspace input[type=search]','תיעוד','book','.journal-grid'],
 '/risk':['ניהול סיכונים','בדקו כמה ממסגרת הסיכון נוצל לפני בחינה של מגבלות חדשות.','לגבולות הסיכון','.two-col>article:first-child input','מסחר','shield','.two-col>article:first-child'],
@@ -125,6 +125,7 @@ return '<svg class="uxorb" viewBox="0 0 220 220" fill="none" aria-hidden="true">
 function getKeyUX(){
 let k=current.slice(1)
 if(k.startsWith(L))return k.slice(L.length)
+if(k.startsWith('/opportunities?tab=watch'))return '/watch'
 if(k.startsWith('/opportunities?src=scan'))return '/scanner'
 return k.split('?')[0]
 }
@@ -137,6 +138,7 @@ let old=d.getElementById('uxGuide')
 if(!config){if(F("uxFilter"))F("uxFilter").textContent="";old?.remove();d.body.removeAttribute('data-ux');return}
 if(old?.dataset.page===k)return
 let [name,help,verb,task,topic,icon,less]=config
+if(k==='/plan'&&window.lock4){verb='סקירת החריגה';task='@/risk';help='מגבלת סיכון פעילה. אפשר לעבור על התרחישים כהכנה בלבד.'}
 let guide=old||d.createElement('section')
 guide.id='uxGuide';guide.dataset.page=k;guide.dataset.topic=topic
 d.body.dataset.ux=k
@@ -151,7 +153,7 @@ toggle.setAttribute('aria-expanded',open)
 toggle.textContent=open?'פחות פרטים −':({invest:'כל כלי התיק',policy:'כל השדות',mentor:'כלי מחקר',journey:'הסברים',learn:'רשימת שיעורים',coach:'עוד שדות',growth:'שלבי הלמידה','/risk':'כל ההגדרות','/journal':'ניתוח נוסף','/watch':'טופס הוספה','/scanner':'רשימת מעקב','/opportunities':'רשימת מעקב','/analytics':'כל המדדים','/long-term':'כל הלשוניות','/research':'כל הלשוניות','/plan':'כל התרחישים','/settings':'פרטי החיבור'}[k]||'עוד פרטים')+' ＋'
 st.textContent=open?'':less.split(',').map(m=>'body[data-ux] '+(k.startsWith('/')?'#root ':'#shell main ')+m).join(',')+'{display:none!important}'
 }
-setOpen(expandedUX.has(k))
+setOpen(window.level4===2||expandedUX.has(k))
 if(toggle)toggle.onclick=()=>setOpen(!expandedUX.has(k))
 guide.querySelector('#uxDo').onclick=()=>{
 let frame=d.defaultView
@@ -200,6 +202,10 @@ function menuFilter(input){
  F('dash').addEventListener('load',()=>{
    const frame=F('dash')
    if(!frame?.hasAttribute('srcdoc'))return
+   const style=frame.contentDocument.createElement("style")
+   style.textContent=window.frameStyles||""
+   frame.contentDocument.head.append(style)
+   frame.contentDocument.body.classList.toggle("expert4",window.level4>0)
    if(!frame.contentDocument?.querySelector('#shell main,#ticker button')){
      go('/#portfolio-detail')
    }
@@ -223,13 +229,20 @@ function menuFilter(input){
  if(a){e.preventDefault();go(a.hash.slice(1))}
  })
  return {
- show(path,account){
+ show(path,account,skipHome){
  if(path.startsWith('/dashboard?')&&!path.startsWith(L))path=L+'home'
  if(path.startsWith(L)&&!Object.hasOwn(labels,path)&&path!==L+'calm')path=L+'home'
+ const sameView=current==='#'+path
  current='#'+path
  window.pulseHash=current
  window.pulseAccount=account
- if(account){
+ // A background price or journal response must not replace the user's active lesson.
+ if(sameView && ['learn','journey','alerts3','prefs','trading','tools','coach','decision'].some(k=>path===L+k)
+    && F('dash')?.hasAttribute('srcdoc')){
+   F('dash').contentWindow?.updateScenario?.()
+   return
+ }
+ if(account?.rows.length){
    if(!account.rows[draft3.symbol1])draft3.symbol1=0
    for(const i of [0,1])if(!account.rows[draft3.research[i]])delete draft3.research[i]
  }
@@ -237,7 +250,7 @@ function menuFilter(input){
  paintNav();refreshUX();document.body.classList.remove('home')
  F('dash').removeAttribute('srcdoc');return
  }
- route()
+ route(skipHome)
  },
  destroy(){
  container.remove()

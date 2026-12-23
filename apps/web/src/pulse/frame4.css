@@ -1,0 +1,4 @@
+body #uxGuide{margin:8px auto 14px!important;padding:18px 24px!important;min-height:0!important;max-width:1280px;width:92%;border-radius:20px!important}
+#uxGuide h1{font-size:27px!important}#uxGuide .uxback,#uxGuide .uxlabel{display:none!important}
+@media(max-width:760px){body #uxGuide{padding:13px 16px!important}#uxGuide h1{font-size:22px!important}}
+body.expert4 #uxGuide p{display:none}

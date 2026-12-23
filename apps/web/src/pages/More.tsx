@@ -34,7 +34,6 @@ const GROUPS: { title: string; items: Item[] }[] = [
   {
     title: 'Advanced research tools',
     items: [
-      { to: '/agents', label: 'Research Desk', desc: 'Strategy tester, portfolio risk and journal review.', ico: 'research' },
       { to: '/research', label: 'Company Research', desc: 'Company search, reported figures and your decision rules.', ico: 'research' },
       { to: '/analyze?lens=news', label: 'Events and reports', desc: 'Financial reports and events', ico: 'journal' },
       { to: '/research?tab=principles', label: 'Learning', desc: 'Knowledge and research tools', ico: 'research' },

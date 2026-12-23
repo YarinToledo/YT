@@ -3,8 +3,7 @@ import { Link } from 'react-router-dom'
 import SystemStatus, { StatusHeadline, useSystemBeat } from '../components/SystemStatus'
 import { useTodayPlan } from '../components/TodayPlanTable'
 import Icon from '../components/Icon'
-import TradingWordmark from '../components/living/TradingWordmark'
-import { DashHero, KpiTiles, PlanTasks, Ring, WeekBars } from '../components/today/TodayDash'
+import { KpiTiles, PlanTasks, Ring, WeekBars } from '../components/today/TodayDash'
 import { openBlockReason } from '../components/PositionsTable'
 import { isDemo, unconfiguredDeploy } from '../lib/data'
 import { missingExitSince, openRiskCap, openRiskOver, startOfDay, startOfWeek, tradeStats } from '../lib/calc'
@@ -15,7 +14,7 @@ import { canShowAccountData } from '../lib/loadState'
 import { KIND_LABEL, loadSentAlerts, todayAlerts, WATCHDOG_TEXT, type AlertsRead } from '../lib/sentAlerts'
 import { DAILY_TRADE_LIMIT } from '../lib/planRisk'
 import { PLAN_DISCLAIMER } from '../lib/sessionData'
-import { greetingKey, pnlWave, resultBars, ringShare, weekBars, weekOpened } from '../lib/todayDash'
+import { pnlWave, resultBars, ringShare, weekBars, weekOpened } from '../lib/todayDash'
 import { israelStamp, systemStatus } from '../lib/systemStatus'
 import { useStore } from '../lib/store'
 
@@ -57,7 +56,10 @@ function PlanCard({ view, tradesToday, showTrades }: { view: ReturnType<typeof u
   return (
     <Card id="today-plan" title={t("Today's plan")} icon="plan" to="/plan" link={t('Open the full plan')}>
       <PlanTasks view={view} max={5} />
-      {showTrades && <p className="subtle">{t('Trades opened today')}: <b>{tradesToday}</b></p>}
+      {showTrades ? <>
+        <p className="subtle">{t('Trades opened today')}: <b dir="ltr">{tradesToday} / {DAILY_TRADE_LIMIT}</b></p>
+        <progress aria-label={t('Trades opened today')} value={Math.min(tradesToday, DAILY_TRADE_LIMIT)} max={DAILY_TRADE_LIMIT} />
+      </> : <p className="subtle">{t('Not loaded')}</p>}
       <p className="hint">{t(PLAN_DISCLAIMER)}</p>
     </Card>
   )
@@ -149,9 +151,7 @@ function FocusCard() {
   )
 }
 
-/** "Today" (/today): the day at a glance, laid out as Yarin's reference dashboard: a greeting with today's focus and
- * the TTT lockup, four number tiles, today's plan beside open risk, the system status in the wide card, then today's alerts
- * beside a button to the full plan. Each card links to its full screen. Read-only. */
+/** Daily activity and limits, within the shared application navigation. */
 export default function Today() {
   const store = useStore()
   const { view, wall, tradesToday } = useTodayPlan()
@@ -168,7 +168,6 @@ export default function Today() {
 
   return (
     <div className="stack today-page">
-      <DashHero greeting={greetingKey(wall)} focus={account ? { done: tradesToday, max: DAILY_TRADE_LIMIT } : null} stage={<TradingWordmark alt="" eager />} />
       <KpiTiles
         plans={view ? miniCount(view) : null}
         tradesToday={account ? tradesToday : null}
