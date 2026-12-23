@@ -1,3 +1,4 @@
+import {rememberCoverage} from '../_shared/coverage.ts'
 import { planHistory } from './planHistory.ts'
 import { loadFacts, takeFactsSlot } from './facts.ts'
 // Supabase Edge Function: market-data
@@ -263,7 +264,7 @@ async function runRanker(candidates: unknown, trader: unknown) {
 }
 
 /** Gainers + most active + extra symbols, each with ~14 months of daily bars. */
-async function runScan(key: string, extra: string[]) {
+async function runScan(key: string, extra: string[], userId: string) {
   const SYM = /^[A-Z]{1,5}$/ // common stocks only (skips warrants, units, foreign suffixes)
   const lists: Record<string, string> = { gainers: 'biggest-gainers', actives: 'most-actives' }
   const errors: Record<string, string> = {}
@@ -309,7 +310,26 @@ async function runScan(key: string, extra: string[]) {
       return { ...c, bars }
     } catch (e) { return { ...c, error: errorText(e, [key]) } }
   }))
-  return json({ fetchedAt: new Date().toISOString(), candidates: results, errors, requests: 2 + picked.length })
+  const fetchedAt = new Date().toISOString()
+  const events = results.flatMap(c => {
+    if (!('bars' in c) || !c.bars?.length) return []
+    const day = c.bars[c.bars.length - 1][0]
+    return [{ owner_id: userId, kind: 'daily_scan', day, at: fetchedAt, symbol: c.symbol, bars: c.bars.slice(-57) }]
+  })
+  let archived = false
+  if (events.length) {
+    const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+    try {
+      const r = await fetch(Deno.env.get('SUPABASE_URL') + '/rest/v1/observer_events', {
+        method: 'POST', headers: { apikey: service, Authorization: 'Bearer ' + service, 'Content-Type': 'application/json' },
+        body: JSON.stringify(events), signal: AbortSignal.timeout(5000),
+      })
+      archived = r.ok
+    } catch { /* do not block access to market data when archiving fails */ }
+    if (!archived) console.error('FMP observer archive unavailable')
+  }
+  const coverageSaved=await rememberCoverage(userId,fetchedAt,'manual',results)
+  return json({ fetchedAt, candidates: results, errors, requests: 2 + picked.length, archived, coverageSaved })
 }
 
 // ---------------------------------------------------------------------------
@@ -470,7 +490,7 @@ Deno.serve(async (req: Request) => {
   if (!key && (body?.scan || (Array.isArray(body?.symbols) && !finnhubKey))) return json({ error: 'FMP_API_KEY secret is not set in Supabase' }, 500)
 
   // Scan mode: { scan: { extra: [...] } } → hot-stock candidates with daily bars.
-  if (body?.scan) return await runScan(key!, Array.isArray(body.scan.extra) ? body.scan.extra.slice(0, 20) : [])
+  if (body?.scan) return await runScan(key!, Array.isArray(body.scan.extra) ? body.scan.extra.slice(0, 20) : [], userId)
 
   // Quotes mode: { symbols: [...] } → latest price and daily change for each (used by the watchlist).
   if (Array.isArray(body?.symbols)) {
