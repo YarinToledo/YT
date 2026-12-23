@@ -1,0 +1,11 @@
+{
+  "_about": "What each function answers with no sign-in, measured against production on 2026-12-15 (read only). options: an OPTIONS request reaches the function (200 for the ones the browser calls, 405 for POST-only ones); noJwt: a POST with no Authorization is refused by the gateway. Neither request runs any work. A new function needs a line here (deployFunctions.test.ts fails without it).",
+  "day-plan": { "options": 405, "noJwt": 401 },
+  "ingest": { "options": 405, "noJwt": 401 },
+  "long-term": { "options": 200, "noJwt": 401 },
+  "market-data": { "options": 200, "noJwt": 401 },
+  "research": { "options": 200, "noJwt": 401 },
+  "research-thesis": { "options": 200, "noJwt": 401 },
+  "scan-alert": { "options": 405, "noJwt": 401 },
+  "watchdog": { "options": 405, "noJwt": 401 }
+}
