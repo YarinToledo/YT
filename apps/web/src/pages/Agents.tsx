@@ -50,9 +50,10 @@ function MovedTool({ tool, symbol }: { tool: Specialist; symbol: string | null }
   </article>
 }
 
-function useDeskData() {
+function useDeskData(initial?:string) {
   const [params, setParams] = useSearchParams()
-  const symbol = params.get('s') ?? ''
+  const [local, setLocal] = useState(initial)
+  const symbol = local ?? params.get('s') ?? ''
   const [input, setInput] = useState(symbol)
   const [data, setData] = useState<(MarketData & { cache?: CacheInfo }) | null>(null)
   const [loading, setLoading] = useState(false)
@@ -73,15 +74,16 @@ function useDeskData() {
     const s = normalizeSymbol(input)
     if (/^[A-Z0-9.\-]{1,12}$/.test(s)) {
       if (s === symbol) setRefresh(r => ({ symbol: s, n: (r?.n ?? 0) + 1 }))
+      else if(initial!==undefined)setLocal(s)
       else setParams(p => { p.set('s', s); return p })
     }
   }
   return { symbol, input, setInput, data, loading, error, submit }
 }
 
-function StrategyTester() {
+function StrategyTester({initial}:{initial?:string}) {
   const t = useT(), { settings } = useStore()
-  const { symbol, input, setInput, data, loading, error, submit } = useDeskData()
+  const { symbol, input, setInput, data, loading, error, submit } = useDeskData(initial)
   const [config, setConfig] = useState<BacktestConfig>({ strategy: 'cross', fast: 20, slow: 50, stopPct: 5,
     rewardRisk: settings.min_reward_risk, maxHold: 20, capital: settings.starting_capital,
     riskPct: settings.risk_per_trade_pct, feeBps: 10, slippageBps: 5, fractional: settings.fractional_shares })
@@ -225,4 +227,11 @@ export default function Agents() {
       {selected.id === 'portfolio' && <><p className="desk-context">{t('The long-term plan page builds on this model: the lesson checklist, the fair-value calculator, the Top 10 review and tracking.')} <Link to="/long-term">{t('Open the long-term plan')}</Link></p><PortfolioBuilder /></>}
     </section>
   </div>
+}
+
+export function DeskAction({kind,symbol}:{kind:string;symbol:string}){
+ if(kind==='risk')return <PortfolioRisk/>
+ if(kind==='journal')return <JournalReview/>
+ if(kind==='portfolio')return <PortfolioBuilder/>
+ return <StrategyTester initial={symbol}/>
 }

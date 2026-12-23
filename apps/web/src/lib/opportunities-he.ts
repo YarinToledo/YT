@@ -1,5 +1,8 @@
 /** Hebrew for "הזדמנויות ומעקב" (UX review §5 ב): the watchlist section, the result cards and scan states, the page and the moved Research Desk tools. Spread into HE in i18n.tsx. */
 export const OPPORTUNITIES_HE: Record<string, string> = {
+  "Scan completed": "הסריקה הסתיימה",
+  "Saved scan reloaded": "תוצאות הסריקה השמורה נטענו מחדש",
+  "No saved scan was found": "לא נמצאה סריקה שמורה",
   "Quote": "ציטוט",
   "Retrieved": "נשלף",
   "retrieved": "נשלף",

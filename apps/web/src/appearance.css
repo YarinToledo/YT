@@ -1,13 +1,13 @@
 /* The palette is shared by all workspaces. Keep route-specific layouts and controls. */
 :root[data-appearance] {
-  --tt-art:url('/ttt-gold.png');--tt-ground:#0f0b17;--tt-fg:#fff9ff;--tt-sub:#d0c5dc;
+  --tt-art:url('/ttt-gold.webp');--tt-ground:#0f0b17;--tt-fg:#fff9ff;--tt-sub:#d0c5dc;
   --tt-hot:#ffc47c;--tt-edge:#f4bf8757;--tt-layer:linear-gradient(140deg,#322136ee,#130e1df5 72%);
   --tt-wash:radial-gradient(ellipse at 75% 5%,#3f1846,transparent 51%),#0e0a15;
   --tt-surface:#21182a;--tt-up:#63e6ab;--tt-down:#ff98ae;--tt-purple:#d9a2ff;
   color-scheme:dark;
 }
 :root[data-appearance=glass] {
-  --tt-art:url('/ttt-glass.png');--tt-ground:#eef4ff;--tt-fg:#191944;--tt-sub:#475174;
+  --tt-art:url('/ttt-glass.webp');--tt-ground:#eef4ff;--tt-fg:#191944;--tt-sub:#475174;
   --tt-hot:#6e27b1;--tt-edge:#9b9bd266;--tt-layer:linear-gradient(135deg,#ffffffec,#f2f5ffda 65%,#ede5ffde);
   --tt-wash:radial-gradient(ellipse at 75% 5%,#e0d6ff,transparent 52%),#e8f3ff;
   --tt-surface:#f8faff;--tt-up:#006847;--tt-down:#a61940;--tt-purple:#6625aa;color-scheme:light;
@@ -62,3 +62,4 @@ html[data-appearance] .ttt-shell :is(.primary-nav,.workspace-context-nav,.ttt-ho
 html[data-appearance] .ttt-shell .positive{color:var(--tt-up)!important}html[data-appearance] .ttt-shell .negative{color:var(--tt-down)!important}
 @media(max-width:960px){.tt-doors{display:grid;grid-template-columns:repeat(3,1fr)}.tt-doors span{width:120px}.tt-sky a{padding:10px 14px}.tt-sky h2{max-width:50%}}
 @media(max-width:680px){.tt-sky{padding:47vw 5px 16px;align-items:center}.tt-sky::before{height:45vw;background-size:215% 277%;background-position:right 14.2%;mask-image:linear-gradient(#000 80%,transparent)}.tt-sky h2,.tt-sky p{max-width:100%;text-align:center}.tt-stage .tt-sky h2{text-align:center;font-size:6vw}.tt-sky p{font-size:15px;margin:10px auto 14px}.tt-sky a{font-size:14px;padding:10px}.tt-doors{grid-template-columns:1fr 1fr;gap:9px}.tt-doors a{padding:10px}.tt-doors a:last-child{grid-column:span 2;text-align:center}.tt-totals{padding:10px 0;gap:0}.tt-totals a{padding:4px;text-align:center;align-items:center}.tt-totals bdi{font-size:15px;align-self:center}.tt-stage small{font-size:12px}html[data-appearance] .ttt-shell .topbar{min-height:84px;padding:10px}.tt-mode{width:36px;height:36px}.ttt-home-tools{flex-wrap:wrap}}
+.r1entry{display:inline-flex;padding:12px 16px;align-items:center;border-radius:12px;border:1px solid var(--tt-edge);background:var(--tt-layer);color:var(--tt-hot);font-weight:700;margin-bottom:12px}

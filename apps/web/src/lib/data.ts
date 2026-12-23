@@ -5,17 +5,17 @@ import { DEFAULT_SETTINGS, type AccountSettings, type CashFlow, type Trade, type
 export type Prefs = Record<string, unknown>
 
 export interface DataApi {
-  getSettings(): Promise<AccountSettings>
+  getSettings(signal?: AbortSignal): Promise<AccountSettings>
   saveSettings(s: AccountSettings): Promise<AccountSettings>
-  listTrades(): Promise<Trade[]>
+  listTrades(signal?: AbortSignal): Promise<Trade[]>
   createTrade(t: TradeInput): Promise<Trade>
   updateTrade(id: string, patch: Partial<TradeInput>): Promise<Trade>
   deleteTrade(id: string): Promise<void>
-  listWatchlist(): Promise<WatchItem[]>
+  listWatchlist(signal?: AbortSignal): Promise<WatchItem[]>
   addWatch(item: Omit<WatchItem, 'created_at'>): Promise<WatchItem>
   removeWatch(symbol: string): Promise<void>
   /** null until migration 20261130000000_cash_flows_prefs.sql is applied. */
-  listCashFlows(): Promise<CashFlow[] | null>
+  listCashFlows(signal?: AbortSignal): Promise<CashFlow[] | null>
   addCashFlow(f: Omit<CashFlow, 'id'>): Promise<void>
   deleteCashFlow(id: string): Promise<void>
   /** null until the same migration is applied (preferences then stay in this browser). */
@@ -27,7 +27,7 @@ export interface DataApi {
 const missing = (e: { code?: string; message: string }, name: string) =>
   e.code === '42P01' || e.code === '42703' || e.code === 'PGRST205' || e.code === 'PGRST204' || (e.message.includes(name) && /does not exist|could not find|schema cache/i.test(e.message))
 const MIGRATE_FLOWS = 'Run the cash_flows_prefs migration in Supabase to record deposits and withdrawals.'
-const toFlow = (r: Record<string, unknown>): CashFlow => ({ id: r.id as string, flow_date: r.flow_date as string, amount: Number(r.amount), note: (r.note as string) ?? null })
+export const toFlow = (r: Record<string, unknown>): CashFlow => ({ id: r.id as string, flow_date: r.flow_date as string, amount: Number(r.amount), note: (r.note as string) ?? null })
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
@@ -78,9 +78,10 @@ async function withExcursionFallback(
   return second.data as Record<string, unknown>
 }
 
-function toTrade(r: Record<string, unknown>): Trade {
+export function toTrade(r: Record<string, unknown>): Trade {
   return {
     id: r.id as string,
+    updated_at: r.updated_at as string | undefined,
     symbol: r.symbol as string,
     company: (r.company as string) ?? null,
     investment_horizon: r.investment_horizon === 'LONG_TERM' || r.investment_horizon === 'SHORT_TERM' ? r.investment_horizon : null,
@@ -102,7 +103,7 @@ function toTrade(r: Record<string, unknown>): Trade {
   }
 }
 
-function toSettings(r: Record<string, unknown>): AccountSettings {
+export function toSettings(r: Record<string, unknown>): AccountSettings {
   return {
     starting_capital: Number(r.starting_capital),
     risk_per_trade_pct: Number(r.risk_per_trade_pct),
@@ -120,12 +121,17 @@ function check<T>(res: { data: T | null; error: { message: string } | null }): T
   return res.data
 }
 
+function withSignal<T extends { abortSignal(signal: AbortSignal): T }>(query: T, signal?: AbortSignal): T {
+  return signal ? query.abortSignal(signal) : query
+}
+
 function supabaseApi(sb: SupabaseClient): DataApi {
   return {
-    async getSettings() {
-      const res = await sb.from('account_settings').select('*').maybeSingle()
+    async getSettings(signal) {
+      const res = await withSignal(sb.from('account_settings').select('*'), signal).maybeSingle()
       if (res.error) throw new Error(res.error.message)
       if (res.data) return toSettings(res.data)
+      if (signal?.aborted) throw new Error('Account read timed out')
       // Trigger normally creates this; fall back for users created before the migration.
       return toSettings(check(await sb.from('account_settings').insert({}).select().single()))
     },
@@ -133,8 +139,8 @@ function supabaseApi(sb: SupabaseClient): DataApi {
       const { data: auth } = await sb.auth.getUser()
       return toSettings(check(await sb.from('account_settings').upsert({ ...s, user_id: auth.user?.id }).select().single()))
     },
-    async listTrades() {
-      return check(await sb.from('trades').select('*').order('created_at', { ascending: false })).map(toTrade)
+    async listTrades(signal) {
+      return check(await withSignal(sb.from('trades').select('*').order('created_at', { ascending: false }), signal)).map(toTrade)
     },
     async createTrade(t) {
       return toTrade(await withExcursionFallback(t, row => sb.from('trades').insert(row).select().single()))
@@ -146,8 +152,8 @@ function supabaseApi(sb: SupabaseClient): DataApi {
       const { error } = await sb.from('trades').delete().eq('id', id)
       if (error) throw new Error(error.message)
     },
-    async listWatchlist() {
-      return check(await sb.from('watchlist').select('symbol,company,note,created_at').order('created_at')) as WatchItem[]
+    async listWatchlist(signal) {
+      return check(await withSignal(sb.from('watchlist').select('symbol,company,note,created_at').order('created_at'), signal)) as WatchItem[]
     },
     async addWatch(item) {
       return check(await sb.from('watchlist').upsert(item).select('symbol,company,note,created_at').single()) as WatchItem
@@ -156,8 +162,8 @@ function supabaseApi(sb: SupabaseClient): DataApi {
       const { error } = await sb.from('watchlist').delete().eq('symbol', symbol)
       if (error) throw new Error(error.message)
     },
-    async listCashFlows() {
-      const res = await sb.from('cash_flows').select('id,flow_date,amount,note').order('flow_date').order('created_at')
+    async listCashFlows(signal) {
+      const res = await withSignal(sb.from('cash_flows').select('id,flow_date,amount,note').order('flow_date').order('created_at'), signal)
       if (res.error) { if (missing(res.error, 'cash_flows')) return null; throw new Error(res.error.message) }
       return (res.data ?? []).map(toFlow)
     },
@@ -268,4 +274,13 @@ export function resetDemo() {
   try { localStorage.removeItem(KEY) } catch { /* ignore */ }
 }
 
+export async function editPlan(plan:Trade,patch:Partial<TradeInput>){
+  if(!supabase)return api.updateTrade(plan.id,patch)
+  if(!plan.updated_at||plan.status!=='PLANNED')throw Error('stale')
+  const result=await supabase.from('trades').update(patch).eq('id',plan.id)
+    .eq('updated_at',plan.updated_at).eq('status','PLANNED').select().maybeSingle()
+  if(result.error)throw result.error
+  if(!result.data)throw Error('stale')
+  return toTrade(result.data)
+}
 export const api: DataApi = supabase ? supabaseApi(supabase) : demoApi()

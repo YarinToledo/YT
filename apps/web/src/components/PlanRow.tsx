@@ -202,6 +202,13 @@ export function costLine(size: PlanSize): Line | null {
   return { key: 'Costs ≈{cost} a trade at a {usd} risk', vars }
 }
 
+// An SC Swing stop can rise above the original entry after a simulated fill.
+export function originalSwingStop(p: Plan): number | null {
+  if (p.strategy !== 'scSwing' || !p.fill || p.stop == null || !(p.risk > 0)) return null
+  const initial = r2(p.order.entry - sideSign(p.side) * p.risk)
+  return initial > 0 && initial !== r2(p.stop) ? initial : null
+}
+
 /** /?symbol=&entry=&stop=&target=&setup=&direction= for the Trade Planner. A Bollinger option 2 plan has no stop
  * until its fill day closes, so its provisional stop (the risk used for sizing) is sent. Forming plans send only the
  * symbol, tag and side (the planner then clears its sample prices). */
@@ -209,7 +216,7 @@ export function plannerHref(p: Plan): string {
   const q = new URLSearchParams({ symbol: p.symbol })
   if (hasLevels(p)) {
     q.set('entry', String(p.order.entry))
-    const stop = p.stop ?? (p.risk > 0 ? r2(p.order.entry - sideSign(p.side) * p.risk) : null)
+    const stop = originalSwingStop(p) ?? p.stop ?? (p.risk > 0 ? r2(p.order.entry - sideSign(p.side) * p.risk) : null)
     if (stop != null && stop > 0) q.set('stop', String(stop))
     if (p.target != null) q.set('target', String(p.target))
   }
@@ -273,7 +280,8 @@ export default function PlanRow({ row, plan: p, day, demo, name, sharedAsOf = nu
   const long = p.side === 'long'
   const levels = hasLevels(p)
   const size = sizePlan(p, budget.riskUsd, { equity, fractional, commissionUsd: planSettings.commissionUsd })
-  const asOf = row.as_of && row.as_of !== sharedAsOf ? bothTimes(row.day, row.as_of) : null
+  const initial = originalSwingStop(p)
+  const asOf = row.as_of && (initial != null || row.as_of !== sharedAsOf) ? bothTimes(row.day, row.as_of) : null
   const blockedNote = p.notes.find(n => n.key.startsWith('Daily limit:'))
   const bodyId = `plan-body-${p.key.replace(/[^A-Za-z0-9_-]/g, '-')}`
 
@@ -321,8 +329,8 @@ export default function PlanRow({ row, plan: p, day, demo, name, sharedAsOf = nu
 
       {levels ? (
         <div className="perf-row plan-tiles">
-          <div><span>{t(long ? 'Entry ({type})' : 'Short entry ({type})', { type: p.order.type })}</span><b dir="ltr">{p2(p.order.entry)}</b></div>
-          <div><span>{t('Stop')}</span><b className="negative" dir="ltr">{p.stop != null ? p2(p.stop) : '—'}</b>{p.stop == null && <small>{t('set at the fill day’s close')}</small>}</div>
+          <div><span>{initial != null ? t('Original trigger ({type})', { type: p.order.type }) : t(long ? 'Entry ({type})' : 'Short entry ({type})', { type: p.order.type })}</span><b dir="ltr">{p2(p.order.entry)}</b></div>
+          <div><span>{initial != null ? t('Trailing stop') : t('Stop')}</span><b className="negative" dir="ltr">{p.stop != null ? p2(p.stop) : '—'}</b>{initial != null && <small>{t('Original stop {stop}', {stop:p2(initial)})}</small>}{p.stop == null && <small>{t('set at the fill day’s close')}</small>}</div>
           <div><span>{targetLabel}</span><b className="positive" dir="ltr">{p.target != null ? p2(p.target) : '—'}</b></div>
         </div>
       ) : (
@@ -330,7 +338,11 @@ export default function PlanRow({ row, plan: p, day, demo, name, sharedAsOf = nu
       )}
 
       <div className="plan-row-meta">
-        {p.status === 'near' ? null : size.ok
+        {initial != null && p.fill && <span>{t('Simulated fill {price}', { price:p2(p.fill.price) })}</span>}
+        {initial != null && row.delayed && <span className="top10-chip warn">{t('Delayed quote')}</span>}
+        {p.status === 'near' ? null : size.ok && initial != null
+          ? <span>{t('{n} shares · original planned risk {usd}', {n:qty(size.shares), usd:usdTxt(size.riskAmount)})}</span>
+          : size.ok
           ? <span><Tx k="{n} shares · {usd} at risk" v={{ n: qty(size.shares), usd: usdTxt(size.riskAmount) }} />{size.provisional && <> · {t('provisional stop')}</>}</span>
           : levels ? <span className="subtle">{t(size.error, size.vars)}</span> : null}
         {row.price?.last != null && <span><Tx k="Last {price}" v={{ price: p2(row.price.last) }} />{row.price.prev_close ? <> <span dir="ltr" className={row.price.last >= row.price.prev_close ? 'positive' : 'negative'}>({row.price.last >= row.price.prev_close ? '+' : '−'}{Math.abs((row.price.last / row.price.prev_close - 1) * 100).toFixed(1)}%)</span></> : null}</span>}
@@ -384,7 +396,7 @@ export default function PlanRow({ row, plan: p, day, demo, name, sharedAsOf = nu
                 <button type="button" className="btn plan-btn" disabled>{t('Plan trade')}</button>
                 <span className="warning block plan-why">{blockedNote ? <Tx k={blockedNote.key} v={blockedNote.vars} /> : t('Blocked: daily limit')}</span>
               </>
-            : <Link className="btn plan-btn" style={{ textDecoration: 'none' }} to={plannerHref(p)}>{t('Plan trade')}</Link>)}
+            : <Link className="btn plan-btn" style={{ textDecoration: 'none' }} to={plannerHref(p)}>{initial != null ? t('Review original plan') : t('Plan trade')}</Link>)}
           <span className="subtle plan-disclaimer">{t(ROW_DISCLAIMER)}</span>
         </div>
 

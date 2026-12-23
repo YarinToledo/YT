@@ -3,7 +3,9 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   test: { include: ['src/**/*.test.ts', '../../supabase/functions/*/*.test.ts', '../../supabase/functions/*/*.test.js'] },
-  plugins: [react()],
+  plugins: [react(), { name: 'deployed-account-api', apply: 'build', config: () => ({
+    define: { 'import.meta.env.VITE_TTT_ACCOUNT_API': JSON.stringify('account_v51') }
+  }) }],
   build: {
     rollupOptions: {
       output: {

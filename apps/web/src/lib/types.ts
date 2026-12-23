@@ -12,6 +12,7 @@ export interface AccountSettings {
 }
 
 export interface Trade {
+  updated_at?: string
   id: string
   symbol: string
   company: string | null
@@ -36,7 +37,7 @@ export interface Trade {
   created_at: string
 }
 
-export type TradeInput = Omit<Trade, 'id' | 'created_at'>
+export type TradeInput = Omit<Trade, 'id' | 'created_at' | 'updated_at'>
 
 /** A deposit (amount > 0) or withdrawal (amount < 0) after the starting capital. */
 export interface CashFlow {

@@ -51,12 +51,12 @@ function groupBy(trades: Trade[], key: (t: Trade) => string): [string, TradeStat
 }
 
 export default function Analytics() {
-  const { trades: all } = useStore()
+  const { trades: all, summary51 } = useStore()
   const t = useT()
   // Trading results only: long-term holdings sold are investments and would skew win rate and expectancy.
   const trades = useMemo(() => tradingTrades(all), [all])
   const longTermClosed = realizedTrades(all).length - realizedTrades(trades).length
-  const s = tradeStats(trades)
+  const s = summary51?.stats ?? tradeStats(trades)
   const pf = s.profitFactor == null ? '—' : s.profitFactor === Infinity ? '∞' : s.profitFactor.toFixed(2)
   const cards: [string, string, string, string?][] = [
     ['Net realized P&L', signedMoney(s.net), t('{n} closed trades', { n: s.closed }), tone(s.net)],

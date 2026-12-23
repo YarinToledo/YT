@@ -151,7 +151,8 @@ export default function Analyze({ focus = 'all' }: { focus?: 'all' | 'technical'
             <span dir="ltr" lang="en">TTT <span aria-hidden="true">/</span> STOCK ANALYSIS</span>
           </div>
         )}
-        <CompanySearch id="az-company-search" label="Company name or symbol" placeholder="NVIDIA, MSFT or פלנטיר"
+         {!isDemo && focus==='all' && <Link className="r1entry" to={current?'/research-agent?s='+encodeURIComponent(current):'/research-agent'}>TTT Research 1.0 · מחקר אוטומטי</Link>}
+        <CompanySearch id="az-company-search"  label="Company name or symbol" placeholder="NVIDIA, MSFT or פלנטיר"
           idleStatus="Search by company name (English or Hebrew) or type a symbol and press Enter."
           loadingStatus="Opening the analysis…" selectedLabel={searchLabel} allowSymbol onChoose={choose} />
         {!current && watchlist.length > 0 && (
