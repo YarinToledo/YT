@@ -59,7 +59,7 @@ describe('open risk above its cap (risk per trade × max positions)', () => {
 
 describe('/today wiring', () => {
   it('trades opened today only when the account data loaded', () => {
-    expect(card(wrap(createElement(Today)), 'today-plan')).toContain('Trades opened today: <b>1</b>')
+    expect(card(wrap(createElement(Today)), 'today-plan')).toContain('Trades opened today: <b dir="ltr">1 / 2</b>')
     store.loaded = false
     expect(card(wrap(createElement(Today)), 'today-plan')).not.toContain('Trades opened today')
   })

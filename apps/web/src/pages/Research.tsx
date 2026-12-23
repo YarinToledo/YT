@@ -83,6 +83,7 @@ export default function Research() {
 
   return (
     <div className="stack">
+      <Link className="r1entry" to="/research-agent">TTT Research 1.0 · מחקר אוטומטי</Link>
       <div className="research-top">
         <WorkspaceTabs id={tabsId} label={t('Research')} selected={tab} onSelect={openTab}
           tabs={TABS.map(({ id, label }) => ({

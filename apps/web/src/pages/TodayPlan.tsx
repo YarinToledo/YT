@@ -1,3 +1,7 @@
+import Brief5 from '../pulse/Brief5'
+import Ticket from '../pulse/Desk4'
+import { useNavigate, useLocation } from 'react-router-dom'
+import pages4 from '../pulse/pages.json'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PlanRiskStrip from '../components/PlanRiskStrip'
 import PlanRow, { ROW_DISCLAIMER, Tx, useLocalVars } from '../components/PlanRow'
@@ -50,6 +54,9 @@ export default function TodayPlan() {
 }
 
 function TodayPlanPage() {
+  const navigate=useNavigate()
+  const {search}=useLocation()
+  const direct=/^\?(focus=ticket|desk=)/.test(search)
   const t = useT()
   const lv = useLocalVars()
   const { settings, usage, trades, watchlist } = useStore()
@@ -142,6 +149,8 @@ function TodayPlanPage() {
 
   return (
     <div className="stack plan-page">
+      <div className="vfour" dir="rtl"><details className="plan6" key={String(direct)} open={!direct}><summary>תוכנית היום ומגבלות הסיכון</summary><Brief5/></details><Ticket key={new URLSearchParams(search).get('desk')||'draft'} view={view} jump={(n:number)=>navigate(pages4[n-1].path)} /></div>
+      <div id="session4" />
       <SessionBar view={view} now={now} demo={demo} busy={busy} onRefresh={() => load(false)} />
       <PlanRiskStrip budget={budget} tradesToday={view ? view.tradesToday : dayTrades.n} day={view && view.day !== today ? view.day : null}
         planSettings={planSettings} onOpenSettings={() => setShowSettings(true)} />

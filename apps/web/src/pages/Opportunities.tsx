@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useT } from '../lib/i18n'
 import Icon from '../components/Icon'
 import GlassSurface from '../components/living/GlassSurface'
@@ -67,6 +67,9 @@ function LinkCard({ to, ico, label, desc }: { to: string; ico: string; label: st
 export default function Opportunities() {
   const t = useT()
   const [params, setParams] = useSearchParams()
+  const watchOnly=params.get('tab')==='watch'&&!params.has('h')
+  const combined=!watchOnly&&!params.has('src')&&!params.has('tab')&&!params.has('h')
+  const nav=useNavigate()
   const view = readOppParams(params)
   const [gen, setGen] = useState(0)
   const [reloaded, setReloaded] = useState(false)
@@ -99,6 +102,11 @@ export default function Opportunities() {
 
   return (
     <div className="opportunities">
+      <div className="switch6" dir="rtl" role="group" aria-label="איתור ומעקב">
+       <button aria-pressed={!watchOnly&&!combined} disabled={anyBusy} onClick={()=>nav('/opportunities?src=scan')}>סריקות</button>
+       <button aria-pressed={watchOnly} disabled={anyBusy} onClick={()=>nav('/opportunities?tab=watch')}>מעקב</button>
+       <button aria-pressed={combined} disabled={anyBusy} onClick={()=>nav('/opportunities')}>משולב</button>
+      </div>
       <header className="opp-head ttt-glass">
         <p className="opp-intro">{t('Your watchlist and the results of the strategy checks. Check results, not recommendations.')}</p>
         <div className="opp-head-action">
@@ -109,13 +117,14 @@ export default function Opportunities() {
         </div>
       </header>
 
+      <details open={watchOnly||view.focus==='watch'||combined}>
+      <summary id="opp-watch-title">{t('Watch')}</summary>
       <section ref={watchRef} className="opp-section ttt-glass" aria-labelledby="opp-watch-title">
-        <div className="opp-section-head">
-          <h2 className="opp-section-title" id="opp-watch-title">{t('Watch')}</h2>
-        </div>
-        <WatchSection key={`watch-${gen}`} embedded onBusy={onWatchBusy} />
-      </section>
 
+        <WatchSection key={`watch-${gen}`} embedded={!watchOnly} onBusy={onWatchBusy} />
+      </section></details>
+
+      {!watchOnly&&<>
       <section ref={resultsRef} className="opp-section" aria-labelledby="opp-results-title">
         <div className="opp-section-head">
           <h2 className="opp-section-title" id="opp-results-title">{t('Results')}</h2>
@@ -148,7 +157,7 @@ export default function Opportunities() {
             </ul>
           </GlassSurface>
         )}
-      </section>
+      </section></>}
     </div>
   )
 }

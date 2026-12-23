@@ -83,7 +83,7 @@ export default function ResultCard(p: ResultCardProps) {
     <article className={`res-card${p.dim ? ' dim' : ''}`}>
       <header className="res-head">
         <div className="res-id">
-          <Link className="ticker" dir="ltr" to={`/analyze?s=${encodeURIComponent(p.symbol)}`}>{p.symbol}</Link>
+          <Link className="ticker" dir="ltr" to={`/analyze?s=${encodeURIComponent(p.symbol)}`}>{p.symbol}</Link><Link className="btn sm secondary" to={`/plan?desk=${encodeURIComponent(p.symbol)}`}>לתכנון יומי ←</Link>
           {p.name && <span className="res-name">{p.name}</span>}
           {p.tags && <span className="res-tags">{p.tags}</span>}
         </div>

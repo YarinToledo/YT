@@ -1,0 +1,17 @@
+alter table ttt_r1.jobs add column request_id bigint;
+create function ttt_r1.dispatch() returns void language plpgsql security invoker set search_path=pg_catalog,pg_temp as $q$
+declare s text; j bigint; url text; k text; rid bigint;
+begin
+ if not pg_try_advisory_xact_lock(571219003) then return; end if;
+ select rtrim(decrypted_secret,'/') into url from vault.decrypted_secrets where name='lt_project_url';
+ select decrypted_secret into k from vault.decrypted_secrets where name='ttt_r1_cron';
+ if url is distinct from 'https://REPLACE_WITH_PROJECT_REF.supabase.co' or length(k) is distinct from 64 then raise exception 'private configuration unavailable';end if;
+ delete from ttt_r1.jobs where started<now()-interval '30 days';
+ for s in select symbol from ttt_r1.watch w where not exists (select 1 from ttt_r1.jobs where symbol=w.symbol and started>now()-interval '55 seconds') and (select count(*) from ttt_r1.jobs where symbol=w.symbol and started>now()-interval '24 hours')<12 loop
+ j:=floor(extract(epoch from clock_timestamp())*1000000)::bigint;
+ select net.http_post(url:=url||'/functions/v1/ttt-r1-private',headers:=jsonb_build_object('Content-Type','application/json','x-private',k),body:=jsonb_build_object('sym',s,'job',j),timeout_milliseconds:=120000) into rid;
+ insert into ttt_r1.jobs(id,symbol,request_id) values(j,s,rid);
+ end loop;
+end $q$;
+revoke all on function ttt_r1.dispatch() from public,anon,authenticated;
+select cron.schedule('ttt-r1-private','15 1,7,14,22 * * *','select ttt_r1.dispatch()');

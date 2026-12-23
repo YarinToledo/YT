@@ -1,3 +1,4 @@
+import {useCompute51} from '../lib/useCompute51'
 import WorkspaceTabs from '../components/living/WorkspaceTabs'
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -97,11 +98,19 @@ export default function LongTerm() {
   const active = useMemo(() => activeCriteria(data?.criteriaRows ?? []), [data])
   // One screen for every tab (Plan, Top 10, Shortlist, Stock): lt_metrics with the active rules and the saved inputs,
   // re-run when either changes. Demo mode has fictional metrics, so it runs the same code; demoScreen only without them.
+  const request=useMemo(()=>{
+    const metrics=Object.values(data?.metrics??{})
+    if(metrics.length<40||metrics.length>3000||isDemo)return null
+    const values=Object.fromEntries(Object.entries(inputs).map(([key,row])=>[key,{...row.data,urls:{}}]))
+    return {mode:'screen' as const,metrics,criteria:active.criteria,inputs:values,today}
+  },[data,active.criteria,inputs,today])
+  const ranked=useCompute51<'screen'>(request)
   const screenFull = useMemo<LtScreen | null>(() => {
+    if(ranked!==null)return ranked??null
     const metrics = data?.metrics ?? {}
     if (Object.keys(metrics).length) return screenUniverse(metrics, active.criteria, inputs, today)
     return isDemo ? { rows: demoScreen(today), stats: { minN: 0, universe: {}, sectors: {} }, ctx: { today } } : null
-  }, [data, active.criteria, inputs, today])
+  }, [data, active.criteria, inputs, today,ranked])
   const screen = screenFull?.rows ?? null
   const addFacts = useCallback((f: Record<string, SnapFacts>) => setFacts(cur => ({ ...cur, ...f })), [])
   const setTab = useCallback((x: LtTab) => setParams(p => { p.set('tab', x); return p }), [setParams])
@@ -121,7 +130,7 @@ export default function LongTerm() {
       <FreshnessBar fresh={fresh} data={data} />
       {data?.error && <p className="risk-note danger" role="alert">{t('The long-term data could not be loaded: {msg}', { msg: data.error })}</p>}
       <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}`} tabIndex={0}>
-        {!ctx ? <Skeleton /> : <>
+        {!ctx || ranked===undefined ? <Skeleton /> : <>
           {tab === 'plan' && <PlanTab ctx={ctx} />}
           {tab === 'shortlist' && <ShortlistTab ctx={ctx} />}
           {tab === 'stock' && <StockTab ctx={ctx} symbol={symbol} />}

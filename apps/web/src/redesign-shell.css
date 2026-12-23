@@ -1,3 +1,4 @@
+@import './pulse/four.css';
 /* Redesign, part C1 (2026-12): the shared shell of every screen except home, as the glowing glass Yarin picked: a deep
  * night-blue page, see-through cards with a lit blue-violet rim, glowing accent pills for the current page, tab and
  * main button, the display face for titles and bold even digits for numbers. Loaded last. Every selector starts with
