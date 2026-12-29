@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import Top10Card from '../Top10Card'
 import { useLang, useT } from '../../lib/i18n'
 import { useMonthlyTop10 } from '../../lib/useMonthlyTop10'
@@ -39,6 +39,7 @@ export default function Top10Tab({ ctx }: { ctx: LtCtx }) {
 
   return (
     <div className="stack lt-tab">
+      {list && <HybridPreview ctx={ctx} symbols={list.symbols} asOf={list.asOf} he={lang==='he'} />}
       <article className={`card lt-review${review.due ? ' due' : review.soon ? ' soon' : ''}`}>
         <h2 className="card-title">{t('Annual review')}</h2>
         <p className={review.due ? 'warning' : review.soon ? 'warning' : 'subtle'}>
@@ -89,4 +90,54 @@ export default function Top10Tab({ ctx }: { ctx: LtCtx }) {
       <Top10Card />
     </div>
   )
+}
+
+/** Read-only valuation of the selected Top 10 + Winner sleeve. No cash, trades or saved plan changes. */
+function HybridPreview({ctx, symbols, asOf, he}: {ctx: LtCtx; symbols: readonly string[]; asOf: string; he: boolean}) {
+  const tr = (h:string,e:string) => he ? h : e
+  const [ticker,setTicker] = useState(ctx.today.slice(0,4)==='2026' ? 'SNDK' : '')
+  const [pct,setPct] = useState(25)
+  const [extra,setExtra] = useState('')
+  const winner = companyKey(ticker.trim().toUpperCase())
+  const all = [...new Set(symbols.map(companyKey))]
+  const rest = all.filter(s => s!==winner)
+  const amounts = new Map<string,number>()
+  const missing = new Set<string>()
+  for(const x of ctx.trades){
+    if(x.investment_horizon!=='LONG_TERM'||x.status!=='OPEN'||x.direction!=='LONG') continue
+    const k=companyKey(x.symbol)
+    if(!all.includes(k)&&k!==winner) continue
+    const price=metricsFor(ctx.data.metrics,x.symbol)?.price ?? ctx.facts[x.symbol]?.price
+    if(!price || price<=0 || !Number.isFinite(price)){missing.add(k);continue}
+    amounts.set(k,(amounts.get(k)??0)+price*x.quantity)
+  }
+  const total=[...amounts.values()].reduce((a,b)=>a+b,0)
+  const base=total+Number(extra)
+  const usd=(x:number)=>x.toLocaleString('en-US',{style:'currency',currency:'USD'})
+  const keys=[winner,...rest]
+  const valid=/^[A-Z][A-Z0-9.-]{0,10}$/.test(winner)&&Number(extra)>=0&&Number.isFinite(base)
+  return <article className="card" dir={he?'rtl':'ltr'}>
+    <h2 className="card-title">TTT Hybrid · {100-pct}/{pct}</h2>
+    <p className="subtle">{tr('סימולציה בלבד · רשימת TTT מתאריך','Preview only · TTT list dated')} <bdi>{asOf}</bdi> · {tr('נתוני מחיר שמורים, ללא מזומן או קרנות','Saved prices, excluding cash and funds')}</p>
+    <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
+      <label>Winner <input dir="ltr" style={{width:90}} value={ticker} placeholder="Ticker" maxLength={11} onChange={e=>setTicker(e.target.value.toUpperCase())}/></label>
+      <label>{tr('משקל','Weight')} <select value={pct} onChange={e=>setPct(Number(e.target.value))}>{[10,15,20,25,30].map(n=><option key={n} value={n}>{n}%</option>)}</select></label>
+      <label>{tr('תוספת מדומה בדולר','Simulated extra USD')} <input style={{width:95}} type="number" min="0" step="0.01" placeholder="0" value={extra} onChange={e=>setExtra(e.target.value)}/></label>
+    </div>
+    <p className="subtle">{tr('בחירה ידנית לשנה, בדיקת משקל חודשית. SNDK היא דוגמת 2026 בלבד. הרשימה עשויה להתעדכן. אין ביצוע או שמירה.','Manual annual selection, monthly weight review. SNDK is a 2026 example only. List may refresh. No trades or saves.')}</p>
+    {all.length!==10 ? <p>{tr('דרושות עשר חברות ייחודיות','Ten distinct companies required')}</p> :
+    !valid ? <p>{tr('יש לבחור סימול תקין ותוספת לא שלילית','Enter a ticker and nonnegative amount')}</p> :
+    missing.size ? <p>{tr('חסרים מחירים','Missing prices')} {[...missing].join(', ')}</p> :
+    <div aria-live="polite">
+      <strong>{tr('שווי נוכחי של המניות ברשימה ובחירת ה־Winner','Current value of list and Winner holdings')} <bdi>{usd(total)}</bdi></strong>
+      <p>{tr('יעד משוער','Model total')} <bdi>{usd(base)}</bdi> · {rest.length} × {( (100-pct)/rest.length).toFixed(2)}% + {pct}%</p>
+      <div style={{overflowX:'auto'}}><table style={{width:'100%',textAlign:'start',fontVariantNumeric:'tabular-nums'}}>
+      <thead><tr>{(he?['סימול','כעת','יעד','פער']:['Ticker','Now','Target','Gap']).map(h=><th style={{textAlign:'start'}} key={h}>{h}</th>)}</tr></thead>
+      <tbody>{keys.map((k,i)=>{
+        const now=amounts.get(k)??0, goal=base*(i===0?pct:(100-pct)/rest.length)/100
+        return <tr key={k}><th style={{textAlign:'start'}}>{k}</th>{[now,goal,goal-now].map((n,j)=><td key={j}><bdi>{usd(n)}</bdi></td>)}</tr>
+      })}</tbody></table></div>
+      <p className="subtle">{tr('הפער הוא יעד פחות שווי נוכחי. חפיפה נספרת פעם אחת. יתר התיק מחוץ לחישוב. ללא מס ועמלות.','Gap is target less current value. Overlap counts once. Other positions, fees and taxes excluded.')}</p>
+    </div>}
+  </article>
 }
